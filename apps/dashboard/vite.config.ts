@@ -4,6 +4,7 @@ import vue from '@vitejs/plugin-vue'
 import { vueGoBoundaries } from '@vue-go/compiler-vue'
 
 export default defineConfig({
+  preview: { proxy: { '/api/portfolio': 'http://127.0.0.1:4182' } },
   plugins: [
     vueGoBoundaries(),
     vue(),

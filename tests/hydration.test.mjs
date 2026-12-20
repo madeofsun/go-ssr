@@ -6,7 +6,8 @@ import { createInterface } from 'node:readline'
 import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
 import { publicState, render } from '../apps/playground/dist/server/entry-server.js'
-import { referenceServer } from '../apps/playground/server.mjs'
+import { referenceServer } from '../apps/playground/platform/server.mjs'
+import { checkEmbeddedAssets } from './embedded-assets.mjs'
 import { cases } from './cases.mjs'
 
 let browser
@@ -28,6 +29,9 @@ before(async () => {
 })
 after(() => child?.kill())
 after(() => browser?.close())
+
+test('embedded playground assets negotiate compression and caching', () =>
+  checkEmbeddedAssets(nativeURL + '/reading'))
 
 for (const { name, state } of cases) {
   test(`Vue hydration: ${name}`, async t => {

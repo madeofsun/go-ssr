@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "npm run build:client && npm run build:server",
-    "build:client": "vite build --outDir dist/client",
-    "build:server": "vite build --ssr src/entry-server.ts --outDir dist/server",
+    "build:client": "vite build --outDir dist/client --manifest && node ../../scripts/precompress.mjs",
+    "build:server": "vite build --ssr platform/entry-server.ts --outDir dist/server",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {

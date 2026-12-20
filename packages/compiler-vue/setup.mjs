@@ -4,7 +4,7 @@ import { expect, expression, field, goType, resultBody } from './expressions.mjs
 import { member } from './flow.mjs'
 import { union, isLiteral, isOptional } from './types.mjs'
 import { recordCode } from './records.mjs'
-import { checkSource, clientOnly, formatModule, vuetifyModule } from './boundaries.mjs'
+import { checkSource, clientOnly, dataModule, formatModule, vuetifyModule } from './boundaries.mjs'
 import { variants } from './vuetify.mjs'
 
 function check(condition, message, node) {
@@ -167,6 +167,33 @@ function importFormats(node, env) {
   }
 }
 
+// Loaders run at the request boundary. They must never enter the synchronous
+// expression scope used by shared presentation functions or templates.
+function declareQuery(variable, env) {
+  const { id, init } = variable
+  const types = init.typeParameters?.params ?? []
+  check(id.type === 'Identifier' && !id.typeAnnotation && types.length === 2 &&
+    types.every(t => t.type === 'TSTypeReference'), 'Expected defineQuery<Input, Output> with two named records')
+  const [input, output] = types.map(t => typeOf(t, env.types))
+  const params = Object.entries(env.models.get(input))
+  check(params.every(([, type]) => type === 'string'), 'Query parameters must be required strings')
+  const [route] = init.arguments
+  check(init.arguments.length === 1 && route.type === 'StringLiteral' &&
+    /^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(route.value), 'Expected a literal local /api/ path')
+  const name = field(id.name)
+  for (const symbol of [name, name + 'Path']) {
+    check(!env.functions.has(symbol) && !env.models.has('*' + symbol), `Duplicate query symbol ${symbol}`)
+    env.functions.add(symbol)
+  }
+  for (const pkg of ['context', 'net/url', 'vue-go-ssr/go/data']) env.imports.add(pkg)
+  const pairs = params.map(([key]) => `"${key}": {params.${field(key)}}`)
+  env.declarations.push(`const ${name}Path = ${JSON.stringify(route.value)}
+
+func ${name}(ctx context.Context, client *data.Client, params ${input.slice(1)}) (${output}, error) {
+  return data.Get[${output.slice(1)}](ctx, client, ${name}Path, url.Values{${pairs.join(', ')}})
+}`)
+}
+
 // Modules are explicitly provided by the project. Compilation never runs application code.
 function sharedModule(filename, source, common) {
   const env = { ...common, types: new Map(), scope: new Map() }
@@ -174,6 +201,13 @@ function sharedModule(filename, source, common) {
   for (const node of script(source)) {
     at(filename, node, () => {
       if (node.type === 'ImportDeclaration' && node.source.value === formatModule) return importFormats(node, env)
+      if (node.type === 'ImportDeclaration' && node.source.value === dataModule) {
+        const [spec] = node.specifiers
+        check(node.specifiers.length === 1 && spec.imported?.name === 'defineQuery' &&
+          spec.importKind !== 'type' && node.importKind !== 'type', 'Expected a named defineQuery import')
+        env.query = spec.local.name
+        return
+      }
       const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node
       check(decl, 'Expected a local declaration')
       let value, name
@@ -183,6 +217,10 @@ function sharedModule(filename, source, common) {
       } else {
         const variable = decl.type === 'VariableDeclaration' && decl.kind === 'const' &&
           decl.declarations.length === 1 && decl.declarations[0]
+        if (env.query && variable?.init?.type === 'CallExpression' && variable.init.callee.name === env.query) {
+          check(node !== decl, 'Queries must be exported constants')
+          return declareQuery(variable, env)
+        }
         const arrow = variable && variable.id.type === 'Identifier' && variable.init?.type === 'ArrowFunctionExpression'
         check(arrow || decl.type === 'FunctionDeclaration', 'Only interfaces and pure functions are allowed in shared modules')
         name = arrow ? variable.id.name : decl.id.name

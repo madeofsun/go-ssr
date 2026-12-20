@@ -2,13 +2,37 @@
 
 The playground serves the same Vue client from two SSR implementations. Vue 3.5.26
 provides the reference in Node. The [compiler](packages/compiler-vue)
-generates [native Go types and functions](apps/playground/native/templates_gen.go)
+generates [native Go types and functions](apps/playground/dist-go/templates_gen.go)
 from App.go.vue, ReadingCard.go.vue, BookRow.go.vue and reading.go.ts. The binary embeds the Vite browser assets and public
 fixture data. It runs without a server-side JavaScript engine.
 
 See the [roadmap](ROADMAP.md) for supported features and proposed milestones.
 The [Vue SSR compatibility matrix](tests/vue-ssr.md) links each upstream case
 to its local test or explains why it remains unsupported or excluded.
+
+## Project layout
+
+Each project under `apps/` owns its startup and build code. Put application
+logic in `src/` and platform integration in the project's `platform/` folder.
+Keep tooling configuration (`package.json`, `tsconfig.json` and `vite.config.ts`)
+at the project root so tools can discover it automatically.
+
+| Project | Application code | Platform code |
+| --- | --- | --- |
+| Dashboard | [Vue UI and typed queries](apps/dashboard/src) | [Go HTTP server, browser startup, Vue reference and benchmark](apps/dashboard/platform) |
+| Playground | [Reading list and presentation helpers](apps/playground/src) | [Go and Node previews, browser startup and code generation](apps/playground/platform) |
+| Portfolio service | [Sample data and portfolio selection](apps/portfolio-service/src) | [Dataset generation and HTTP server](apps/portfolio-service/platform) |
+
+The [dashboard](apps/dashboard/dist-go/dashboard_gen.go) and
+[playground](apps/playground/dist-go/templates_gen.go) keep only generated Go sources
+in each project's `dist-go/` directory. Commit these files with their source.
+The handwritten render wrappers and their tests live in `platform/render/`.
+Only the selected root component exports a Go render function.
+Vite writes browser and reference SSR bundles to `dist/client/` and
+`dist/server/` beside `dist-go/`. The portfolio service writes `dist/data.json`.
+Each project's `embed.go` declares which files to include in its Go binary.
+The workspace `dist/` holds executables, and the shared runtime and compiler
+remain in the workspace `go/` and `packages/`.
 
 ## Run
 
@@ -40,24 +64,42 @@ each request. Run `npm run build:go` to regenerate the Go code, build the browse
 bundle and compile the binary. Run `npm run build` for the Vite reference builds.
 There is no watch server.
 
+## Embedded browser assets
+
+The client builds for both apps run [precompression](scripts/precompress.mjs)
+after Vite. JavaScript, CSS and other compressible files in `dist/client/assets/`
+get Brotli and gzip variants when those variants are smaller. The executable
+contains the original files, the smaller variants and an index of their ETags.
+The [Go handler](go/assets/assets.go) reads the index once at startup and
+serves the requested representation directly from the embedded filesystem.
+
+- Use the original asset URL. The server honors `Accept-Encoding` preferences,
+  favors Brotli on ties and sets `Vary: Accept-Encoding`.
+- Vite manifest entries with a fingerprint in the filename get
+  `Cache-Control: public, max-age=31536000, immutable`. Changing the content
+  produces a new URL.
+- Stable URLs such as `/assets/NOTICES.txt` use `no-cache` so clients revalidate
+  with an ETag. Unchanged representations can return HTTP 304.
+- This policy applies to embedded assets only. SSR HTML, API responses and the
+  Vite and Node reference servers keep their existing behavior.
+
 ## Vuetify dashboard
 
-The [portfolio dashboard](apps/dashboard/src/Dashboard.go.vue) has two entry
-points. To try it as a static Vue app, build and serve the client first.
-
-```sh
-npm run build:dashboard:client
-npm run preview:dashboard:client
-```
-
-Open [the Vite preview](http://127.0.0.1:4180/). The browser mounts Vue and
-Vuetify into an empty container. To serve the same page with native SSR, run
-the following in a second terminal.
+The [portfolio dashboard](apps/dashboard/src/Dashboard.go.vue) uses two Go
+processes. Build both and start the [sample service](apps/portfolio-service/platform/main.go)
+in one terminal.
 
 ```sh
 npm run build:dashboard
-npm run preview:dashboard
+npm run preview:portfolio
 ```
+
+In a second terminal run `npm run preview:dashboard`. The SSR server listens on
+port 4181 and fetches the [sample portfolio](http://127.0.0.1:4182/api/portfolio?page=Overview&range=6M)
+from port 4182. Pass `-addr` to either binary to change its listener, and
+`-service http://127.0.0.1:4182` to `./dist/dashboard` to select the upstream origin.
+Both run without Node. For the [Vite client preview](http://127.0.0.1:4180/),
+run `npm run preview:dashboard:client` with the service running on its default port.
 
 Compare [Go SSR](http://127.0.0.1:4181/) with the [client-only route](http://127.0.0.1:4181/client)
 with JavaScript disabled. Try a [filtered chart and table](http://127.0.0.1:4181/?range=1M&filter=Crypto),
@@ -66,14 +108,60 @@ or [watchlist](http://127.0.0.1:4181/watchlist). With JavaScript enabled, Vue
 hydrates the page. Search, CSV export, watchlist edits and simulated trades
 run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 
-The [build script](apps/dashboard/fixture.mjs) prepares public fictional data
-and chart coordinates as JSON. The [Go executable](apps/dashboard/main.go)
-embeds this data and the browser bundle. Each request selects a view, range,
-filter and balance visibility, then renders the [compiled template](apps/dashboard/native/dashboard_gen.go)
-and serializes the same state for hydration. [Root.vue](apps/dashboard/src/Root.vue)
-handles browser actions and dialogs. Its [Go wrapper](apps/dashboard/native/render.go)
-emits the container and closed dialog placeholder. No Node process is needed
-to run the executable.
+### Unified data client
+
+Declare a query in a registered shared `.go.ts` module alongside the input
+and output interfaces. The dashboard's [contract](apps/dashboard/src/portfolio.go.ts)
+uses a `Portfolio` record for the response.
+
+```ts
+import { defineQuery } from '@vue-go/runtime/data'
+
+export interface PortfolioQuery {
+  page: string
+  range: string
+}
+
+export const loadPortfolio = defineQuery<PortfolioQuery, Portfolio>('/api/portfolio')
+```
+
+The [compiler](packages/compiler-vue/setup.mjs) generates a typed Go function
+and path constant. The [HTTP handler](apps/dashboard/platform/http.go) calls it once
+before rendering, with the incoming request context.
+
+```go
+state, err := renderer.LoadPortfolio(r.Context(), client, renderer.PortfolioQuery{
+    Page: "Overview", Range: "6M",
+})
+```
+
+The [Go client](go/data/client.go) sends only declared parameters. It decodes
+the response into fresh generated structs, with a 2 MiB limit, no redirects and
+a three-second dashboard timeout. The SSR server applies the URL filter and
+visibility, renders HTML and embeds that same public state as escaped JSON.
+Keep secrets out of the response type. Failures return 502 or 504.
+
+[Browser startup](apps/dashboard/platform/entry-client.ts) reuses the embedded state. The
+client-only route has no state and loads once. On page or range changes and
+history navigation, [Root.vue](apps/dashboard/src/Root.vue) calls the
+[JS client](packages/runtime/data.mjs) and aborts superseded requests.
+
+```ts
+const state = await loadPortfolio({ page: 'Watchlist', range: '1M' }, controller.signal)
+```
+
+Browser requests go to the same-origin `/api/portfolio` route. The Go server
+validates parameters and returns the typed public data. Vite preview proxies
+the route to the sample service. A failed refresh keeps previous data visible
+and offers a retry. The [sample data](apps/portfolio-service/src/fixture.mjs) is
+fictional and read-only. Each browser session applies its own simulated edits.
+
+Iteration 8 supports GET queries with a literal local `/api/...` path, required
+string parameters and a named record response. The JS client checks HTTP
+status, JSON content type and the top-level record. Field types are checked at
+build time and decoded in Go. Data loading stays outside template expressions
+and shared synchronous functions. Use `npm run test:dashboard` to run the two
+servers on ephemeral ports and exercise the complete flow.
 
 ### Native Vuetify subset
 
@@ -97,10 +185,10 @@ navigation and interactions in Chromium. The full `npm test` includes these chec
 
 ## Compiling setup and templates
 
-1. [generate.mjs](apps/playground/generate.mjs) registers `*.go.vue` components and
+1. [generate.mjs](apps/playground/platform/generate.mjs) registers `*.go.vue` components and
    `*.go.ts` modules. The [setup pass](packages/compiler-vue/setup.mjs) reads type
    declarations, imports and pure functions. It generates Go structs with JSON tags
-   and per-render locals. [render.go](apps/playground/native/render.go) allocates
+   and per-render locals. [render.go](apps/playground/platform/render/render.go) allocates
    the output buffer and passes the request data to the generated root component.
 2. At build time Vue compiles each template to its SSR render function. The
    [generator](packages/compiler-vue/index.mjs) parses that function as an AST,
@@ -245,12 +333,12 @@ absent Boolean component props to false. Nested record fields retain their
 missing state.
 
 Native rendering accepts typed Go models directly. JSON conversion occurs at
-input and hydration boundaries. The [generated structs](apps/playground/native/templates_gen.go)
+input and hydration boundaries. The [generated structs](apps/playground/dist-go/templates_gen.go)
 use ordinary typed fields and JSON tags. Use [`ssr.UnmarshalFresh`](go/ssr/record.go)
 when decoding a new payload into a record, especially when reusing a destination.
 
 ```go
-var book native.Book
+var book renderer.Book
 if err := ssr.UnmarshalFresh(data, &book); err != nil {
     return err
 }
@@ -261,7 +349,7 @@ Scalar-only records use Go's standard decoder. Calling `json.Unmarshal`
 directly on a reused scalar record can retain fields from the previous payload.
 Containers keep specialized handling for arrays and required objects.
 All declared hydration fields are public. The
-[Node preview](apps/playground/src/entry-server.ts) selects and normalizes the
+[Node preview](apps/playground/platform/entry-server.ts) selects and normalizes the
 same reading-list fields explicitly. Keep it in sync when the model changes.
 
 ### Control-flow narrowing
@@ -328,9 +416,9 @@ rating in [BookRow.go.vue](apps/playground/src/BookRow.go.vue) for a live exampl
 
 Use `import type { Book } from './reading.go'` for `reading.go.ts` and
 `import BookRow from './BookRow.go.vue'` for the component. The suffix opts in to
-the native language. Register each native source in [generate.mjs](apps/playground/generate.mjs).
+the native language. Register each native source in [generate.mjs](apps/playground/platform/generate.mjs).
 The Go compiler rejects ordinary files as inputs. Use plain files for JavaScript
-glue such as [app.ts](apps/playground/src/app.ts). Keep production services in Go.
+glue such as [app.ts](apps/playground/platform/app.ts). Keep production services in Go.
 
 Both the native compiler and the
 [Vite plugin](packages/compiler-vue/boundaries.mjs) check imports. Re-exports,
@@ -450,7 +538,7 @@ and raw HTML fail generation.
   UTF-8 output of Vue's renderToString, without the page shell or trailing newline.
   Preserve the fragment and conditional comments. Review any changes to these files
   against the pinned Vue renderer before accepting them.
-- [Go tests](apps/playground/native/render_test.go) and [Vue tests](tests/reference.test.mjs)
+- [Go tests](apps/playground/platform/render/render_test.go) and [Vue tests](tests/reference.test.mjs)
   compare output with those files. Run `npm run test:go` independently of Vite.
   The npm scripts include a local linker workaround for Go 1.21 on Apple Silicon.
 - [Browser tests](tests/hydration.test.mjs) compare both HTTP responses to live Vue
@@ -469,7 +557,8 @@ Node process running Vue and Vuetify SSR with the native dashboard binary
 using `GOMAXPROCS=4`. Both render the overview at `/` with eight holdings
 and a six-month chart. Each request includes fresh SSR, serialization of the
 hydration payload, page assembly and HTTP transfer. Fixture data and chart
-coordinates are already in memory. HTML is never cached.
+coordinates are already in memory. A [benchmark-only loader](apps/dashboard/platform/benchmark.go)
+keeps the separate service out of both timing windows. HTML is never cached.
 
 The [shared runner](tests/rps/http.mjs) verifies identical full response
 bodies before timing. The dashboard uses 1, 4, 16 and 64 connections and
@@ -499,10 +588,10 @@ Go execution slots.
 
 ### Rendering only
 
-Run `sh scripts/go.sh test -run '^$' -bench BenchmarkPublicStateJSON ./apps/playground/native`
+Run `sh scripts/go.sh test -run '^$' -bench BenchmarkPublicStateJSON ./apps/playground/platform/render`
 to measure decoding and encoding the three-book fixture separately from rendering.
 
-Run `npm run bench` to compare [Go](apps/playground/native/render_test.go) and
+Run `npm run bench` to compare [Go](apps/playground/platform/render/render_test.go) and
 [production Vue SSR](tests/bench.mjs) on 0, 3 and 1,000 books. Both start with
 decoded inputs and produce the application HTML string. The 1,000-row input cycles
 through the reading fixture with unique IDs. Vue creates an app per render. Go

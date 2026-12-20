@@ -14,11 +14,12 @@ import (
 	"sort"
 	"time"
 
-	"vue-go-ssr/apps/playground/native"
+	renderer "vue-go-ssr/apps/playground/dist-go"
+	"vue-go-ssr/apps/playground/platform/render"
 )
 
 type page struct {
-	State native.ReadingList
+	State renderer.ReadingList
 	Head  string
 	Tail  string
 }
@@ -40,7 +41,7 @@ func serve() error {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, p.Head, native.Render(p.State), p.Tail)
+		fmt.Fprint(w, p.Head, render.HTML(p.State), p.Tail)
 	}))
 }
 

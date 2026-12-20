@@ -2,16 +2,22 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
 import Dashboard from './Dashboard.go.vue'
-import { initial, cash, portfolio, trend, money, ranges, type Position } from './data'
-import type { Portfolio } from './portfolio.go'
+import { portfolio, money } from './data'
+import { loadPortfolio, type Portfolio, type Position, type Trade } from './portfolio.go'
 
-const props = defineProps<{ initialState: Portfolio }>()
+const props = defineProps<{ initialState: Portfolio; syncURL?: boolean }>()
 const model = ref({ ...props.initialState })
-const holdings = ref(initial.map((p) => ({ ...p })))
-const funds = ref(cash)
+const holdings = ref(props.initialState.positions.map((p) => ({ ...p })))
+const funds = ref(props.initialState.cash)
+const watched = new Map<string, boolean>()
+const quantities = new Map<string, number>()
+const trades: Trade[] = []
+let cashDelta = 0
+let pending: AbortController | undefined
+const status = ref<'loading' | 'failed' | ''>('')
 const dialog = ref('')
 const query = ref('')
-const ticker = ref('AAPL')
+const ticker = ref(holdings.value[0]!.symbol)
 const units = ref('')
 const side = ref('Buy')
 const error = ref('')
@@ -30,7 +36,7 @@ const title: Record<string, string> = {
   profile: 'Personal account',
   search: 'Search assets',
 }
-const total = () => holdings.value.reduce((sum, p) => sum + p.price * p.units, funds.value)
+let requestedRange = props.initialState.trend.range
 function refresh() {
   const m = model.value
   model.value = {
@@ -38,7 +44,42 @@ function refresh() {
     page: m.page,
     filter: m.filter,
     hidden: m.hidden,
+    drawer: m.drawer,
     unread: m.unread,
+  }
+}
+// The first render already has its data. Only navigation or a retry runs this loader.
+async function reload() {
+  pending?.abort()
+  const controller = new AbortController()
+  pending = controller
+  status.value = 'loading'
+  const page = model.value.page
+  const range = requestedRange
+  try {
+    const next = await loadPortfolio({ page, range }, controller.signal)
+    if (controller.signal.aborted) return
+    if (next.page !== page || next.trend.range !== range || !next.positions.length) {
+      throw new Error('Unexpected portfolio response')
+    }
+    // Reapply session-only actions to the latest service snapshot.
+    holdings.value = next.positions.map((p) => ({
+      ...p,
+      units: Number((p.units + (quantities.get(p.symbol) ?? 0)).toFixed(6)),
+      watched: watched.get(p.symbol) ?? p.watched,
+    }))
+    funds.value = Number((next.cash + cashDelta).toFixed(2))
+    if (!holdings.value.some((p) => p.symbol === ticker.value)) {
+      ticker.value = holdings.value[0]!.symbol
+      dialog.value = ''
+    }
+    const { filter, hidden, drawer, unread } = model.value
+    model.value = { ...next, filter, hidden, drawer, unread, trades: [...trades, ...next.trades] }
+    if (trades.length) refresh()
+    else for (const asset of model.value.assets) asset.watched = watched.get(asset.symbol) ?? asset.watched
+    status.value = ''
+  } catch {
+    if (!controller.signal.aborted) status.value = 'failed'
   }
 }
 function action(kind: string, value = '') {
@@ -54,10 +95,12 @@ function action(kind: string, value = '') {
       m.page = value
       m.filter = 'All'
       updateURL()
+      void reload()
       break
     case 'range':
-      m.trend = trend(total(), value)
+      requestedRange = value
       updateURL()
+      void reload()
       break
     case 'privacy':
       m.hidden = !m.hidden
@@ -75,6 +118,7 @@ function action(kind: string, value = '') {
       m.page = 'Holdings'
       m.filter = value
       updateURL()
+      void reload()
       break
     case 'export':
       download()
@@ -91,12 +135,12 @@ function action(kind: string, value = '') {
       dialog.value = kind
   }
 }
-// Keep native pages addressable. The standalone client can run on a static host.
+// Keep SSR pages addressable. The client-only demo stays on its entry URL.
 function updateURL() {
-  if (!document.getElementById('portfolio')) return
+  if (!props.syncURL) return
   const m = model.value
   const url = new URL(m.page === 'Overview' ? '/' : '/' + m.page.toLowerCase(), location.origin)
-  if (m.trend.range !== '6M') url.searchParams.set('range', m.trend.range)
+  if (requestedRange !== '6M') url.searchParams.set('range', requestedRange)
   if (m.filter !== 'All') url.searchParams.set('filter', m.filter)
   if (m.hidden) url.searchParams.set('hidden', '1')
   if (url.href !== location.href) history.pushState(null, '', url)
@@ -105,14 +149,15 @@ function restoreURL() {
   const url = new URL(location.href)
   const page = url.pathname.slice(1)
   const range = url.searchParams.get('range') ?? '6M'
+  requestedRange = model.value.ranges.includes(range) ? range : '6M'
   Object.assign(model.value, {
     page: page ? page.charAt(0).toUpperCase() + page.slice(1) : 'Overview',
-    trend: trend(total(), ranges.includes(range) ? range : '6M'),
     filter: url.searchParams.get('filter') ?? 'All',
     hidden: url.searchParams.get('hidden') === '1',
     drawer: false,
   })
   dialog.value = ''
+  void reload()
 }
 function record() {
   const p = position.value
@@ -133,25 +178,28 @@ function record() {
   const sign = side.value === 'Buy' ? 1 : -1
   p.units = Number((p.units + sign * n).toFixed(6))
   funds.value = Number((funds.value - sign * amount).toFixed(2))
+  quantities.set(p.symbol, (quantities.get(p.symbol) ?? 0) + sign * n)
+  cashDelta -= sign * amount
   const m = model.value
-  m.trades = [
-    {
-      id: String(m.trades.length + 1),
-      symbol: p.symbol,
-      date: 'Jun 30, 2025',
-      action: side.value,
-      units: String(n),
-      price: money(p.price),
-      total: money(amount),
-    },
-    ...m.trades,
-  ]
+  const trade = {
+    id: 'local-' + trades.length,
+    symbol: p.symbol,
+    date: 'Jun 30, 2025',
+    action: side.value,
+    units: String(n),
+    price: money(p.price),
+    total: money(amount),
+  }
+  trades.unshift(trade)
+  m.trades = [trade, ...m.trades]
   refresh()
   action('page', 'Transactions')
 }
 function toggle(p: Position) {
   p.watched = !p.watched
-  refresh()
+  watched.set(p.symbol, p.watched)
+  const asset = model.value.assets.find((a) => a.symbol === p.symbol)
+  if (asset) asset.watched = p.watched
 }
 function downloadHoldings() {
   action('page', 'Holdings')
@@ -205,9 +253,10 @@ function hover(event: PointerEvent) {
 }
 onMounted(() => {
   window.addEventListener('keydown', keys)
-  if (document.getElementById('portfolio')) window.addEventListener('popstate', restoreURL)
+  if (props.syncURL) window.addEventListener('popstate', restoreURL)
 })
 onUnmounted(() => {
+  pending?.abort()
   window.removeEventListener('keydown', keys)
   window.removeEventListener('popstate', restoreURL)
 })
@@ -216,6 +265,12 @@ onUnmounted(() => {
 <template>
   <div @pointermove="hover">
     <Dashboard v-bind="model" @action="action" />
+    <div v-if="status" class="data-status" role="status">
+      <template v-if="status === 'failed'">
+        Refresh failed. Showing previous data. <button @click="reload">Retry</button>
+      </template>
+      <template v-else>Refreshing portfolio…</template>
+    </div>
     <VDialog v-if="dialog" :model-value="true" max-width="420" @update:model-value="dialog = ''">
       <VCard class="popup">
         <div class="section-title">

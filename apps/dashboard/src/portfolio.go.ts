@@ -1,3 +1,14 @@
+import { defineQuery } from '@vue-go/runtime/data'
+
+export interface Position {
+  symbol: string
+  name: string
+  group: string
+  price: number
+  units: number
+  change: number
+  watched: boolean
+}
 export interface Asset {
   symbol: string
   name: string
@@ -38,6 +49,8 @@ export interface Trend {
   samples: number[]
 }
 export interface Portfolio {
+  positions: Position[]
+  cash: number
   balance: string
   assets: Asset[]
   trades: Trade[]
@@ -51,3 +64,9 @@ export interface Portfolio {
   drawer: boolean
   unread: boolean
 }
+
+export interface PortfolioQuery {
+  page: string
+  range: string
+}
+export const loadPortfolio = defineQuery<PortfolioQuery, Portfolio>('/api/portfolio')

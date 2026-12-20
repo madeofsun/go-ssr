@@ -9,8 +9,8 @@ import { benchmark, env } from './http.mjs'
 
 const template = readFileSync('apps/dashboard/dist/client/index.html', 'utf8')
 const [head, mount, tail] = template.split(/<!--app-(?:state|html)-->/)
-const fixture = JSON.parse(readFileSync('apps/dashboard/dist/data.json', 'utf8')).state
-const go = spawn('./dist/dashboard', ['-addr', '127.0.0.1:0'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
+const fixture = JSON.parse(readFileSync('apps/portfolio-service/dist/data.json', 'utf8')).state
+const go = spawn('./dist/dashboard-rps', ['-addr', '127.0.0.1:0'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
 const output = createInterface({ input: go.stdout })
 const node = createServer()
 try {

@@ -4,14 +4,15 @@
   "type": "module",
   "scripts": {
     "typecheck": "vue-tsc --noEmit",
-    "build:client": "vite build --outDir dist/client",
+    "build:client": "vite build --outDir dist/client --manifest && node ../../scripts/precompress.mjs",
     "preview": "vite preview --outDir dist/client --host 127.0.0.1 --port 4180",
-    "generate": "node generate.mjs",
-    "check:generated": "node generate.mjs --check",
-    "build:reference": "vite build --ssr src/entry-server.ts --outDir dist/server",
-    "build": "npm run generate && npm run build:client && node --experimental-strip-types fixture.mjs"
+    "generate": "node platform/generate.mjs",
+    "check:generated": "node platform/generate.mjs --check",
+    "build:reference": "vite build --ssr platform/entry-server.ts --outDir dist/server",
+    "build": "npm run generate && npm run build:client"
   },
   "dependencies": {
+    "@vue-go/runtime": "workspace:*",
     "@fontsource-variable/inter": "5.3.2",
     "lucide-static": "0.577.0",
     "simple-icons": "15.20.0",

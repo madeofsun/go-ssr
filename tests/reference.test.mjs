@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { publicState, render } from '../apps/playground/dist/server/entry-server.js'
-import { referenceServer } from '../apps/playground/server.mjs'
+import { referenceServer } from '../apps/playground/platform/server.mjs'
 import { once } from 'node:events'
 import { cases } from './cases.mjs'
 

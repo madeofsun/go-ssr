@@ -108,7 +108,9 @@ function component(name, spec, components, models, imports) {
   }
   const input = setup ? (setup.props ? ', props ' + setup.props : '') : ', ctx ' + name + 'Bindings'
   const pass = input ? (setup ? ', props' : ', ctx') : ''
-  lines.push(`func render${name}(out *ssr.Buffer${input}) {`)
+  // Only explicitly selected entry points need to cross the Go package boundary.
+  const entry = spec.exported ? 'Render' : 'render'
+  lines.push(`func ${entry}${name}(out *ssr.Buffer${input}) {`)
   const boolProps = Object.keys(spec.bindings).filter(key => booleanDefault(spec.bindings[key]))
   if (setup && boolProps.length) {
     lines.push('defaults := *props')

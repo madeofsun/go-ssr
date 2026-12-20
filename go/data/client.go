@@ -1,0 +1,73 @@
+// Package data implements the Go transport for shared defineQuery declarations.
+package data
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+const maxBody = 2 << 20
+
+// Client can be shared across requests. It holds no user state or response cache.
+type Client struct {
+	origin url.URL
+	http   *http.Client
+}
+
+func NewClient(origin string, timeout time.Duration) (*Client, error) {
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || timeout <= 0 {
+		return nil, errors.New("expected an HTTP service origin and a positive timeout")
+	}
+	return &Client{origin: *u, http: &http.Client{Timeout: timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}, nil
+}
+
+// Get is called by generated clients. Only the declared query parameters are
+// sent upstream. Cookies, authorization headers and raw URLs are never copied.
+func Get[T any](ctx context.Context, client *Client, path string, params url.Values) (*T, error) {
+	u := client.origin
+	u.Path, u.RawQuery = path, params.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("upstream HTTP %d", resp.StatusCode)
+	}
+	kind, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || kind != "application/json" {
+		return nil, errors.New("expected JSON response")
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxBody {
+		return nil, errors.New("JSON response too large")
+	}
+	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		return nil, errors.New("expected JSON record")
+	}
+	var result T
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}

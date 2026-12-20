@@ -1,14 +1,11 @@
 # Native Vue SSR roadmap
 
-**Current stage · Iteration 7.4** — The native compiler supports guarded reads,
-lazy computed values, immediate ref initialization, immutable record and
-array spread, and typed Vue object bindings.
+**Current stage · Iteration 8** — The [Vuetify dashboard](README.md#vuetify-dashboard)
+loads from a separate sample service through a shared typed query. Go fetches
+once for SSR, Vue reuses that snapshot and the browser refreshes on navigation.
 
-**Component library demo** — The [Vuetify dashboard](README.md#vuetify-dashboard)
-now runs as a static client or a native Go SSR app. It uses public fixture data.
-
-**Next proposed milestone** — Give shared code a typed data client backed by
-Go on the server and JavaScript in the browser. Reuse initial data on hydration.
+**Next proposed milestone** — Structured async operations with deadlines,
+cancellation and explicit scheduling for shared code.
 
 ## Direction
 
@@ -26,17 +23,18 @@ Go on the server and JavaScript in the browser. Reuse initial data on hydration.
 | Iteration | Delivered | Evidence |
 | --- | --- | --- |
 | 1 · Reference | Vite browser and SSR builds, recorded HTML and browser interaction tests | [Vue playground](apps/playground/src), [fixtures](tests/fixtures), [expected HTML](tests/expected) |
-| 2 · Native baseline | Go output buffer, escaping, optional values and an HTTP executable with embedded assets | [Go runtime](go/ssr), [server](playground.go) |
+| 2 · Native baseline | Go output buffer, escaping, optional values and an HTTP executable with embedded assets | [Go runtime](go/ssr), [server](apps/playground/platform/main.go) |
 | 3 · Templates | Vue SSR transforms translated into Go, compiler rejection tests and HTTP benchmarks | [Template compiler](packages/compiler-vue/index.mjs), [RPS runner](tests/rps/bench.mjs) |
-| 4 · Setup and parity | Go structs from interfaces, typed setup locals, pure helpers and a broader comparison against Vue | [Setup compiler](packages/compiler-vue/setup.mjs), [generated Go](apps/playground/native/templates_gen.go), [parity tests](packages/compiler-vue/ssr-parity.test.mjs) |
+| 4 · Setup and parity | Go structs from interfaces, typed setup locals, pure helpers and a broader comparison against Vue | [Setup compiler](packages/compiler-vue/setup.mjs), [generated Go](apps/playground/dist-go/templates_gen.go), [parity tests](packages/compiler-vue/ssr-parity.test.mjs) |
 | 5 · Component composition | Default and named slots, fallbacks, attribute inheritance and class and style merging | [Reading card](apps/playground/src/ReadingCard.go.vue), [slots](go/ssr/slots.go), [attributes](go/ssr/attrs.go), [hydration checks](tests/hydration.test.mjs) |
 | 6 · Forms and styling | Native form models, `v-show`, scoped style IDs and additional loop aliases | [Display settings](apps/playground/src/App.go.vue), [form models](go/ssr/forms.go), [scope propagation](go/ssr/scope.go), [hydration checks](tests/hydration.test.mjs) |
-| 7 · Shared language and boundaries | Pointer-backed optional fields and nullable objects, deterministic number and UTC formatting, client-only fallbacks and module checks | [Value rules](README.md#missing-fields-and-null), [paired formatters](packages/runtime/format.mjs), [boundaries](packages/compiler-vue/boundaries.mjs), [Vite tests](apps/playground/boundaries.test.mjs) |
+| 7 · Shared language and boundaries | Pointer-backed optional fields and nullable objects, deterministic number and UTC formatting, client-only fallbacks and module checks | [Value rules](README.md#missing-fields-and-null), [paired formatters](packages/runtime/format.mjs), [boundaries](packages/compiler-vue/boundaries.mjs), [Vite tests](apps/playground/platform/boundaries.test.mjs) |
 | 7.1 · Control-flow narrowing | Presence checks, branch-specific types, short-circuit conditions and inferred constant guards | [Guard rules](README.md#control-flow-narrowing), [compiler](packages/compiler-vue/flow.mjs), [rating example](apps/playground/src/BookRow.go.vue) |
 | 7.2 · Lazy initialization | Computed values cached on first use and a synchronous immediate watcher for empty refs | [Setup rules](README.md#lazy-computed-values-and-immediate-watchers), [runtime](go/ssr/values.go) |
 | 7.3 · Immutable construction | Typed object copies, explicit overrides and array concatenation | [Spread rules](README.md#object-array-and-prop-spread), [compiler](packages/compiler-vue/spread.mjs) |
 | 7.4 · Typed prop spread | Expand known fields into props and fallthrough attributes, reject dynamic index signatures | [Compiler](packages/compiler-vue/index.mjs), [Vue comparisons](packages/compiler-vue/ssr-parity.test.mjs) |
-| Vuetify demo | Five native component renderers, request-specific dashboard views and browser hydration | [Dashboard](apps/dashboard/src/Dashboard.go.vue), [Go renderers](go/vuetify/render.go), [HTML and browser comparisons](apps/dashboard/dashboard.test.mjs) |
+| Vuetify demo | Five native component renderers, request-specific dashboard views and browser hydration | [Dashboard](apps/dashboard/src/Dashboard.go.vue), [Go renderers](go/vuetify/render.go), [HTML and browser comparisons](apps/dashboard/platform/dashboard.test.mjs) |
+| 8 · Unified data client | Typed HTTP GET in Go and JS, request cancellation, initial state reuse and navigation refresh | [Query contract](apps/dashboard/src/portfolio.go.ts), [Go transport](go/data/client.go), [JS transport](packages/runtime/data.mjs), [sample service](apps/portfolio-service/platform/main.go), [browser tests](apps/dashboard/platform/dashboard.test.mjs) |
 
 ## Support today
 
@@ -59,7 +57,7 @@ Others still need explicit diagnostics.
 | Shared TypeScript | Typed functions, arrow functions, a return or early return, ternaries, arithmetic, templates, record filtering, object and array spread | General control flow, arbitrary iterables, argument spread, mutable collections, arbitrary npm code, transitive imports and unrestricted JS coercion |
 | Data | Strings, booleans, binary64 numbers, records, optional scalars, objects and arrays, nullable objects, required arrays defaulted to `[]`, simple optional chaining, lazy coalescing, guarded reads, UTF-16 length, paired number and UTC formatting | Arbitrary unions, user-defined type guards and locale-aware formatting. Arrays are always non-nullable. Use strings for large IDs |
 | Boundaries | Native language opt-in via `*.go.ts` and `*.go.vue`, shared, client and server import checks, [local ClientOnly imports](README.md#client-only-components) with fallback slots and explicitly paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
-| Requests | Standard Go HTTP handlers, a fresh render buffer and generated typed public JSON | Live unified data client, request-scoped services and automatic context propagation |
+| Requests | [Shared typed queries](README.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | GET only, fixed local API paths, required string parameters and named record responses. No writes, shared cache or authentication forwarding |
 | Async | Synchronous rendering with independent HTTP requests | PromiseRoutine, timers, cancellation across shared helpers, async setup, server prefetch, Suspense and streaming |
 | Tooling | Production builds, type checks, generated-source consistency checks, local preview and benchmarks | Automatic module discovery, full source mapping, HMR and a development server |
 
@@ -119,7 +117,6 @@ The sequence below is a proposal. Each milestone has a concrete completion check
 
 | Iteration | Goal | Completion check |
 | --- | --- | --- |
-| 8 · Unified data client | One typed API with a Go server implementation and JS browser implementation, per-request context and serialized initial state | A real data-backed page loads once on SSR, reuses state on hydration and fetches fresh data on browser navigation |
 | 9 · Structured async | Explicit PromiseRoutine operations and timer helpers with deadlines and cancellation | Parallel work preserves result order, propagates cancellation and passes race tests. Shared mutations and raw Promise helpers fail compilation |
 | 10 · Developer workflow | Node SSR development mode, HMR and Go build diagnostics | A source edit refreshes the browser and the same page passes the production Go comparison in CI |
 
@@ -138,8 +135,7 @@ TypeScript compilation are outside the project goal.
   saving transitions and different host settings before enabling a format.
 - **Paired library manifests (optional).** Explore letting a package declare
   its JS exports, parameter and return types, Go import path and function names.
-  Keep the current explicit compiler mappings until a second library needs
-  this. The unified data client can proceed independently.
+  Keep the current explicit compiler mappings while evaluating other libraries.
 
 ## Acceptance checks
 

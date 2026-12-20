@@ -22,6 +22,19 @@ function generate(template) {
   })
 }
 
+test('only selected component entry points are exported from the Go package', () => {
+  const go = compile({
+    packageName: 'renderer',
+    components: {
+      App: { filename: 'App.go.vue', source: '<template><Child/></template>', exported: true },
+      Child: { filename: 'Child.go.vue', source: '<template><p>Child</p></template>' },
+    },
+  })
+  assert.match(go, /func RenderApp\(/)
+  assert.match(go, /func renderChild\(/)
+  assert.doesNotMatch(go, /func Render(?:Child|AppWith)/)
+})
+
 test('a different template compiles to executable Go matching Vue SSR', async t => {
   const template = `<section :title="title">
     <h2>Items &amp; totals ({{ entries.length }})</h2>

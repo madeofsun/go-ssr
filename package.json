@@ -6,26 +6,28 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "generate": "node apps/playground/generate.mjs",
-    "check:generated": "node apps/playground/generate.mjs --check",
+    "generate": "node apps/playground/platform/generate.mjs",
+    "check:generated": "node apps/playground/platform/generate.mjs --check",
     "build": "npm --prefix apps/playground run build",
     "typecheck": "npm --prefix apps/playground run typecheck",
-    "preview": "node apps/playground/preview.mjs",
-    "build:go": "npm run generate && npm --prefix apps/playground run build:client && sh scripts/go.sh build -tags playground -o dist/playground .",
+    "preview": "node apps/playground/platform/preview.mjs",
+    "build:go": "npm run generate && npm --prefix apps/playground run build:client && sh scripts/go.sh build -tags playground -o dist/playground ./apps/playground/platform",
     "preview:go": "./dist/playground",
     "test:go": "sh scripts/go.sh test ./...",
-    "test:compiler": "node --test packages/compiler-vue/*.test.mjs apps/playground/boundaries.test.mjs",
+    "test:compiler": "node --test packages/compiler-vue/*.test.mjs apps/playground/platform/boundaries.test.mjs",
     "test:parity": "node --test packages/compiler-vue/ssr-parity.test.mjs",
     "check:upstream": "node packages/compiler-vue/upstream.mjs",
     "test": "npm run typecheck && npm run test:compiler && npm run check:generated && npm run test:go && npm run build:go && npm --prefix apps/playground run build:server && node --test tests/*.test.mjs && npm run test:dashboard",
-    "bench": "npm run generate && npm run build && sh scripts/go.sh test -run ^$ -bench BenchmarkRender ./apps/playground/native && NODE_ENV=production node tests/bench.mjs",
+    "bench": "npm run generate && npm run build && sh scripts/go.sh test -run ^$ -bench BenchmarkRender ./apps/playground/platform/render && NODE_ENV=production node tests/bench.mjs",
     "bench:rps": "npm run generate && npm run build && sh scripts/go.sh build -o dist/rps ./tests/rps && NODE_ENV=production node tests/rps/bench.mjs",
-    "bench:dashboard": "npm run build:dashboard && npm --prefix apps/dashboard run build:reference && sh scripts/go.sh build -o dist/rps ./tests/rps && NODE_ENV=production node tests/rps/dashboard.mjs",
+    "bench:dashboard": "npm run build:dashboard && npm --prefix apps/dashboard run build:reference && sh scripts/go.sh build -o dist/rps ./tests/rps && sh scripts/go.sh build -tags dashboard,dashboardbench -o dist/dashboard-rps ./apps/dashboard/platform && NODE_ENV=production node tests/rps/dashboard.mjs",
     "build:dashboard:client": "npm --prefix apps/dashboard run build:client",
     "preview:dashboard:client": "npm --prefix apps/dashboard run preview",
-    "build:dashboard": "npm --prefix apps/dashboard run build && sh scripts/go.sh build -tags dashboard -o dist/dashboard ./apps/dashboard",
+    "build:dashboard": "npm --prefix apps/dashboard run build && sh scripts/go.sh build -tags dashboard -o dist/dashboard ./apps/dashboard/platform && npm run build:portfolio",
     "preview:dashboard": "./dist/dashboard",
-    "test:dashboard": "npm --prefix apps/dashboard run typecheck && npm --prefix apps/dashboard run check:generated && npm run build:dashboard && sh scripts/go.sh test -tags dashboard ./apps/dashboard ./go/vuetify && npm --prefix apps/dashboard run build:reference && NODE_ENV=production node --test apps/dashboard/dashboard.test.mjs"
+    "test:dashboard": "npm --prefix apps/dashboard run typecheck && npm --prefix apps/dashboard run check:generated && npm run build:dashboard && sh scripts/go.sh test -tags dashboard,portfolio ./apps/dashboard/platform ./apps/portfolio-service/... ./go/data ./go/vuetify && npm --prefix apps/dashboard run build:reference && NODE_ENV=production node --test apps/dashboard/platform/dashboard.test.mjs",
+    "build:portfolio": "node apps/portfolio-service/platform/generate.mjs && sh scripts/go.sh build -tags portfolio -o dist/portfolio-service ./apps/portfolio-service/platform",
+    "preview:portfolio": "./dist/portfolio-service"
   },
   "devDependencies": {
     "playwright": "^1.56.1"
