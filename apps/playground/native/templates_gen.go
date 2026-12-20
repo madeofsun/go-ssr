@@ -6,22 +6,40 @@ import (
 	"vue-go-ssr/go/ssr"
 )
 
-type AppBindings struct {
-	Props      *ReadingList
-	UnreadOnly bool
-	Books      []Book
+type Book struct {
+	ID     string                `json:"id"`
+	Title  string                `json:"title"`
+	Author ssr.Optional[*string] `json:"author"`
+	Read   bool                  `json:"read"`
 }
 
-func renderApp(out *ssr.Buffer, ctx AppBindings) {
+type ReadingList struct {
+	Books []Book `json:"books"`
+}
+
+func sharedVisibleBooks(argBooks []Book, argUnreadOnly bool) []Book {
+	if argUnreadOnly {
+		return ssr.Filter(argBooks, func(item2 *Book) bool { return !(item2.Read) })
+	}
+	return argBooks
+}
+
+type BookRowProps struct {
+	Book *Book `json:"book"`
+}
+
+func renderApp(out *ssr.Buffer, props *ReadingList) {
+	vUnreadOnly := false
+	vBooks := sharedVisibleBooks(props.Books, vUnreadOnly)
 	out.WriteString("<main><header><h1>Reading list</h1><button type=\"button\"")
-	out.Attr("aria-pressed", strconv.FormatBool(ctx.UnreadOnly))
-	out.BoolAttr("disabled", (len(ctx.Props.Books) == 0))
+	out.Attr("aria-pressed", strconv.FormatBool(vUnreadOnly))
+	out.BoolAttr("disabled", (len(props.Books) == 0))
 	out.WriteString(">Unread only</button></header><ul><!--[-->")
-	for i0 := range ctx.Books {
-		renderBookRow(out, BookRowBindings{Book: &ctx.Books[i0]})
+	for i0 := range vBooks {
+		renderBookRow(out, &BookRowProps{Book: &vBooks[i0]})
 	}
 	out.WriteString("<!--]--></ul>")
-	if len(ctx.Books) == 0 {
+	if len(vBooks) == 0 {
 		out.WriteString("<p>No books to show.</p>")
 	} else {
 		out.WriteString("<!---->")
@@ -29,25 +47,21 @@ func renderApp(out *ssr.Buffer, ctx AppBindings) {
 	out.WriteString("</main>")
 }
 
-type BookRowBindings struct {
-	Book *Book
-}
-
-func renderBookRow(out *ssr.Buffer, ctx BookRowBindings) {
+func renderBookRow(out *ssr.Buffer, props *BookRowProps) {
 	out.WriteString("<li")
-	out.MergedAttr("data-id", ctx.Book.ID)
+	out.MergedAttr("data-id", props.Book.ID)
 	out.WriteString("><div><strong>")
-	out.Text(ctx.Book.Title)
+	out.Text(props.Book.Title)
 	out.WriteString("</strong>")
-	if !ssr.IsNull(ctx.Book.Author) {
+	if !ssr.IsNull(props.Book.Author) {
 		out.WriteString("<small>")
-		out.Text(ssr.OrString(ctx.Book.Author, "Anonymous"))
+		out.Text(ssr.OrString(props.Book.Author, "Anonymous"))
 		out.WriteString("</small>")
 	} else {
 		out.WriteString("<!---->")
 	}
 	out.WriteString("</div>")
-	if ctx.Book.Read {
+	if props.Book.Read {
 		out.WriteString("<span>Read</span>")
 	} else {
 		out.WriteString("<!---->")

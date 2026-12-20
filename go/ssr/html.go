@@ -1,7 +1,10 @@
 // Package ssr implements the subset of Vue SSR used by the playground.
 package ssr
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 const (
 	FragmentStart = "<!--[-->"
@@ -64,4 +67,12 @@ func (b *Buffer) MergedAttr(name, value string) {
 		return
 	}
 	b.Attr(name, value)
+}
+
+// ClassString trims a single class string with JavaScript's whitespace rules.
+// Attribute escaping still happens at the output boundary.
+func ClassString(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool {
+		return r == '\uFEFF' || (r != '\u0085' && unicode.IsSpace(r))
+	})
 }

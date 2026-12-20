@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { babelParse, compileTemplate, parse } from 'vue/compiler-sfc'
 import { NodeTypes } from '@vue/compiler-dom'
-import { isBooleanAttr } from '@vue/shared'
+import { isBooleanAttr, propsToAttrMap } from '@vue/shared'
+import { prepareScripts } from './setup.mjs'
 import { display, expect, expression, field } from './expressions.mjs'
 
 const quote = JSON.stringify
@@ -48,7 +49,7 @@ function ssrBody(source, filename) {
   checkTemplate(template.ast)
   const result = compileTemplate({
     filename, source: template.content, id: filename,
-    ssr: true, isProd: true, ssrCssVars: [],
+    ssr: true, isProd: true, ssrCssVars: [], compilerOptions: { comments: false },
   })
   if (result.errors.length) throw result.errors[0]
   const { program } = babelParse(result.code, { sourceType: 'module' })
@@ -60,15 +61,22 @@ function ssrBody(source, filename) {
 }
 
 function component(name, spec, components, models, imports) {
-  const lines = [`type ${name}Bindings struct {`]
-  for (const [key, type] of Object.entries(spec.bindings)) {
-    if (!models.has(type) && !['string', 'int', 'bool'].includes(type) &&
-        !(type.startsWith('[]') && models.has('*' + type.slice(2)))) {
-      throw new Error(`Unknown binding type ${type}`)
+  const lines = []
+  const { setup } = spec
+  if (setup) {
+    const input = setup.props ? ', props ' + setup.props : ''
+    lines.push(`func render${name}(out *ssr.Buffer${input}) {`)
+  } else {
+    lines.push(`type ${name}Bindings struct {`)
+    for (const [key, type] of Object.entries(spec.bindings)) {
+      if (!models.has(type) && !['string', 'int', 'bool'].includes(type) &&
+          !(type.startsWith('[]') && models.has('*' + type.slice(2)))) {
+        throw new Error(`Unknown binding type ${type}`)
+      }
+      lines.push(`${field(key)} ${type}`)
     }
-    lines.push(`${field(key)} ${type}`)
+    lines.push('}', `func render${name}(out *ssr.Buffer, ctx ${name}Bindings) {`)
   }
-  lines.push('}', `func render${name}(out *ssr.Buffer, ctx ${name}Bindings) {`)
   const children = new Map()
   let loop = 0
   let pending = ''
@@ -84,15 +92,22 @@ function component(name, spec, components, models, imports) {
     }
     if (isBooleanAttr(key)) {
       emit(`out.BoolAttr(${quote(key)}, ${expect(value, 'bool')})`)
+    } else if (key === 'class') {
+      emit(`out.Attr("class", ssr.ClassString(${expect(value, 'string')}))`)
     } else {
-      if (value.type === 'optionalString') throw new Error('Use ?? for optional attribute values')
-      const method = merged && key !== 'class' ? 'MergedAttr' : 'Attr'
-      emit(`out.${method}(${quote(key)}, ${display(value, imports)})`)
+      const method = merged ? 'MergedAttr' : 'Attr'
+      if (value.type === 'optionalString') {
+        emit(`if value := ${value.code}; value.Present && value.Value != nil {`)
+        emit(`out.${method}(${quote(key)}, *value.Value)`)
+        emit('}')
+      } else {
+        emit(`out.${method}(${quote(key)}, ${display(value, imports)})`)
+      }
     }
   }
 
   function binding(node, scope) {
-    const value = n => expression(n, scope, models)
+    const value = n => expression(n, scope, models, imports)
     if (node.type === 'ConditionalExpression' && calls(node.test, '_ssrIncludeBooleanAttr')) {
       const key = node.consequent.value?.slice(1)
       if (!isBooleanAttr(key) || node.alternate.value !== '') throw new Error('Invalid boolean attribute')
@@ -100,6 +115,9 @@ function component(name, spec, components, models, imports) {
     }
     const [arg, second] = node.arguments ?? []
     if (calls(node, '_ssrInterpolate')) return emit(`out.Text(${display(value(arg), imports)})`)
+    if (calls(node, '_ssrRenderClass')) {
+      return emit(`out.Text(ssr.ClassString(${expect(value(arg), 'string')}))`)
+    }
     if (calls(node, '_ssrRenderAttr') && arg.type === 'StringLiteral') {
       return attr(arg.value, value(second), false)
     }
@@ -108,7 +126,13 @@ function component(name, spec, components, models, imports) {
       // can fall through from a parent, so _attrs is always empty.
       if (identifier(arg, '_attrs')) return
       if (calls(arg, '_mergeProps') && arg.arguments.length === 2 && identifier(arg.arguments[1], '_attrs')) {
-        for (const [key, expr] of properties(arg.arguments[0])) attr(key, value(expr), true)
+        for (const [key, expr] of properties(arg.arguments[0])) {
+          if (['ref', 'ref_for', 'ref_key', 'key'].includes(key)) continue
+          const name = Object.hasOwn(propsToAttrMap, key) ? propsToAttrMap[key] : key.toLowerCase()
+          // A static boolean attribute is present even with an empty value.
+          if (isBooleanAttr(name) && expr.type === 'StringLiteral') pending += ' ' + name
+          else attr(name, value(expr), true)
+        }
         return
       }
     }
@@ -130,13 +154,16 @@ function component(name, spec, components, models, imports) {
     const empty = input.type === 'NullLiteral' || identifier(input, '_attrs')
     for (const [key, expr] of empty ? [] : properties(input)) {
       if (key === 'key') continue
-      const value = expression(expr, scope, models)
+      const value = expression(expr, scope, models, imports)
       if (!required.has(key)) throw new Error(`Unexpected prop ${target}.${key}`)
       args.push(`${field(key)}: ${expect(value, required.get(key))}`)
       required.delete(key)
     }
     if (required.size) throw new Error(`Missing props for ${target}: ${[...required.keys()].join(', ')}`)
-    emit(`render${target}(out, ${target}Bindings{${args.join(', ')}})`)
+    const childSetup = components[target].setup
+    if (childSetup && !childSetup.props) return emit(`render${target}(out)`)
+    const type = childSetup ? '&' + childSetup.props.slice(1) : target + 'Bindings'
+    emit(`render${target}(out, ${type}{${args.join(', ')}})`)
   }
 
   function statements(nodes, scope) {
@@ -145,10 +172,10 @@ function component(name, spec, components, models, imports) {
         const { id, init } = node.declarations[0]
         if (!calls(init, '_resolveComponent')) throw new Error('Unsupported SSR declaration')
         const target = init.arguments[0].value
-        if (!Object.hasOwn(components, target)) throw new Error(`Unknown component ${target}`)
+        if (!Object.hasOwn(components, target) || (setup && !setup.children.has(target))) throw new Error(`Unknown component ${target}`)
         children.set(id.name, target)
       } else if (node.type === 'IfStatement') {
-        emit(`if ${expect(expression(node.test, scope, models), 'bool')} {`)
+        emit(`if ${expect(expression(node.test, scope, models, imports), 'bool')} {`)
         statements(node.consequent.body, scope)
         if (node.alternate) {
           emit('} else {')
@@ -157,7 +184,7 @@ function component(name, spec, components, models, imports) {
         emit('}')
       } else if (calls(node.expression, '_ssrRenderList')) {
         const [source, callback] = node.expression.arguments
-        const list = expression(source, scope, models)
+        const list = expression(source, scope, models, imports)
         if (!list.type.startsWith('[]') || callback.type !== 'ArrowFunctionExpression' ||
             callback.params.length !== 1 || callback.params[0].type !== 'Identifier') {
           throw new Error('v-for requires one item binding and an array of records')
@@ -186,19 +213,28 @@ function component(name, spec, components, models, imports) {
     }
   }
 
-  const scope = new Map([['_ctx', { type: name + 'Bindings', code: 'ctx' }]])
+  const ctx = setup ? { members: setup.members } : { type: name + 'Bindings', code: 'ctx' }
+  const scope = new Map([['_ctx', ctx]])
   statements(ssrBody(spec.source, spec.filename), scope)
   emit('}')
+  if (setup) {
+    const locals = setup.locals.map(({ binding, rhs }) =>
+      binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`)
+    lines.splice(1, 0, ...locals)
+  }
   return lines.join('\n')
 }
 
-export function compile({ packageName, records, components }) {
+export function compile({ packageName, records = {}, components, modules = {} }) {
   const imports = new Set()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))
-  for (const [name, spec] of Object.entries(components)) models.set(name + 'Bindings', spec.bindings)
-  const functions = Object.entries(components).map(([name, spec]) => {
+  const { declarations, prepared } = prepareScripts(components, modules, models, imports)
+  for (const [name, spec] of Object.entries(prepared)) {
+    if (!spec.setup) models.set(name + 'Bindings', spec.bindings)
+  }
+  const functions = Object.entries(prepared).map(([name, spec]) => {
     try {
-      return component(name, spec, components, models, imports)
+      return component(name, spec, prepared, models, imports)
     } catch (error) {
       throw new Error(`${spec.filename}: ${error.message}`, { cause: error })
     }
@@ -210,6 +246,8 @@ import (
 ${[...imports].map(name => quote(name)).join('\n')}
 "vue-go-ssr/go/ssr"
 )
+
+${declarations.join('\n\n')}
 
 ${functions}
 `

@@ -1,10 +1,13 @@
 # Vue SSR in native Go
 
 The playground serves the same Vue client from two SSR implementations. Vue 3.5.26
-provides the reference in Node. The [template compiler](packages/compiler-vue)
-generates [native Go functions](apps/playground/native/templates_gen.go) from
-App.vue and BookRow.vue. The binary embeds the Vite browser assets and public
+provides the reference in Node. The [compiler](packages/compiler-vue)
+generates [native Go types and functions](apps/playground/native/templates_gen.go)
+from App.vue, BookRow.vue and reading.ts. The binary embeds the Vite browser assets and public
 fixture data. It runs without a server-side JavaScript engine.
+
+See the [roadmap and Vue compatibility matrix](ROADMAP.md) for supported features,
+upstream test coverage and proposed next milestones.
 
 ## Run
 
@@ -32,29 +35,52 @@ each request. Run `npm run build:go` to regenerate the Go code, build the browse
 bundle and compile the binary. Run `npm run build` for the Vite reference builds.
 There is no watch server.
 
-## Template compilation
+## Compiling setup and templates
 
-1. [generate.mjs](apps/playground/generate.mjs) declares the server-visible fields
-   and input types of each component. [render.go](apps/playground/native/render.go)
-   supplies the initial values. Changes to `<script setup>` or shared TypeScript
-   still need matching Go setup changes.
+1. [generate.mjs](apps/playground/generate.mjs) registers Vue components and shared
+   TypeScript files. The [setup pass](packages/compiler-vue/setup.mjs) reads type
+   declarations, imports and pure functions. It generates Go structs with JSON tags
+   and per-render locals. [render.go](apps/playground/native/render.go) allocates
+   the output buffer and passes the request data to the generated root component.
 2. At build time Vue compiles each template to its SSR render function. The
    [generator](packages/compiler-vue/index.mjs) parses that function as an AST,
    translates supported operations into Go and runs gofmt. Vue controls whitespace,
    escaping of static text, fragment markers and conditional comments. Keep Vue's
    compiler and runtime pinned together because the generator depends on the
    emitted helper calls.
-3. Run `npm run generate` after template edits. Keep the generated Go file with
+3. Run `npm run generate` after Vue or shared TypeScript edits. Keep the generated Go file with
    the source. `npm run check:generated` fails if it is stale and leaves it untouched.
    Go-only tests can use the generated file without Vite or Node.
+
+### Supported TypeScript
+
+- Use `<script setup lang="ts">` with `defineProps<T>()`. The type can be an
+  inline record, a local interface or a named import. Declare types and helpers
+  before use. The project registers each shared module explicitly.
+- Supported values include strings, booleans, numbers, records, arrays of records
+  and optional nullable strings. The compiler maps TypeScript numbers to Go
+  `float64`. Keep large IDs as strings.
+- Use `const`, `ref(initialValue)` and `computed(() => expression)`. Read refs with
+  `.value` in setup. Template bindings unwrap automatically. Go evaluates pure
+  computed expressions eagerly once per render. Vue owns subsequent client changes.
+- Local and shared functions take typed parameters. Use an expression body, a
+  single return or one early return followed by a final return. Examples include
+  string formatting, arithmetic, ternaries and the record filter in
+  [visibleBooks](apps/playground/src/reading.ts). Filter predicates must be
+  single-parameter expression arrows. Shared modules can export interfaces and
+  pure functions. Transitive imports are unsupported.
+- Mutations, watchers, async setup and arbitrary library calls fail compilation.
+  Run `npm run typecheck` for Vue's full type checks and `npm run test:compiler`
+  for [executable setup tests and rejection cases](packages/compiler-vue/setup.test.mjs).
+
+### Supported templates
 
 The subset includes static HTML, escaped interpolation, simple named attributes,
 boolean bindings, conditional branches, single-variable loops over record arrays,
 and registered child components with explicit props. Expressions support typed
 field access, length, boolean logic, strict comparisons and optional string
-fallbacks. Vue handles browser events. Unsupported operations such as method calls,
-dynamic attribute names, raw HTML and slots fail generation. The compiler does
-not translate arbitrary TypeScript, infer setup state or support scoped styles.
+fallbacks. Vue handles browser events. Arbitrary methods, dynamic attribute names,
+raw HTML, slots and scoped styles fail generation.
 
 ## What must match
 
@@ -64,6 +90,9 @@ not translate arbitrary TypeScript, infer setup state or support scoped styles.
 - [Compiler tests](packages/compiler-vue/compiler.test.mjs) build and run a separate
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
+- [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
+  Go HTML with Vue 3.5.26 for 24 templates across four input states. Run just
+  this comparison with `npm run test:parity`.
 - [Inputs](tests/fixtures) are JSON. [Expected HTML](tests/expected) is the exact
   UTF-8 output of Vue's renderToString, without the page shell or trailing newline.
   Preserve the fragment and conditional comments. Review any changes to these files
@@ -120,8 +149,7 @@ escaping, static attribute names and Vue hydration markers. StringLen counts UTF
 code units for valid UTF-8. Optional[*string] distinguishes missing, null and empty
 strings when decoding into a fresh struct. General optional-value semantics remain open.
 
-Shared TypeScript stays limited to simple presentation logic. A future TypeScript
-pass will check syntax and imports. Browser behavior and Go services stay
+Shared TypeScript stays limited to simple presentation logic. Browser behavior and Go services stay
 in separate modules. Use one typed client contract with a Go implementation during
 SSR and a JS implementation for browser requests. Serialize the initial result once
 so hydration doesn't repeat the request.
