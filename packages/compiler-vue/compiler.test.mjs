@@ -55,6 +55,13 @@ test('a different template compiles to executable Go matching Vue SSR', async t 
   assert.equal(html, expected)
 })
 
+test('reject SFC CSS expressions separately from ordinary scoped CSS', () => {
+  const source = '<template><p/></template><style scoped>p { color: v-bind(title) }</style>'
+  assert.throws(() => compile({ packageName: 'main', components: {
+    List: { filename: 'List.vue', source, bindings: { title: 'string' } },
+  } }), /CSS v-bind/)
+})
+
 test('literal content cannot introduce unused Go imports or loop indices', () => {
   const go = generate('<div v-for="entry in entries">strconv. [i0]</div>')
   assert.match(go, /for range ctx.Entries/)
@@ -73,7 +80,17 @@ for (const [source, error] of [
   ['<slot :name="title"/>', /static slot outlet/],
   ['<List><template #row="data">{{ data }}</template></List>', /without slot props/],
   ['<List><template #[title]>Title</template></List>', /static slot name/],
-  ['<p v-for="(row, index) in entries">{{ index }}</p>', /one item binding/],
+  ['<p v-for="(row, key, index) in entries">{{ index }}</p>', /optional index/],
+  ['<p v-for="({ missing }, i) in entries">{{ i }}</p>', /known v-for record field/],
+  ['<p v-for="({ heading = title }, i) in entries">{{ heading }}</p>', /simple v-for alias/],
+  ['<p v-for="(v,k) in { [title]: title }">{{ k }}</p>', /dynamic prop/],
+  ['<input v-model="title.trim()" />', /simple v-model field/],
+  ['<input v-model.bad="title" />', /Unsupported v-model modifier/],
+  ['<input type="file" v-model="title" />', /file inputs/],
+  ['<List v-model="title" />', /native input/],
+  ['<input type="checkbox" v-model="entries" />', /Unsupported form model type/],
+  ['<p v-show="title" />', /Expected bool/],
+  ['<p v-show.foo="title" />', /plain v-show/],
   ['<Other />', /Unknown component Other/],
 ]) {
   test(`reject ${source}`, () => {

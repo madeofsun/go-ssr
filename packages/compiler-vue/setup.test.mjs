@@ -45,6 +45,16 @@ test('setup values are per render, refs unwrap in templates and computed values 
   `), '<p>List &lt;one&gt; / Total: 2.5 / 2</p><p>List two / Total: 0 / 2</p>')
 })
 
+test('typed ref arrays initialize checkbox groups and multi-selects', t => {
+  const go = generate(`
+    import { ref } from 'vue'
+    const empty = ref<string[]>([])
+    const selected = ref([1, 3])
+  `, `<div><input type="checkbox" v-model="empty" value="other"><select multiple v-model="selected"><option value="1"/><option value="2"/></select></div>`)
+  assert.equal(render(t, go, 'renderList(&out)'),
+    '<div><input type="checkbox" value="other"><select multiple><option value="1" selected></option><option value="2"></option></select></div>')
+})
+
 test('imported helper filters only when enabled and leaves the input unchanged', t => {
   const go = generate(`
     import { ref as makeRef, computed } from 'vue'

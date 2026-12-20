@@ -1,5 +1,6 @@
 import { isBooleanAttr, propsToAttrMap } from '@vue/shared'
 import { display, expect, expression } from './expressions.mjs'
+import { forms } from './forms.mjs'
 
 const quote = JSON.stringify
 
@@ -44,6 +45,13 @@ export function attributes(scope, models, imports) {
   }
 
   function style(node) {
+    if (node.type === 'ConditionalExpression' && node.consequent.type === 'NullLiteral' &&
+        node.alternate.type === 'ObjectExpression') {
+      const entries = properties(node.alternate)
+      if (entries.length === 1 && entries[0][0] === 'display' && entries[0][1].value === 'none') {
+        return `ssr.Show(${flag(node.test)})`
+      }
+    }
     if (node.type === 'ArrayExpression') {
       return `ssr.MergeStyle(${node.elements.map(style).join(', ')})`
     }
@@ -65,7 +73,8 @@ export function attributes(scope, models, imports) {
   function styleText(node) {
     // Vue writes a single string unchanged on a non-merged element.
     if (node.type === 'NullLiteral') return '""'
-    if (node.type === 'ArrayExpression' || node.type === 'ObjectExpression') return style(node) + '.String()'
+    if (node.type === 'ArrayExpression' || node.type === 'ObjectExpression' ||
+        (node.type === 'ConditionalExpression' && node.consequent.type === 'NullLiteral')) return style(node) + '.String()'
     return expect(value(node), 'string')
   }
 
@@ -75,11 +84,11 @@ export function attributes(scope, models, imports) {
     if (name === 'class') return `{${prefix}, Value: ${classes(expr)}}`
     if (name === 'style') return `{${prefix}, Style: ${style(expr)}}`
     if (expr.type === 'NullLiteral') return `{${prefix}, Omit: true}`
-    const v = value(expr)
     if (isBooleanAttr(name)) {
       if (expr.type === 'StringLiteral') return `{${prefix}}`
-      return `{${prefix}, Omit: !(${expect(v, 'bool')})}`
+      return `{${prefix}, Omit: !(${forms(value, imports).flag(expr)})}`
     }
+    const v = value(expr)
     if (v.type === 'optionalString') return `ssr.OptionalAttr(${quote(name)}, ${v.code})`
     return `{${prefix}, Value: ${display(v, imports)}}`
   }

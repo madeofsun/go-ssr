@@ -42,6 +42,13 @@ export function expression(node, scope, models, imports) {
         return binding
       }
       throw new Error(`Unknown identifier ${node.name}`)
+    case 'ArrayExpression': {
+      const items = node.elements.map(sub)
+      if (!items.length) throw new Error('Empty arrays require a declared element type')
+      const type = items[0].type === 'int' ? 'float64' : items[0].type
+      if (!['string', 'bool', 'float64'].includes(type)) throw new Error('Expected scalar array items')
+      return { type: '[]' + type, code: `[]${type}{${items.map(v => expect(v, type)).join(', ')}}` }
+    }
     case 'StringLiteral':
       return { type: 'string', code: JSON.stringify(node.value) }
     case 'BooleanLiteral':
@@ -89,6 +96,7 @@ export function expression(node, scope, models, imports) {
           throw new Error('filter requires an array of records and a synchronous predicate')
         }
         const inner = new Map(scope)
+        if (!models.has('*' + list.type.slice(2))) throw new Error('filter requires an array of records')
         const item = { type: '*' + list.type.slice(2), code: 'item' + scope.size }
         inner.set(callback.params[0].name, item)
         const test = expression(callback.body, inner, models, imports)

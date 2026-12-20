@@ -34,8 +34,8 @@ function typeOf(node, types) {
       break
     case 'TSArrayType': {
       const element = typeOf(node.elementType, types)
-      check(element.startsWith('*'), 'Only arrays of records are supported')
-      return '[]' + element.slice(1)
+      check(element.startsWith('*') || ['bool', 'float64', 'string'].includes(element), 'Expected a scalar or record array')
+      return '[]' + element.replace(/^\*/, '')
     }
   }
   throw new Error(`Unsupported TypeScript type: ${node?.type ?? 'missing annotation'}`)
@@ -226,10 +226,13 @@ function setupDeclaration(node, env) {
         expr = singleReturn(expr)
       }
     }
-    const value = expression(expr, env.scope, env.models, env.imports)
-    check(value.type !== 'function', 'Function aliases are unsupported')
     const annotation = api ? init.typeParameters?.params[0] : id.typeAnnotation?.typeAnnotation
-    const type = annotation ? typeOf(annotation, env.types) : value.type
+    const declared = annotation && typeOf(annotation, env.types)
+    const value = expr.type === 'ArrayExpression' && !expr.elements.length && declared?.startsWith('[]')
+      ? { type: declared, code: declared + '{}' }
+      : expression(expr, env.scope, env.models, env.imports)
+    check(value.type !== 'function', 'Function aliases are unsupported')
+    const type = declared ?? value.type
     rhs = expect(value, type)
     binding = { type, code }
   }

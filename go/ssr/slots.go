@@ -8,10 +8,10 @@ type Slots []Slot
 
 type Slot struct {
 	Name   string
-	Render func()
+	Render func(string)
 }
 
-func (s Slots) Get(name string) func() {
+func (s Slots) Get(name string) func(string) {
 	for _, slot := range s {
 		if slot.Name == name {
 			return slot.Render
@@ -27,12 +27,15 @@ type slotState struct {
 	markers  []string
 }
 
-func (b *Buffer) Slot(content, fallback func()) {
+func (b *Buffer) Slot(content func(string), scopeID string, fallback func()) {
 	b.slotMarker(FragmentStart)
 	if content != nil {
 		outer, start := b.checking, len(b.markers)
 		b.checking = true
-		content()
+		if scopeID != "" {
+			scopeID = " " + scopeID
+		}
+		content(scopeID)
 		if b.checking {
 			b.markers = b.markers[:start]
 			b.checking = outer

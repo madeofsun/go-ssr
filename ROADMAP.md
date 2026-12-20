@@ -1,12 +1,12 @@
 # Native Vue SSR roadmap
 
-**Current stage · Iteration 5** — The playground compiles Vue templates, typed
-setup code and simple presentation functions into Go. The reading list now uses a
-reusable card with slots and inherited attributes. A Go HTTP server renders the
-initial page. Standard Vue hydrates it in the browser.
+**Current stage · Iteration 6** — The playground compiles Vue templates, typed
+setup code and simple presentation functions into Go. The Go HTTP server renders
+initial form values and scoped CSS attributes. Vue hydrates the list, then handles
+changes to the title, author visibility and numbering.
 
-**Next proposed milestone** — Add common form controls, `v-show`, scoped style IDs
-and additional list aliases. Check that controls keep their values during hydration.
+**Next proposed milestone** — Define shared value semantics and enforce the
+boundaries between browser, server and shared presentation code.
 
 ## Direction
 
@@ -28,6 +28,7 @@ and additional list aliases. Check that controls keep their values during hydrat
 | 3 · Templates | Vue SSR transforms translated into Go, compiler rejection tests and HTTP benchmarks | [Template compiler](packages/compiler-vue/index.mjs), [RPS runner](tests/rps/bench.mjs) |
 | 4 · Setup and parity | Go structs from interfaces, typed setup locals, pure helpers and a broader comparison against Vue | [Setup compiler](packages/compiler-vue/setup.mjs), [generated Go](apps/playground/native/templates_gen.go), [parity tests](packages/compiler-vue/ssr-parity.test.mjs) |
 | 5 · Component composition | Default and named slots, fallbacks, attribute inheritance and class and style merging | [Reading card](apps/playground/src/ReadingCard.vue), [slots](go/ssr/slots.go), [attributes](go/ssr/attrs.go), [hydration checks](tests/hydration.test.mjs) |
+| 6 · Forms and styling | Native form models, `v-show`, scoped style IDs and additional loop aliases | [Display settings](apps/playground/src/App.vue), [form models](go/ssr/forms.go), [scope propagation](go/ssr/scope.go), [hydration checks](tests/hydration.test.mjs) |
 
 ## Support today
 
@@ -42,11 +43,12 @@ Others still need explicit diagnostics.
 | Templates | Static text, escaped scalar interpolation, nested and void elements, multiple roots, hydration markers | Array and object display, raw HTML, custom directives and full SVG or custom element semantics |
 | Attributes | Named bindings, boolean flags, ARIA, nullable strings, reserved key and ref omission, `inheritAttrs: false` and `v-bind="$attrs"` | Dynamic keys, individual `$attrs` reads and general object spreads |
 | Class and style | Merged strings, literal arrays and objects, boolean class maps, numeric styles, camelCase keys and CSS custom properties | Computed keys, arbitrary object expressions, full CSS parsing and style fallback arrays per property |
-| Branches and loops | Boolean conditions, chained branches, nested loops over record arrays, multi-node template fragments | Index and key aliases, destructuring, ranges, iterables and object iteration |
-| UI and CSS | Browser events, hydrated interaction, plain CSS and basic form attributes | `v-model`, `v-show`, scoped CSS, SFC CSS `v-bind()`, transitions and Teleport |
+| Branches and loops | Boolean branches, nested loops, fragments, array indices, shallow record destructuring and value/key/index aliases on literal objects | Dynamic object iteration, numeric ranges, string iteration, arbitrary iterables and nested destructuring |
+| Form models | Text inputs, textareas, radio buttons, checkboxes, single and multiple selects, dynamic input types and scalar choices | Component models, file inputs, object-valued choices, sets and arbitrary object spreads |
+| UI and CSS | Browser events, hydrated controls, boolean `v-show`, scoped styles, child root IDs and forwarded `:slotted()` selectors | Custom scope ID generation, SFC CSS `v-bind()`, transitions and Teleport |
 | Props and setup | Type-only `defineProps`, inline records, named interfaces, `const`, initial `ref` values and pure `computed` expressions | Runtime prop declarations, defaults, general prop coercion, destructuring, watchers and mutation during SSR |
 | Shared TypeScript | Typed functions, arrow functions, a return or early return, ternaries, arithmetic, templates and record filtering | General control flow, mutable collections, arbitrary npm code, transitive imports and unrestricted JS coercion |
-| Data | Strings, booleans, numbers, records, arrays of records, optional nullable strings and UTF-16 string length | General unions, full missing/null/undefined semantics, date and locale policies. Use strings for large IDs |
+| Data | Strings, booleans, numbers, records, scalar and record arrays, optional nullable strings and UTF-16 string length | General unions, full missing/null/undefined semantics, date and locale policies. Use strings for large IDs |
 | Requests | Standard Go HTTP handlers, a fresh render buffer and preloaded public JSON | Live unified data client, request-scoped services, explicit client/server module enforcement and automatic context propagation |
 | Async | Synchronous rendering with independent HTTP requests | PromiseRoutine, timers, cancellation across shared helpers, async setup, server prefetch, Suspense and streaming |
 | Tooling | Production builds, type checks, generated-source consistency checks, local preview and benchmarks | Automatic module discovery, full source mapping, HMR and a development server |
@@ -61,9 +63,9 @@ The 31 spec files contain 301 test declarations. Vue runs the 55 declarations in
 
 | Suite | Passing | Unsupported | Excluded | Total |
 | --- | ---: | ---: | ---: | ---: |
-| SSR compiler | 46 | 81 | 2 | 129 |
-| Server renderer | 34 | 84 | 164 | 282 |
-| **Total** | **80** | **165** | **166** | **411** |
+| SSR compiler | 67 | 60 | 2 | 129 |
+| Server renderer | 52 | 66 | 164 | 282 |
+| **Total** | **119** | **126** | **166** | **411** |
 
 - **Passing** requires a unique [local example](packages/compiler-vue/ssr-parity.test.mjs)
   with the same observable behavior. We compile the example to Go and compare
@@ -76,8 +78,8 @@ The 31 spec files contain 301 test declarations. Vue runs the 55 declarations in
   as handwritten JavaScript render functions, Vue's VNode API and the two
   Node stream interfaces. Future Go streaming support can have its own tests.
 
-Run `npm run test:parity` offline to validate the inventory and run **109 templates
-× 4 states = 436 HTML comparisons**. The 80 mapped examples and 29 additional
+Run `npm run test:parity` offline to validate the inventory and run **156 templates
+× 4 states = 624 HTML comparisons**. The 119 mapped examples and 37 additional
 regression examples use the same runner. The browser suite separately checks
 hydration on three fixtures from both servers.
 
@@ -107,7 +109,6 @@ The sequence below is a proposal. Each milestone has a concrete completion check
 
 | Iteration | Goal | Completion check |
 | --- | --- | --- |
-| 6 · Forms and styling | `v-show`, common `v-model` controls, scoped style IDs and additional list aliases | Text, checkbox and select controls preserve their initial values and remain interactive after hydration |
 | 7 · Shared language and boundaries | Define optional and null behavior, deterministic formatting, client-only fallbacks, server-only imports and paired libraries | Type and boundary violations fail with file and line information. Client bundles exclude server code. Both targets pass the same value tests |
 | 8 · Unified data client | One typed API with a Go server implementation and JS browser implementation, per-request context and serialized initial state | A real data-backed page loads once on SSR, reuses state on hydration and fetches fresh data on browser navigation |
 | 9 · Structured async | Explicit PromiseRoutine operations and timer helpers with deadlines and cancellation | Parallel work preserves result order, propagates cancellation and passes race tests. Shared mutations and raw Promise helpers fail compilation |

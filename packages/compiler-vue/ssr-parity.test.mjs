@@ -5,8 +5,11 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { hash } from 'node:crypto'
 import { before, test } from 'node:test'
 import { createSSRApp } from 'vue'
+import { compileTemplate } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 import { compile } from './index.mjs'
 import { checkMatrix } from './upstream.mjs'
@@ -82,6 +85,12 @@ const examples = {
   VForBasic: '<p v-for="row in rows"/>',
   VForContent: '<div v-for="row in rows">Item <b>{{ row.title }}</b></div>',
   VForSingle: '<template v-for="row in rows"><i>{{ row.title }}</i></template>',
+  VForIndex: '<p v-for="(label, i) of labels">{{ i }}. {{ label }}</p>',
+  VForIndices: '<div v-for="(row,i) in rows"><i v-for="(item,j) in row.items">{{ i }}.{{ j }} {{ item.name }}</i></div>',
+  VForFields: '<p v-for="({ title, active: on }, i) in rows">{{ title + text }} {{ i }} {{ on }}</p>',
+  VForObject: '<span v-for="(value,key,i) in {last:text, first:empty}">{{ i }} {{ key }} {{ value }}</span>',
+  VForSlotIndex: '<PlainBox v-for="(row,i) in rows" :key="i">{{ i + 1 }} {{ row.title }}</PlainBox>',
+  VForIndexOnly: '<p v-for="(row,i) in rows">{{ i }}</p>',
 
   // Slots
   SlotsMissing: '<PanelBox/>',
@@ -136,10 +145,65 @@ const examples = {
   MergeStrings: `<div :style="text"><span :style="text"/></div>`,
   MergeAfter: `<section><p class="base" :class="'dynamic'"/></section>`,
   MergeBefore: `<section><p :class="'dynamic'" class="base"/></section>`,
+
+  // v-show and style precedence
+  ShowRoot: '<article v-show="enabled"/>',
+  ShowChild: '<section><i v-show="enabled"/></section>',
+  ShowStatic: '<div><p style="color:red" v-show="enabled"/></div>',
+  ShowDynamic: '<div><p :style="{color:text}" v-show="enabled"/></div>',
+  ShowMixed: '<div><p style="color:red" :style="{fontSize:count}" v-show="enabled"/></div>',
+  ShowDisplay: '<div><p v-show="enabled" style="display:flex"/></div>',
+  ShowToggle: '<p v-show="enabled">Visible</p>',
+  ShowStaticRoot: '<p style="color:red" v-show="enabled"/>',
+  ShowDynamicRoot: '<p :style="{opacity:count}" v-show="enabled"/>',
+  ShowMixedRoot: '<p :style="{color:text}" style="font-size:12px" v-show="enabled"/>',
+  ShowInherited: '<VisibleBox :enabled="enabled" style="display:grid;color:red"/>',
+
+  // Form models, including roots where the input type can fall through
+  ModelText: '<form><input v-model="text"><input type="email" v-model.trim.lazy="text"><input type="number" v-model.number="count"></form>',
+  ModelRoot: '<input v-model="text">',
+  ModelInherited: '<FieldBox :label="text" class="incoming"/>',
+  ModelRadio: '<form><input type="radio" value="0" v-model="count"><input type="radio" :value="text" v-model="empty"></form>',
+  ModelRadioRoot: '<input type="radio" value="0" v-model="count">',
+  ModelCheck: '<div><input type="checkbox" v-model="enabled"><input type="checkbox" value="red" v-model="labels"><input type="checkbox" true-value="yes" false-value="no" v-model="choice"><input type="checkbox" :true-value="text" :false-value="empty" v-model="choice"></div>',
+  ModelCheckRoot: '<input type="checkbox" v-model="enabled">',
+  ModelCheckGroup: '<input type="checkbox" v-model="labels" value="red">',
+  ModelChecks: '<div><input type="checkbox" v-model="enabled"><input type="checkbox" v-model="labels" value="red"><input type="checkbox" v-model="choice"></div>',
+  ModelArea: '<form><textarea v-model="text">Ignored</textarea></form>',
+  ModelAreaRoot: '<textarea v-model="text"/>',
+  ModelSelect: '<div><select v-model="count"><option value="0">Zero</option><option value="2.5">Other</option></select><select multiple v-model="numbers"><option value="0"/><option value="1"/></select></div>',
+  ModelOptions: '<select multiple v-model="labels"><option value="red"/><option value="blue" selected/><optgroup label="more"><option v-for="(row,i) in rows" :value="row.title">{{ i }}</option><option v-if="enabled" :value="text"/></optgroup><slot/></select>',
+  ModelDynamic: '<div><input :type="kind" v-model="choice"><input :type="kind" value="yes" v-model="choice"><input :type="kind" :value="text" v-model="choice"></div>',
+  ModelDynamicRoot: '<input :type="kind" v-model="choice" value="yes">',
+  ModelTypes: `<form><input :type="'text'" v-model="text"><input :type="'checkbox'" v-model="enabled"><input :type="'checkbox'" value="red" v-model="labels"><input :type="'radio'" value="yes" v-model="choice"></form>`,
+  ModelDirect: `<div><input :type="null" v-model="text"><input :type="'email'" v-model="text"><input :type="'checkbox'" v-model="enabled"><input :type="'checkbox'" v-model="numbers" value="1"><input :type="'radio'" v-model="count" value="0"></div>`,
+  ModelMerged: '<div><FieldBox :label="text" type="email"/><CheckBox :checked="enabled" type="checkbox"/><ChoicesBox :values="numbers" type="checkbox" value="1"/><FieldBox :label="choice" type="radio" value="yes"/></div>',
+
+  // SFC scope IDs, including parent roots and :slotted selectors
+  ScopeBasic: '<div><span>{{ text }}</span></div>',
+  ScopeText: '<PlainBox>Title</PlainBox>',
+  ScopeElements: '<PlainBox><i>{{ text }}</i></PlainBox>',
+  ScopeNested: '<PlainBox><i>Outer</i><PlainBox><i>Inner</i></PlainBox></PlainBox>',
+  ScopeOutlet: '<SlottedBox><b>{{ text }}</b></SlottedBox>',
+  ScopePlain: '<ScopedBox><b>{{ text }}</b></ScopedBox>',
+  ScopeOutletChain: '<ScopedForward><i>Content</i></ScopedForward>',
+  ScopeRoot: '<PlainBox/>',
+  ScopeChild: '<SlottedBox><ScopedLeaf/></SlottedBox>',
+  ScopeForwarded: '<ScopedForward><b><i>Slotted</i></b></ScopedForward>',
+  ScopeForwardChild: '<ScopedForward><ScopedLeaf/></ScopedForward>',
+  ScopeDisabled: '<NoAttrs class="ignored"/>',
 }
 
 // Each pair shares a template. Vue receives runtime props, Go receives typed SFCs.
 const children = {
+  SlottedBox: { template: '<section><slot/></section>' },
+  ScopedBox: { template: '<article><slot/></article>' },
+  ScopedLeaf: { template: '<div><span>Leaf</span></div>' },
+  ScopedForward: { template: '<SlottedBox><slot/></SlottedBox>', script: "import SlottedBox from './SlottedBox.vue'" },
+  VisibleBox: { props: ['enabled'], script: 'defineProps<{enabled:boolean}>()', template: '<p v-show="enabled"/>' },
+  FieldBox: { props: ['label'], script: 'defineProps<{label:string}>()', template: '<input v-model="label">' },
+  CheckBox: { props: ['checked'], script: 'defineProps<{checked:boolean}>()', template: '<input v-model="checked">' },
+  ChoicesBox: { props: ['values'], script: 'defineProps<{values:number[]}>()', template: '<input v-model="values">' },
   PlainBox: { template: '<div><slot/></div>' },
   NamedBox: { template: '<div><slot name="title"/></div>' },
   FallbackBox: { props: ['label'], script: 'defineProps<{label:string}>()', template: '<slot>Missing {{ label }}</slot>' },
@@ -162,12 +226,13 @@ const children = {
   MaybeBox: { props: ['enabled'], script: 'defineProps<{enabled:boolean}>()', template: '<b v-if="enabled">on</b>' },
 }
 
-const base = { text: '  A < "B" & C  ', empty: '', count: 0, enabled: false, rows: [] }
+const base = { text: '  A < "B" & C  ', empty: '', count: 0, enabled: false, rows: [],
+  choice: 'yes', kind: 'text', numbers: [], labels: [] }
 const states = [
   base,
-  { ...base, note: null, count: 2.5 },
-  { ...base, note: '', text: '', enabled: true },
-  { ...base, note: 'x&y', enabled: true, rows: [
+  { ...base, note: null, count: 2.5, kind: 'radio', numbers: [0, 1], labels: ['red'] },
+  { ...base, note: '', text: '', enabled: true, kind: 'checkbox', choice: '', numbers: [1] },
+  { ...base, note: 'x&y', enabled: true, kind: 'radio', choice: 'no', labels: ['blue', '<x>'], rows: [
     { title: '<x>', active: false, items: [] },
     { title: 'y', active: true, items: [{ name: 'α' }, { name: 'β' }] },
   ] },
@@ -178,12 +243,14 @@ const schema = `
   export interface Data {
     text: string; empty: string; count: number; enabled: boolean
     note?: string | null; rows: readonly Row[]
+    choice: string; kind: string; numbers: number[]; labels: readonly string[]
   }
 `
 const templates = Object.entries(examples).map(([name, template]) => ({ name, template }))
 
 let results
-before(() => {
+const scopedViews = new Map()
+before(async () => {
   const counts = checkMatrix(templates)
   console.log('Vue upstream cases', counts, '·', templates.length * states.length, 'HTML comparisons')
   // Compile once for the whole matrix. Decode the same JSON into generated Go types.
@@ -200,6 +267,27 @@ before(() => {
       filename: name + '.vue',
       source: `<script setup lang="ts">${setup}</script><template>${template}</template>`,
     }
+  }
+  // Scoped templates need Vue's SFC module compiler. Its in-memory template
+  // compiler only supports function mode, which omits scope IDs.
+  const modules = mkdtempSync(fileURLToPath(new URL('./.scope-', import.meta.url)))
+  try {
+    for (const [name, spec] of Object.entries(components)) {
+      if (!name.startsWith('Scope') && name !== 'SlottedBox') continue
+      const slotted = ['SlottedBox', 'ScopedForward'].includes(name)
+      spec.source += `<style scoped>${slotted ? ':slotted(b)' : 'div'} { color: red }</style>`
+      const id = hash('sha256', spec.filename + spec.source).slice(0, 8)
+      const template = children[name]?.template ?? examples[name]
+      const result = compileTemplate({ source: template, filename: spec.filename, id,
+        scoped: true, slotted, ssr: true, ssrCssVars: [], isProd: true, compilerOptions: { comments: false } })
+      assert.deepEqual(result.errors, [])
+      const file = join(modules, name + '.mjs')
+      writeFileSync(file, result.code)
+      const { ssrRender } = await import(pathToFileURL(file))
+      scopedViews.set(name, { ssrRender, __scopeId: 'data-v-' + id })
+    }
+  } finally {
+    rmSync(modules, { recursive: true, force: true })
   }
   const generated = compile({ packageName: 'main', modules: { 'data.ts': schema }, components })
   const dir = mkdtempSync(join(tmpdir(), 'vue-parity-'))
@@ -235,9 +323,9 @@ for (const [index, { name, template }] of templates.entries()) {
   test(`Vue SSR parity: ${name}`, async () => {
     for (const [i, state] of states.entries()) {
       const component = { props: [...Object.keys(base), 'note'], template, compilerOptions: { comments: false } }
-      const app = createSSRApp(component, state)
+      const app = createSSRApp({ ...component, ...scopedViews.get(name) }, state)
       for (const [key, { template, props, inheritAttrs }] of Object.entries(children)) {
-        app.component(key, { template, props, inheritAttrs })
+        app.component(key, { template, props, inheritAttrs, ...scopedViews.get(key) })
       }
       const expected = await renderToString(app)
       assert.equal(results[index * states.length + i], expected, `${template} with input ${i}`)

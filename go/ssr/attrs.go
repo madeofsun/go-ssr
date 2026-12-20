@@ -203,3 +203,18 @@ func (s Style) String() string {
 	}
 	return b.String()
 }
+
+func (b *Buffer) TextareaAttrs(attrs Attrs) {
+	for i := range attrs {
+		if attrs[i].Name != "value" {
+			b.Attrs(attrs[i : i+1])
+		}
+	}
+}
+
+func Show(visible bool) Style {
+	if visible {
+		return nil
+	}
+	return Style{{Name: "display", Value: "none"}}
+}

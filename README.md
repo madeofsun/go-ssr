@@ -28,6 +28,7 @@ npm test
 ```
 
 Open [the native reading list](http://127.0.0.1:4174/reading) and toggle **Unread only**.
+Open **Display settings** to edit the heading, number the visible books or hide authors.
 Try [the empty list](http://127.0.0.1:4174/empty) and [escaping cases](http://127.0.0.1:4174/escaping).
 Run `npm run preview` in another terminal for the [Vue reference](http://127.0.0.1:4173).
 
@@ -58,7 +59,7 @@ There is no watch server.
 - Use `<script setup lang="ts">` with `defineProps<T>()`. The type can be an
   inline record, a local interface or a named import. Declare types and helpers
   before use. The project registers each shared module explicitly.
-- Supported values include strings, booleans, numbers, records, arrays of records
+- Supported values include strings, booleans, numbers, records, arrays of records or scalars
   and optional nullable strings. The compiler maps TypeScript numbers to Go
   `float64`. Keep large IDs as strings.
 - Use `const`, `ref(initialValue)` and `computed(() => expression)`. Read refs with
@@ -77,11 +78,35 @@ There is no watch server.
 ### Supported templates
 
 The subset includes static HTML, escaped interpolation, simple named attributes,
-boolean bindings, conditional branches, single-variable loops over record arrays,
+boolean bindings, conditional branches, loops over arrays and literal objects,
 and registered child components with explicit props. Expressions support typed
 field access, length, boolean logic, strict comparisons and optional string
 fallbacks. Vue handles browser events. Arbitrary methods, dynamic attribute names,
-raw HTML and scoped styles fail generation.
+and raw HTML fail generation.
+
+### Forms, loops and styling
+
+- Bind native inputs, textareas and selects to a simple field path with
+  `v-model`. Use a writable ref for interactive state. The [Go runtime](go/ssr/forms.go)
+  renders initial values, checked flags and selected options. Vue handles edits
+  and the `.trim`, `.number` and `.lazy` modifiers after hydration. Component
+  models, file inputs and object-valued choices are outside this subset.
+- Use a boolean for one checkbox or a scalar array for a checkbox group or
+  multiple select. Explicitly type an empty selection such as `ref<string[]>([])`.
+  Radio buttons and options compare scalar values using Vue's string conversion,
+  so a numeric model can select an option with a matching string value.
+- Arrays support `v-for="(book, i) in books"` and shallow field aliases such as
+  `v-for="({ title: name }, i) in books"`. Indices start at zero. The three
+  aliases in `v-for="(value, key, i) in { first: a, second: b }"` require a
+  literal object with unique identifier keys and one scalar value type.
+  Go maps and decoded records do not guarantee the original JS key order.
+- `v-show` accepts a boolean and merges `display:none` into the existing style
+  when hidden. The browser keeps the element in the DOM.
+- Use `<style scoped>` and `:slotted(...)` as in [ReadingCard.vue](apps/playground/src/ReadingCard.vue).
+  Vite builds the stylesheet. The native compiler uses the same production
+  hash of the project-relative filename and full SFC source. Register paths
+  relative to the Vite root and regenerate Go after CSS edits. Custom scope ID
+  generators and CSS `v-bind()` are unsupported.
 
 ### Composing components
 
@@ -114,7 +139,7 @@ raw HTML and scoped styles fail generation.
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
-  Go HTML with Vue 3.5.26 for 109 templates across four input states.
+  Go HTML with Vue 3.5.26 for 156 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify
   the inventory against a Vue checkout or update it for a new release.
@@ -127,7 +152,7 @@ raw HTML and scoped styles fail generation.
   The npm scripts include a local linker workaround for Go 1.21 on Apple Silicon.
 - [Browser tests](tests/hydration.test.mjs) compare both HTTP responses to live Vue
   output. They capture the original server elements, check that Vue keeps them during
-  hydration, then exercise the filter. They also check that script-like text remains
+  hydration, then exercise the filter, form controls and scoped styles. They also check that script-like text remains
   data. The fixtures cover missing, null and empty authors, an empty list, escaped
   attributes, Unicode and large string IDs.
 
