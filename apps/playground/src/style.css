@@ -1,0 +1,24 @@
+body {
+  margin: 0;
+  background: #f7f6f1;
+  color: #1f302a;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+main { max-width: 40rem; margin: 10vh auto; padding: 0 1.25rem; }
+header, li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+h1 { font: 2.4rem Georgia, serif; letter-spacing: -.04em; }
+ul { padding: 0; margin: 0; border-top: 2px solid; }
+li { padding: 1.25rem 0; border-bottom: 1px solid #d5dad4; overflow-wrap: anywhere; }
+small { display: block; color: #596961; }
+span { color: #25644f; font-size: .85rem; }
+button {
+  background: transparent;
+  color: #205741;
+  border: 1px solid #205741;
+  padding: .6rem 1rem;
+  border-radius: 2rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button[aria-pressed=true] { background: #205741; color: white; }
+button:disabled { opacity: .5; cursor: default; }

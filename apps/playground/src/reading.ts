@@ -1,0 +1,14 @@
+export interface Book {
+  readonly id: string
+  readonly title: string
+  readonly author?: string | null
+  readonly read: boolean
+}
+
+export interface ReadingList {
+  readonly books: readonly Book[]
+}
+
+export function visibleBooks(books: readonly Book[], unreadOnly: boolean): readonly Book[] {
+  return unreadOnly ? books.filter(book => !book.read) : books
+}

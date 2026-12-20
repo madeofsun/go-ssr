@@ -1,0 +1,7 @@
+{
+  "books": [
+    { "id": "9007199254740993", "title": "The Left Hand of Darkness", "author": "Ursula K. Le Guin", "read": false },
+    { "id": "2", "title": "Pride & Prejudice", "author": "Jane Austen", "read": true },
+    { "id": "3", "title": "Beowulf", "read": false }
+  ]
+}

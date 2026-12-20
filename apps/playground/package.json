@@ -1,0 +1,19 @@
+{
+  "name": "@vue-go/playground",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build --outDir dist/client && vite build --ssr src/entry-server.ts --outDir dist/server",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "sirv": "^3.0.2",
+    "vue": "3.5.26"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.3",
+    "typescript": "~5.9.3",
+    "vite": "^8.0.0",
+    "vue-tsc": "^3.2.0"
+  }
+}

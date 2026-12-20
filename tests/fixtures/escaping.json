@@ -1,0 +1,6 @@
+{
+  "books": [
+    { "id": "a\"&<b", "title": "</script><script>window.injected = true</script>", "author": null, "read": true },
+    { "id": "4", "title": "A 🌍 & 'B' < C", "author": "", "read": true }
+  ]
+}
