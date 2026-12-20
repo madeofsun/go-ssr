@@ -8,7 +8,9 @@ import { attributes, attrName, properties } from './attributes.mjs'
 import { forms } from './forms.mjs'
 import { allows, baseType, isArray, isLiteral, isOptional, optionalScalar } from './types.mjs'
 import { prepareScripts } from './setup.mjs'
-import { display, expect, expression, field } from './expressions.mjs'
+import { condition, display, expect, expression, field } from './expressions.mjs'
+import { branch } from './flow.mjs'
+import { localRecords, recordFields } from './spread.mjs'
 export { vueGoBoundaries } from './boundaries.mjs'
 
 const quote = JSON.stringify
@@ -36,7 +38,7 @@ function checkTemplate(node) {
       fail('Expected a static slot name without slot props')
     }
     if (prop.name === 'bind') {
-      if (!prop.arg && prop.exp?.content === '$attrs') continue
+      if (!prop.arg && prop.exp && !prop.modifiers.length) continue
       if (!prop.arg?.isStatic || prop.modifiers.length) fail('Expected a static attribute name')
       if (prop.arg.content === 'key' && !/^[a-zA-Z]\w*(\.\w+)*$/.test(prop.exp?.content ?? '')) {
         fail('Expected a simple :key field path')
@@ -63,7 +65,9 @@ function ssrBody({ source, filename, original = source }) {
     ssr: true, isProd: true, ssrCssVars: [], compilerOptions: { comments: false },
   })
   if (result.errors.length) throw result.errors[0]
-  const { program } = babelParse(result.code, { sourceType: 'module' })
+  // Preserve assertions as AST nodes so the native expression checker can
+  // reject them at the template source location.
+  const { program } = babelParse(result.code, { sourceType: 'module', plugins: ['typescript'] })
   const body = program.body.filter(node => node.type !== 'ImportDeclaration')
   if (body.length !== 1 || !identifier(body[0].declaration?.id, 'ssrRender')) {
     throw new Error('Unsupported Vue SSR module shape')
@@ -118,6 +122,7 @@ function component(name, spec, components, models, imports) {
   const children = new Map()
   const temps = new Set()
   let loop = 0
+  let spread = 0
   let pending = ''
   function emit(line) {
     if (pending) lines.push(`out.WriteString(${quote(pending)})`)
@@ -125,11 +130,44 @@ function component(name, spec, components, models, imports) {
     lines.push(line)
   }
 
+  // Evaluate a v-bind record once. Synthetic member reads then use the
+  // regular prop type checker and fallthrough attribute renderer.
+  function expand(group, scope, bindings) {
+    function record(node) {
+      current = node
+      const value = expression(node, scope, models, imports)
+      const fields = recordFields(models, value.type)
+      const code = 'bound' + spread++
+      const name = Symbol(code)
+      const binding = { type: value.type, code }
+      scope.set(name, binding)
+      bindings.push({ binding, rhs: value.code })
+      return Object.keys(fields).map(key => [key, {
+        type: 'MemberExpression', object: { type: 'Identifier', name },
+        property: { type: 'Identifier', name: key }, loc: node.loc,
+        optionalKey: allows(fields[key], 'undefined') ? code + '.' + field(key) : null,
+      }])
+    }
+    if (group.type !== 'ObjectExpression') return record(group)
+    if (!group.properties.some(p => p.type === 'SpreadElement')) return properties(group)
+    const pairs = new Map()
+    for (const prop of group.properties) {
+      const entries = prop.type === 'SpreadElement' ? record(prop.argument)
+        : properties({ type: 'ObjectExpression', properties: [prop] })
+      for (const [key, expr] of entries) {
+        if (expr.optionalKey && pairs.has(key)) throw new Error(`Ambiguous optional spread field ${key}`)
+        pairs.set(key, expr)
+      }
+    }
+    return pairs
+  }
+
   // Vue only inserts _attrs at fallthrough roots. Explicit $attrs works
   // independently of inheritAttrs and preserves its position in v-bind.
   function inputs(node, scope, target, direct = false) {
     const required = new Map(Object.entries(target ? components[target].bindings : {}))
-    const args = []
+    const args = new Map()
+    scope = new Map(scope)
     const attrs = attributes(scope, models, imports)
     let inherited = 'nil'
     let trailingScope = false
@@ -146,27 +184,36 @@ function component(name, spec, components, models, imports) {
         part = 'attrs'
       } else {
         const extra = []
-        for (const [key, expr] of properties(group)) {
+        const bindings = []
+        const overwritten = []
+        for (const [key, expr] of expand(group, scope, bindings)) {
           current = expr
           const prop = camelize(key)
           if (target && required.has(prop)) {
-            const v = expression(expr, scope, models, imports)
-            args.push(`${field(prop)}: ${expect(v, required.get(prop))}`)
-            required.delete(prop)
+            const type = required.get(prop)
+            const v = expression(expr, scope, models, imports, false, type)
+            let code = expect(v, type)
+            if (expr.optionalKey && args.has(prop)) throw new Error(`Ambiguous optional spread field ${prop}`)
+            if (expr.optionalKey && booleanDefault(type)) code = `ssr.Some(ssr.OptionalFlag(${code}))`
+            if (args.has(prop)) overwritten.push(args.get(prop))
+            args.set(prop, code)
           } else {
             extra.push([key, expr])
           }
         }
         part = attrs.local(extra)
+        // Even a completely overwritten object is evaluated once.
+        for (const { binding, rhs } of bindings) emit(binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`)
+        for (const code of overwritten) emit(`_ = ${code}`)
       }
       if (part !== 'nil') inherited = inherited === 'nil' ? part : `ssr.MergeAttrs(${inherited}, ${part})`
     }
-    const missing = [...required.keys()].filter(k => !allows(required.get(k), 'undefined'))
+    const missing = [...required.keys()].filter(k => !args.has(k) && !allows(required.get(k), 'undefined'))
     if (missing.length) throw new Error(`Missing props for ${target}: ${missing.join(', ')}`)
     for (const [key, type] of required) {
-      if (booleanDefault(type)) args.push(`${field(key)}: ssr.Some(false)`)
+      if (!args.has(key) && booleanDefault(type)) args.set(key, 'ssr.Some(false)')
     }
-    return { args, inherited, trailingScope }
+    return { args: Array.from(args, ([key, code]) => `${field(key)}: ${code}`), inherited, trailingScope }
   }
 
   function binding(node, scope) {
@@ -223,7 +270,7 @@ function component(name, spec, components, models, imports) {
     if (node.type === 'NullLiteral') return 'nil'
     const table = new Map()
     const start = lines.length
-    function register(key, fn) {
+    function register(key, fn, inner = scope) {
       const callback = calls(fn, '_withCtx') && fn.arguments[0]
       const branch = callback?.body?.body?.[0]
       // Vue emits both SSR and VNode implementations. Only lower the push branch.
@@ -232,25 +279,26 @@ function component(name, spec, components, models, imports) {
       if (!table.has(key)) table.set(key, 'slot' + slotIndex++)
       emit(`${table.get(key)} = func(slotScope string) {`)
       slotDepth++
-      statements(branch.consequent.body, scope)
+      statements(branch.consequent.body, inner)
       slotDepth--
       emit('}')
     }
-    function conditional(entry) {
+    function conditional(entry, inner = scope) {
       if (identifier(entry, 'undefined')) return
       if (entry.type === 'ConditionalExpression') {
-        emit(`if ${expect(expression(entry.test, scope, models, imports), 'bool')} {`)
-        conditional(entry.consequent)
+        const guard = condition(entry.test, inner, models, imports)
+        emit(`if ${guard.code} {`)
+        conditional(entry.consequent, branch(inner, guard.yes))
         if (!identifier(entry.alternate, 'undefined')) {
           emit('} else {')
-          conditional(entry.alternate)
+          conditional(entry.alternate, branch(inner, guard.no))
         }
         emit('}')
         return
       }
       const { name, fn } = Object.fromEntries(properties(entry))
       if (name?.type !== 'StringLiteral') throw new Error('Expected a static slot name')
-      register(name.value, fn)
+      register(name.value, fn, inner)
     }
     const [fixed, dynamic] = calls(node, '_createSlots') ? node.arguments : [node]
     for (const [key, fn] of properties(fixed)) {
@@ -363,7 +411,7 @@ function component(name, spec, components, models, imports) {
       const array = baseType(v.type)
       if (!isArray(array) || third) throw new Error('Array v-for expects an item and optional index')
       list = v.code
-      if (isOptional(v.type) || !['Identifier', 'MemberExpression'].includes(source.type)) {
+      if (isOptional(v.type) || v.code.includes('(') || !['Identifier', 'MemberExpression'].includes(source.type)) {
         list = 'items' + n
         const items = isOptional(v.type) ? `ssr.Coalesce(${v.code}, func() ${array} { return nil })` : v.code
         emit(`${list} := ${items}`)
@@ -406,11 +454,12 @@ function component(name, spec, components, models, imports) {
         if (!Object.hasOwn(components, target) || (setup && !setup.children.has(target))) throw new Error(`Unknown component ${target}`)
         children.set(id.name, target)
       } else if (node.type === 'IfStatement') {
-        emit(`if ${expect(expression(node.test, scope, models, imports), 'bool')} {`)
-        statements(node.consequent.body, scope, checking)
+        const guard = condition(node.test, scope, models, imports)
+        emit(`if ${guard.code} {`)
+        statements(node.consequent.body, branch(scope, guard.yes), checking)
         if (node.alternate) {
           emit('} else {')
-          statements(node.alternate.body ?? [node.alternate], scope, checking)
+          statements(node.alternate.body ?? [node.alternate], branch(scope, guard.no), checking)
         }
         emit('}')
       } else if (calls(node.expression, '_ssrRenderList')) {
@@ -439,8 +488,8 @@ function component(name, spec, components, models, imports) {
   }
   emit('}')
   if (setup) {
-    const locals = setup.locals.map(({ binding, rhs }) =>
-      binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`)
+    const locals = setup.locals.map(({ binding, code, rhs, statement }) =>
+      statement ?? (binding.used ? `${code} := ${rhs}` : `_ = ${rhs}`))
     lines.splice(setupStart, 0, ...locals)
   }
   return lines.join('\n')
@@ -469,7 +518,7 @@ ${[...imports].map(name => quote(name)).join('\n')}
 "vue-go-ssr/go/ssr"
 )
 
-${declarations.join('\n\n')}
+${[...declarations, ...localRecords(models)].join('\n\n')}
 
 ${functions}
 `

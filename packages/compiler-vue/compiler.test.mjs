@@ -74,7 +74,7 @@ for (const [source, error] of [
   ['<p>{{ title.toUpperCase() }}</p>', /Unsupported expression: CallExpression/],
   ['<p v-html="title" />', /1:14: Unsupported directive v-html/],
   ['<p :[title]="title" />', /static attribute name/],
-  ['<p v-bind="entries" />', /static attribute name/],
+  ['<p v-bind="entries" />', /present record/],
   ['<p :style="{ [title]: title }" />', /dynamic prop/],
   ['<p :class="{ a: true, a: false }" />', /duplicate class\/style key a/],
   ['<p :style="{ marginTop: 1, marginTop: 2 }" />', /duplicate class\/style key marginTop/],

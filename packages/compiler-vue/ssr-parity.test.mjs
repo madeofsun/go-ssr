@@ -48,6 +48,36 @@ const examples = {
   ValueMultiply: '<p>{{ factorA * factorB - 1 }} {{ -1 + factorA * factorB }} {{ (factorA * factorB - 1) === 0 }}</p>',
   ValueFixed: '<p :title="formatFixed(decimal, 2)">{{ formatFixed(decimal, 1) }} {{ formatFixed(-1.25, 1) }}</p>',
   ValueUTC: '<time :datetime="formatUTC(epoch)">{{ formatUTC(epoch) }}</time>',
+  GuardObject: '<p v-if="category">{{ category.name }}</p><i v-else>none</i>',
+  GuardNullable: '<p v-if="null === selected">none</p><p v-else-if="selected.name.length > 0">{{ selected.name }}</p><p v-else>{{ selected.name.length }}</p>',
+  GuardArrays: '<section v-if="books">{{ books.length }}<i v-for="book in books">{{ book.name }}</i></section><b v-else>missing</b>',
+  GuardScalar: '<p v-if="amount !== undefined">{{ formatFixed(amount, 1) }}</p><i v-if="undefined !== note">{{ note.length }}</i>',
+  GuardNested: '<p v-if="category"><b v-if="selected && selected.name !== category.name">{{ category.name }} / {{ selected.name }}</b></p>',
+  GuardAnd: '<p v-if="books && books.length > 0 && category">{{ category.name }} {{ books.length }}</p>',
+  GuardOr: '<p v-if="!books || books.length === 0 || !category">none</p><i v-else>{{ category.name }} {{ books.length }}</i>',
+  GuardBoolean: '<p>{{ note !== undefined && note.length > 0 }} / {{ amount === undefined || amount > 0 }}</p>',
+  GuardTernary: '<p>{{ category ? category.name : "none" }} {{ !selected ? 0 : selected.name.length }} {{ amount === undefined ? 0 : amount + 1 }}</p>',
+  GuardSlot: '<PanelBox><template #heading v-if="category">{{ category.name }}</template><template #heading v-else>unknown</template></PanelBox>',
+  GuardStyle: '<p v-show="category" :class="[category && category.name]">{{ category?.name }}</p>',
+  GuardRepeat: '<p v-if="note !== undefined">{{ note ?? "none" }} {{ note?.length }} {{ note !== undefined }}</p>',
+  SpreadList: '<i v-for="n in [0, ...numbers, count, ...numbers]">{{ n }}</i>',
+  SpreadItems: '<i v-for="item in [...(books ?? []), ...extra]">{{ item.name }}</i>',
+  SpreadCopy: '<p>{{ ({ ...options, label: text }).label }} / {{ options.label }}</p>',
+  SpreadMerge: '<p>{{ ({ ...options, ...other }).title }} / {{ ({ ...options, ...other }).label }}</p>',
+  SpreadChild: '<OptionalBox v-bind="options"/>',
+  SpreadOverride: '<OptionalBox label="old" v-bind="options" :title="text"/>',
+  SpreadAfter: '<OptionalBox v-bind="options" :label="text"/>',
+  SpreadLiteral: '<OptionalBox v-bind="{ ...options, label: text }"/>',
+  SpreadAttrs: '<div><i title="previous" v-bind="other"/></div>',
+  SpreadBoolean: '<BooleanBox v-bind="switches"/>',
+  SpreadLoop: '<div><span v-for="item in books" v-bind="item"/></div>',
+  SpreadClass: '<PanelBox class="base" v-bind="decoration" style="color:green"/>',
+  SpreadFallthrough: `<BoundBox :obj="{ class: 'foo' }" class="bar"/>`,
+  SpreadShow: '<div><div v-bind="decoration" style="color:red" :style="{fontSize:14}" v-show="enabled"/></div>',
+  SpreadInput: '<div><input v-bind="radio" v-model="choice"><input id="x" v-bind="radio" v-model="choice" class="y"></div>',
+  SpreadRadio: '<input v-bind="radio" v-model="choice">',
+  SpreadClassList: `<div><i :class="['base', ...labels, 'last']"/></div>`,
+  SpreadMaps: '<div><i :class="{ ...switches, active: enabled }" :style="{ ...css, marginTop: count }"/></div>',
 
   // Element
   ElementVoidTags: '<main><hr><input type="text"><br><img alt="cover"></main>',
@@ -218,6 +248,8 @@ const examples = {
 
 // Each pair shares a template. Vue receives runtime props, Go receives typed SFCs.
 const children = {
+  BoundBox: { props: ['obj'], script: 'interface Classes { class: string }; defineProps<{obj: Classes}>()',
+    template: '<div v-bind="obj"/>' },
   BooleanBox: { props: { flag: Boolean }, script: 'defineProps<{flag?:boolean}>()',
     template: '<input :disabled="flag" :aria-checked="flag" :data-absent="flag === undefined"/>' },
   OptionalBox: { props: ['label'], script: 'defineProps<{label?:string}>()',
@@ -253,6 +285,10 @@ const children = {
 }
 
 const base = { text: '  A < "B" & C  ', empty: '', count: 0, enabled: false, rows: [],
+  options: { label: 'Option <1>', title: 'Help' }, other: { title: 'Updated' }, switches: {},
+  decoration: { class: 'panel', style: 'font-size:12px' }, extra: [{ name: 'last' }],
+  radio: { type: 'radio', value: 'yes' },
+  css: { color: 'blue' },
   selected: null, decimal: 1.25, epoch: 0,
   factorA: 1 + Number.EPSILON, factorB: 1 - Number.EPSILON,
   choice: 'yes', kind: 'text', numbers: [], labels: [] }
@@ -261,8 +297,10 @@ const states = [
   { ...base, books: [], selected: { name: 'other' }, alias: 'backup', decimal: -2.55, epoch: -1,
     count: 2.5, kind: 'radio', numbers: [0, 1], labels: ['red'] },
   { ...base, note: '', amount: 0, flag: false, alias: '', maybe: '', decimal: 1e-7, epoch: 1709164800001,
+    switches: { flag: false }, other: { title: '', id: '' },
     category: { name: '' }, books: [{ name: 'one' }], text: '', enabled: true, kind: 'checkbox', choice: '', numbers: [1] },
   { ...base, note: 'x&y', amount: 3.125, flag: true, alias: 'x&y', maybe: 'X', decimal: 1e21, epoch: 253402300799999,
+    switches: { flag: true }, other: { title: 'New', id: 'a&b' },
     category: { name: '<one>' }, selected: { name: 'two' }, books: [{ name: 'x&y' }, { name: 'two' }],
     enabled: true, kind: 'radio', choice: 'no', labels: ['blue', '<x>'], rows: [
     { title: '<x>', active: false, items: [] },
@@ -272,7 +310,16 @@ const states = [
 const schema = `
   export interface Item { name: string }
   export interface Row { title: string; active: boolean; items: readonly Item[] }
+  export interface Options { label: string; title: string }
+  export interface Other { title: string; id?: string }
+  export interface Switches { flag?: boolean }
+  export interface Decoration { class: string; style: string }
+  export interface Radio { type: string; value: string }
+  export interface CSS { color: string }
   export interface Data {
+    css: CSS
+    radio: Radio
+    options: Options; other: Other; switches: Switches; decoration: Decoration; extra: readonly Item[]
     text: string; empty: string; count: number; enabled: boolean
     note?: string; rows: readonly Row[]
     amount?: number; flag?: boolean; alias?: string; maybe?: string

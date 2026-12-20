@@ -1,11 +1,7 @@
-import { baseType, expect, goType, isArray, isLiteral, isOptional, isRecord, optionalScalar, union } from './types.mjs'
-export { expect, goType } from './types.mjs'
-
-// Expressions carry their Go type so unsupported JS coercions fail at build time.
-export function field(name) {
-  if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(name)) throw new Error(`Invalid binding name: ${name}`)
-  return name === 'id' ? 'ID' : name[0].toUpperCase() + name.slice(1)
-}
+import { baseType, expect, field, goType, isArray, isLiteral, isOptional, isRecord, optionalScalar, union } from './types.mjs'
+import { branch, logical, member, predicate, presence } from './flow.mjs'
+import { arrayValue, objectValue } from './spread.mjs'
+export { expect, field, goType } from './types.mjs'
 
 export function display(value, imports) {
   if (optionalScalar(value.type)) return `ssr.OptionalText(${value.code})`
@@ -25,9 +21,19 @@ export function resultBody(value) {
   return value.branches ?? `return ${value.code}`
 }
 
-export function expression(node, scope, models, imports) {
-  const sub = child => expression(child, scope, models, imports)
+// In a condition JS tests the truthiness of && and ||. In a value position
+// those operators return an operand, so only boolean operands are safe here.
+export function condition(node, scope, models, imports) {
+  return predicate(expression(node, scope, models, imports, true))
+}
+
+export function expression(node, scope, models, imports, asCondition = false, declared) {
+  const sub = (child, hint) => expression(child, scope, models, imports, false, hint)
+  const test = child => condition(child, scope, models, imports)
+  const read = binding => scope.get(binding) ?? binding
   switch (node.type) {
+    case 'TSNonNullExpression':
+      throw new Error('Unsupported non-null assertion. Guard the value before reading it')
     case 'NullLiteral':
       return { type: 'null' }
     case 'Identifier':
@@ -35,17 +41,12 @@ export function expression(node, scope, models, imports) {
         const binding = scope.get(node.name)
         binding.used = true
         if (binding.ref) throw new Error(`Read ${node.name}.value in setup`)
-        return binding
+        return read(binding)
       }
       if (node.name === 'undefined') return { type: 'undefined' }
       throw new Error(`Unknown identifier ${node.name}`)
-    case 'ArrayExpression': {
-      const items = node.elements.map(sub)
-      if (!items.length) throw new Error('Empty arrays require a declared element type')
-      const type = items[0].type === 'int' ? 'float64' : items[0].type
-      if (!['string', 'bool', 'float64'].includes(type)) throw new Error('Expected scalar array items')
-      return { type: '[]' + type, code: `[]${type}{${items.map(v => expect(v, type)).join(', ')}}` }
-    }
+    case 'ArrayExpression': return arrayValue(node, sub, models, declared)
+    case 'ObjectExpression': return objectValue(node, sub, models, declared)
     case 'StringLiteral':
       return { type: 'string', code: JSON.stringify(node.value) }
     case 'BooleanLiteral':
@@ -56,7 +57,8 @@ export function expression(node, scope, models, imports) {
       break
     case 'OptionalMemberExpression': {
       if (node.computed || !node.optional) break
-      const owner = sub(node.object)
+      const value = sub(node.object)
+      const owner = value.original ?? value
       const base = baseType(owner.type)
       const key = node.property.name
       if (!isOptional(owner.type)) throw new Error('Expected an optional value before ?.')
@@ -81,15 +83,16 @@ export function expression(node, scope, models, imports) {
       const local = node.object.type === 'Identifier' && scope.get(node.object.name)
       if (local?.ref && key === 'value') {
         local.ref.used = true
-        return local.ref
+        return read(local.ref)
       }
       if (local?.members) {
         const member = local.members.get(key)
         if (!member) throw new Error(`Unknown template binding ${key}`)
         member.used = true
-        return member
+        return read(member)
       }
-      const { type, code } = sub(node.object)
+      const owner = sub(node.object)
+      const { type, code } = owner
       if (key === 'length') {
         if (isArray(type)) return { type: 'int', code: `len(${code})` }
         if (type === 'string') return { type: 'int', code: `ssr.StringLen(${code})` }
@@ -97,7 +100,7 @@ export function expression(node, scope, models, imports) {
       const fields = models.get(type)
       if (!fields || !Object.hasOwn(fields, key)) throw new Error(`Unknown field ${type}.${key}`)
       const target = code.startsWith('&') ? code.slice(1) : code
-      return { type: fields[key], code: `${target}.${field(key)}` }
+      return read(member(owner, key, fields[key], `${target}.${field(key)}`))
     }
     case 'CallExpression': {
       const fn = node.callee
@@ -113,9 +116,9 @@ export function expression(node, scope, models, imports) {
         if (!models.has('*' + list.type.slice(2))) throw new Error('filter requires an array of records')
         const item = { type: '*' + list.type.slice(2), code: 'item' + scope.size }
         inner.set(callback.params[0].name, item)
-        const test = expression(callback.body, inner, models, imports)
-        const predicate = `func(${item.code} ${item.type}) bool { return ${expect(test, 'bool')} }`
-        return { type: list.type, code: `ssr.Filter(${list.code}, ${predicate})` }
+        const check = condition(callback.body, inner, models, imports)
+        const keep = `func(${item.code} ${item.type}) bool { return ${check.code} }`
+        return { type: list.type, code: `ssr.Filter(${list.code}, ${keep})` }
       }
       if (fn.type !== 'Identifier' && !(fn.type === 'MemberExpression' &&
           fn.object.name === '_ctx' && scope.get('_ctx')?.members?.get(fn.property.name)?.type === 'function')) break
@@ -123,19 +126,19 @@ export function expression(node, scope, models, imports) {
       if (target.type !== 'function' || target.params.length !== node.arguments.length || node.typeParameters) {
         throw new Error(`Unsupported function or argument count for ${target.code}`)
       }
-      const args = node.arguments.map((arg, i) => expect(sub(arg), target.params[i]))
+      const args = node.arguments.map((arg, i) => expect(sub(arg, target.params[i]), target.params[i]))
       const code = `${target.code}(${args.join(', ')})`
       if (target.code === 'ssr.FormatFixed') return { type: target.result, code, write: `out.Fixed(${args.join(', ')})` }
       return { type: target.result, code }
     }
     case 'ConditionalExpression': {
-      const test = expect(sub(node.test), 'bool')
-      const yes = sub(node.consequent)
-      const no = sub(node.alternate)
+      const guard = test(node.test)
+      const yes = expression(node.consequent, branch(scope, guard.yes), models, imports, asCondition, declared)
+      const no = expression(node.alternate, branch(scope, guard.no), models, imports, asCondition, declared)
       const type = [yes, no].some(v => isLiteral(v.type) || isOptional(v.type))
         ? union([yes.type, no.type]) : no.type === 'float64' ? no.type : yes.type
       if (type === 'function') break
-      const branches = `if ${test} { return ${expect(yes, type)} }; return ${expect(no, type)}`
+      const branches = `if ${guard.code} { return ${expect(yes, type)} }; return ${expect(no, type)}`
       return { type, branches, code: `func() ${goType(type)} { ${branches} }()` }
     }
     case 'TemplateLiteral': {
@@ -152,22 +155,31 @@ export function expression(node, scope, models, imports) {
       return { type: 'string', code: parts.join(' + ') || '""' }
     }
     case 'UnaryExpression':
-      if (node.operator === '!') return { type: 'bool', code: `!(${expect(sub(node.argument), 'bool')})` }
+      if (node.operator === '!') {
+        const guard = test(node.argument)
+        return { type: 'bool', code: `!(${guard.code})`, yes: guard.no, no: guard.yes }
+      }
       if (node.operator === '-') return { type: 'float64', code: `-ssr.Number(${expect(sub(node.argument), 'float64')})` }
       break
     case 'LogicalExpression': {
-      const left = sub(node.left)
-      const base = baseType(left.type)
-      const right = node.operator === '??' && isArray(base) && node.right.type === 'ArrayExpression' && !node.right.elements.length
-        ? { type: base, code: base + '{}' } : sub(node.right)
-      if (node.operator === '??') {
-        if (isLiteral(left.type)) return right
-        if (!isOptional(left.type)) throw new Error('Expected an optional value before ??')
-        const type = union([base, right.type])
-        const helper = isOptional(type) || isRecord(type) ? 'CoalesceOptional' : 'Coalesce'
-        return { type, code: `ssr.${helper}(${left.code}, func() ${goType(type)} { return ${expect(right, type)} })` }
+      if (node.operator === '&&' || node.operator === '||') {
+        const left = asCondition ? test(node.left) : sub(node.left)
+        expect(left, 'bool')
+        const inner = branch(scope, node.operator === '&&' ? left.yes : left.no)
+        const right = (asCondition ? condition : expression)(node.right, inner, models, imports)
+        expect(right, 'bool')
+        return logical(left, node.operator, right)
       }
-      return { type: 'bool', code: `(${expect(left, 'bool')} ${node.operator} ${expect(right, 'bool')})` }
+      const value = sub(node.left)
+      const left = value.original ?? value
+      const base = baseType(left.type)
+      const right = isArray(base) && node.right.type === 'ArrayExpression' && !node.right.elements.length
+        ? { type: base, code: base + '{}' } : sub(node.right)
+      if (isLiteral(left.type)) return right
+      if (!isOptional(left.type)) throw new Error('Expected an optional value before ??')
+      const type = union([base, right.type])
+      const helper = isOptional(type) || isRecord(type) ? 'CoalesceOptional' : 'Coalesce'
+      return { type, code: `ssr.${helper}(${left.code}, func() ${goType(type)} { return ${expect(right, type)} })` }
     }
     case 'BinaryExpression': {
       const op = node.operator
@@ -180,10 +192,11 @@ export function expression(node, scope, models, imports) {
         } else {
           if (isLiteral(left.type) || isLiteral(right.type)) {
             const [literal, other] = isLiteral(left.type) ? [left, right] : [right, left]
-            if (!isOptional(other.type) || !other.type.split('|').includes(literal.type)) {
+            const declared = other.original ?? other
+            if (!isOptional(declared.type) || !declared.type.split('|').includes(literal.type)) {
               throw new Error(`Cannot compare ${other.type} with ${literal.type}`)
             }
-            test = `(${other.code} == nil)`
+            return presence(declared, op === '!==')
           } else {
             const type = union([left.type, right.type])
             optionalScalar(type)

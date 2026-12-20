@@ -8,6 +8,11 @@ export const allows = (type, variant) => type.split('|').includes(variant)
 export const isArray = type => type.startsWith('[]') && !isOptional(type)
 export const isRecord = type => type.startsWith('*')
 
+export function field(name) {
+  if (typeof name !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]*$/.test(name)) throw new Error(`Invalid binding name: ${name}`)
+  return name === 'id' ? 'ID' : name[0].toUpperCase() + name.slice(1)
+}
+
 export function union(types) {
   const members = new Set(types.flatMap(t => t.split('|')).map(t => t === 'int' ? 'float64' : t))
   const bases = [...members].filter(t => !isLiteral(t))
@@ -30,6 +35,7 @@ export function goType(type) {
 
 export function expect(value, type) {
   if (value.type === type) return value.code
+  if (value.original?.type === type) return value.original.code
   if (type === 'float64' && value.type === 'int') return `float64(${value.code})`
   if (isOptional(type)) {
     if (isLiteral(value.type) && allows(type, value.type)) return `(${goType(type)})(nil)`

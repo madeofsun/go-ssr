@@ -67,10 +67,11 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
   and optional fields. Only records can be nullable. The compiler maps TypeScript numbers to Go
   `float64`. Keep large IDs as strings.
 - Use `const`, `ref(initialValue)` and `computed(() => expression)`. Read refs with
-  `.value` in setup. Template bindings unwrap automatically. Go evaluates pure
-  computed expressions eagerly once per render. Vue owns subsequent client changes.
-- Local and shared functions take typed parameters. Use an expression body, a
-  single return or one early return followed by a final return. Examples include
+  `.value` in setup. Template bindings unwrap automatically. Computed values
+  are lazy and local to each component render.
+- Local and shared functions take typed parameters. Use an expression body or a
+  block with optional leading `const` bindings, an optional early return and
+  a final return. Examples include
   string formatting, arithmetic, ternaries and the record filter in
   [visibleBooks](apps/playground/src/reading.go.ts). Filter predicates must be
   single-parameter expression arrows. Shared modules can export interfaces and
@@ -79,9 +80,71 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
   string and array `.length` and record-array `.filter()`. Calls such as
   `.toUpperCase()`, `.toFixed()` and `Date.now()` fail native compilation.
   Use the paired helpers below for formatting.
-- Mutations in setup, watchers, async setup and arbitrary library calls fail compilation.
+- General mutation, async setup and arbitrary library calls fail compilation.
+  An immediate watcher may initialize an empty ref as described below.
   Run `npm run typecheck` for Vue's full type checks and `npm run test:compiler`
   for [executable setup tests and rejection cases](packages/compiler-vue/setup.test.mjs).
+
+### Lazy computed values and immediate watchers
+
+Go creates a [memoized getter](go/ssr/values.go) for each `computed`. The first
+read evaluates the expression. Later reads in that component render reuse the
+result, including zero, false or nil. A hidden `v-if` branch incurs no calculation
+if nothing else reads the value. Vue handles reactivity in the browser.
+
+Use an immediate watcher when a client ref needs an initial value during SSR
+and must update whenever the source changes.
+
+```ts
+import { ref, watch } from 'vue'
+
+const source = ref(0)
+const next = ref<number>()
+watch(source, value => {
+  next.value = value + 1
+}, { immediate: true })
+```
+
+Go evaluates the source once and performs the initial assignment at the
+watch call. Browser setup repeats that initialization on hydration and Vue
+keeps watching. Use deterministic inputs on both sides.
+
+- Use a ref, computed ref or synchronous zero-argument arrow getter as the source.
+- The synchronous arrow callback takes zero or one parameter and assigns a
+  single ref's `.value`. Declare it with `ref<T>()` or
+  `ref<T | undefined>(undefined)`. Initialize it before other expressions
+  reference it. It keeps its optional type, so guard later reads as needed.
+- Only `{ immediate: true }` is accepted. Multiple writes, arbitrary side
+  effects, previous values, cleanup callbacks and async watchers are unsupported.
+
+### Object, array and prop spread
+
+```ts
+const renamed = { ...book, title: 'Revised' }
+const visible = [...books, renamed]
+```
+
+Objects use shallow Go struct copies. Record literals can also combine
+known fields from multiple inputs. Use an explicit interface annotation
+when constructing a specific named model. A spread source must be present.
+Guard an optional array first or use `[...(books ?? [])]`.
+
+- A later optional field cannot overwrite an existing key through object
+  spread. Go pointers cannot distinguish a missing key from an explicit
+  `undefined`. Choose the fallback yourself, for example
+  `{ ...defaults, rating: book.rating ?? defaults.rating }`.
+- Arrays need a single scalar or record element type. Spread allocates new
+  backing storage and preserves source order. Record elements are immutable
+  values in Go. Object identity comparisons, sparse arrays, arbitrary
+  iterables, rest patterns and function argument spread are unsupported.
+- Use `<Row v-bind="row" :title="title" />` to expand a typed record.
+  Declared props go to the child. Other supported attributes follow Vue
+  fallthrough rules, including class and style merging. Later explicit
+  bindings override earlier props. Guard optional records before binding them.
+- Native code expands named fields in declaration order. TypeScript index
+  signatures such as `[key: string]: unknown` cause a compilation error even
+  when the record also declares named fields. Project dynamic input onto
+  an interface with explicit fields before rendering.
 
 ### Missing fields and null
 
@@ -120,7 +183,7 @@ renders zero iterations in `v-for`. Use `??` for a lazy fallback. An absent
 scalar interpolates as empty text, omits an ordinary bound attribute and
 becomes the word `undefined` in a JavaScript template string. Vue casts
 absent Boolean component props to false. Nested record fields retain their
-missing state. The compiler does not yet narrow types after a guard.
+missing state.
 
 Native rendering accepts typed Go models directly. JSON conversion occurs at
 input and hydration boundaries. The [generated structs](apps/playground/native/templates_gen.go)
@@ -141,6 +204,43 @@ Containers keep specialized handling for arrays and required objects.
 All declared hydration fields are public. The
 [Node preview](apps/playground/src/entry-server.ts) selects and normalizes the
 same reading-list fields explicitly. Keep it in sync when the model changes.
+
+### Control-flow narrowing
+
+Guard an optional scalar explicitly so zero, false and empty strings remain
+valid values. Optional objects, nullable objects and optional arrays can be
+tested directly. An empty array passes the presence check.
+
+```vue
+<small v-if="book.rating !== undefined">{{ formatFixed(book.rating, 1) }}</small>
+<p v-if="category">{{ category.name }}</p>
+<p v-if="books && books.length > 0">{{ books.length }} results</p>
+```
+
+The compiler tracks the tested binding through `v-if`, `v-else-if`, `v-else`,
+ternaries, early returns, negation and short-circuit conditions. A guarded
+read compiles to a Go pointer check and, for scalars and arrays, a dereference.
+Use `===` or `!==` with the field's declared absence value. Outside a condition,
+`&&` and `||` require boolean operands because JS returns one of the operands.
+
+```ts
+function ratingLabel(book: Book): string {
+  const hasRating = book.rating !== undefined
+  if (!hasRating) return 'Unrated'
+  return formatFixed(book.rating, 1)
+}
+```
+
+In TypeScript, prefer an inferred `const` guard on a stable value such as a
+parameter or a readonly field. In the template write the test directly.
+The installed `vue-tsc` can lose the connection between a setup boolean
+and its source field across the template boundary. A call may return a
+different value on the next invocation, so assign it to a local `const`
+before testing and using it. Non-null assertions and render-time mutations
+are rejected.
+
+`v-show` renders its children even when hidden. Use `v-if="category"` to
+guard `category.name`, or use `category?.name` inside a hidden element.
 
 ### Deterministic formatting
 
@@ -242,7 +342,7 @@ and raw HTML fail generation.
   aliases in `v-for="(value, key, i) in { first: a, second: b }"` require a
   literal object with unique identifier keys and one scalar value type.
   Go maps and decoded records do not guarantee the original JS key order.
-- `v-show` accepts a boolean and merges `display:none` into the existing style
+- `v-show` accepts a condition and merges `display:none` into the existing style
   when hidden. The browser keeps the element in the DOM.
 - Use `<style scoped>` and `:slotted(...)` as in [ReadingCard.go.vue](apps/playground/src/ReadingCard.go.vue).
   Vite builds the stylesheet. The native compiler uses the same production
@@ -264,7 +364,7 @@ and raw HTML fail generation.
 - Undeclared attributes fall through to a single root element or component.
   Multiple roots receive no automatic attributes. Use
   `defineOptions({ inheritAttrs: false })` with `v-bind="$attrs"` to choose
-  a different target. General object spreads are unsupported.
+  a different target. Typed records also support [object binding](#object-array-and-prop-spread).
 - The [attribute runtime](go/ssr/attrs.go) keeps source order. Later attributes
   override earlier ones, classes combine and later style properties win on
   matching keys. Templates accept class strings, boolean maps and nested arrays,
@@ -283,7 +383,7 @@ and raw HTML fail generation.
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
-  Go HTML with Vue 3.5.26 for 175 templates across four input states.
+  Go HTML with Vue 3.5.26 for 205 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify
   the inventory against a Vue checkout or update it for a new release.

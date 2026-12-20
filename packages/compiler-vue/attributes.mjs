@@ -1,7 +1,9 @@
 import { isBooleanAttr, propsToAttrMap } from '@vue/shared'
-import { display, expect, expression } from './expressions.mjs'
+import { condition, display, expect, expression } from './expressions.mjs'
+import { branch } from './flow.mjs'
 import { forms } from './forms.mjs'
-import { isLiteral, optionalScalar } from './types.mjs'
+import { field, isLiteral, optionalScalar } from './types.mjs'
+import { recordFields } from './spread.mjs'
 
 const quote = JSON.stringify
 
@@ -40,21 +42,48 @@ export function attrName(key) {
 // Class/style values stay unescaped until the final HTML write.
 export function attributes(scope, models, imports) {
   const value = node => expression(node, scope, models, imports)
-  const flag = node => expect(value(node), 'bool')
+  const stringValue = (node, v) => {
+    if (node.optionalKey && v.type === 'string|undefined') return '*' + v.code
+    return expect(v, 'string')
+  }
+  const flag = node => condition(node, scope, models, imports).code
+  const simpleObject = node => node.type === 'ObjectExpression' && !node.properties.some(p => p.type === 'SpreadElement')
+
+  function recordBinding(record, kind) {
+    const fields = recordFields(models, record.type)
+    const parts = Object.entries(fields).map(([key, type]) => {
+      const v = { type, code: 'data.' + field(key) }
+      if (kind === 'class') {
+        const test = type === 'bool|undefined' ? `ssr.OptionalFlag(${v.code})` : expect(v, 'bool')
+        return `ssr.ClassIf(${quote(key)}, ${test})`
+      }
+      if (!['string', 'float64'].includes(type)) throw new Error(`Unsupported CSS value for ${key}`)
+      return `{Name: ${quote(key)}, Value: ${display(v, imports)}}`
+    })
+    const result = kind === 'class' ? `ssr.Classes(${parts.join(', ')})` : literal('ssr.Style', parts)
+    const type = kind === 'class' ? 'string' : 'ssr.Style'
+    return `func() ${type} { data := ${record.code}; ${parts.length ? '' : '_ = data;'} return ${result} }()`
+  }
 
   function classes(node) {
+    if (node.type === 'SpreadElement') return `ssr.Classes(${expect(value(node.argument), '[]string')}...)`
     if (node.type === 'ArrayExpression') {
       return `ssr.Classes(${node.elements.map(classes).join(', ')})`
     }
-    if (node.type === 'ObjectExpression') {
+    if (simpleObject(node)) {
       const parts = bindingEntries(node).map(([key, expr]) => `ssr.ClassIf(${quote(key)}, ${flag(expr)})`)
       return `ssr.Classes(${parts.join(', ')})`
     }
     if (node.type === 'LogicalExpression' && node.operator === '&&') {
-      return `ssr.ClassIf(${classes(node.right)}, ${flag(node.left)})`
+      const guard = condition(node.left, scope, models, imports)
+      const right = attributes(branch(scope, guard.yes), models, imports).classes(node.right)
+      return `func() string { if ${guard.code} { return ${right} }; return "" }()`
     }
     if (node.type === 'NullLiteral' || node.type === 'BooleanLiteral') return '""'
-    return `ssr.ClassString(${expect(value(node), 'string')})`
+    const v = value(node)
+    if (models.has(v.type)) return recordBinding(v, 'class')
+    if (v.type === '[]string') return `ssr.Classes(${v.code}...)`
+    return `ssr.ClassString(${stringValue(node, v)})`
   }
 
   function style(node) {
@@ -68,7 +97,7 @@ export function attributes(scope, models, imports) {
     if (node.type === 'ArrayExpression') {
       return `ssr.MergeStyle(${node.elements.map(style).join(', ')})`
     }
-    if (node.type === 'ObjectExpression') {
+    if (simpleObject(node)) {
       const fields = bindingEntries(node).map(([key, expr]) => {
         if (expr.type === 'NullLiteral' || expr.type === 'BooleanLiteral') {
           return `{Name: ${quote(key)}, Omit: true}`
@@ -80,7 +109,9 @@ export function attributes(scope, models, imports) {
       return literal('ssr.Style', fields)
     }
     if (node.type === 'NullLiteral') return 'nil'
-    return `ssr.ParseStyle(${expect(value(node), 'string')})`
+    const v = value(node)
+    if (models.has(v.type)) return recordBinding(v, 'style')
+    return `ssr.ParseStyle(${stringValue(node, v)})`
   }
 
   function styleText(node) {
@@ -88,7 +119,8 @@ export function attributes(scope, models, imports) {
     if (node.type === 'NullLiteral') return '""'
     if (node.type === 'ArrayExpression' || node.type === 'ObjectExpression' ||
         (node.type === 'ConditionalExpression' && node.consequent.type === 'NullLiteral')) return style(node) + '.String()'
-    return expect(value(node), 'string')
+    const v = value(node)
+    return models.has(v.type) ? recordBinding(v, 'style') + '.String()' : expect(v, 'string')
   }
 
   function entry(key, expr) {
@@ -108,11 +140,19 @@ export function attributes(scope, models, imports) {
   }
 
   function local(pairs) {
-    const entries = pairs
-      .filter(([key]) => !['key', 'ref', 'ref_for', 'ref_key'].includes(key) && !/^on[^a-z]/.test(key))
-      .map(([key, expr]) => entry(key, expr))
-    if (!entries.length) return 'nil'
-    return literal('ssr.Attrs', entries)
+    const fields = pairs.filter(([key]) => !['key', 'ref', 'ref_for', 'ref_key'].includes(key) && !/^on[^a-z]/.test(key))
+    if (!fields.length) return 'nil'
+    if (!fields.some(([, expr]) => expr.optionalKey)) {
+      return literal('ssr.Attrs', fields.map(([key, expr]) => entry(key, expr)))
+    }
+    // Missing spread keys must leave earlier attributes intact.
+    const lines = fields.map(([key, expr]) => {
+      const { optionalKey } = expr
+      const attr = entry(key, expr)
+      const add = `result = append(result, ${attr.startsWith('{') ? 'ssr.Attribute' : ''}${attr})`
+      return optionalKey ? `if ${optionalKey} != nil { ${add} }` : add
+    })
+    return `func() ssr.Attrs { result := make(ssr.Attrs, 0, ${fields.length})\n${lines.join('\n')}\nreturn result }()`
   }
 
   return { classes, styleText, local }

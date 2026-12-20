@@ -1,26 +1,31 @@
 import { posix as path } from 'node:path'
 import { babelParse, parse } from 'vue/compiler-sfc'
 import { expect, expression, field, goType, resultBody } from './expressions.mjs'
-import { union, isLiteral, isOptional, baseType } from './types.mjs'
+import { member } from './flow.mjs'
+import { union, isLiteral, isOptional } from './types.mjs'
 import { recordCode } from './records.mjs'
 import { checkSource, clientOnly, formatModule } from './boundaries.mjs'
 
-function check(condition, message) {
-  if (!condition) throw new Error(message)
+function check(condition, message, node) {
+  if (condition) return
+  const error = new Error(message)
+  error.loc = node?.loc?.start
+  throw error
 }
 
 function at(filename, node, action) {
   try {
     return action()
   } catch (error) {
-    const loc = node?.loc?.start
+    const loc = error.loc ?? node?.loc?.start
     const location = loc ? `${filename}:${loc.line}:${loc.column + 1}` : filename
     throw new Error(`${location}: ${error.message}`, { cause: error })
   }
 }
 
-function script(source, startLine = 1) {
-  const { program } = babelParse(source, { sourceType: 'module', plugins: ['typescript'], startLine })
+function script(source, start) {
+  const { program } = babelParse(source, { sourceType: 'module', plugins: ['typescript'],
+    startLine: start?.line ?? 1, startColumn: (start?.column ?? 1) - 1, startIndex: start?.offset ?? 0 })
   return program.body.filter(node => node.type !== 'EmptyStatement')
 }
 
@@ -53,6 +58,7 @@ function record(name, members, env) {
   const schema = Object.create(null)
   check(!models.has('*' + name), `Duplicate record ${name}`)
   for (const prop of members) {
+    check(prop.type !== 'TSIndexSignature', 'Dynamic index signatures are unsupported. Declare each field explicitly', prop)
     check(prop.type === 'TSPropertySignature' && !prop.computed && prop.key.type === 'Identifier',
       'Only named data properties are supported')
     const key = prop.key.name
@@ -73,11 +79,9 @@ function readInterface(node, env, prefix) {
   return type
 }
 
-function singleReturn(fn) {
-  check(!fn.async && !fn.generator && !fn.typeParameters, 'Only synchronous non-generic functions are supported')
-  if (fn.body.type !== 'BlockStatement') return fn.body
-  const [ret, extra] = fn.body.body
-  if (ret?.type === 'IfStatement' && !ret.alternate && fn.body.body.length === 2) {
+function singleReturn(statements) {
+  const [ret, extra] = statements
+  if (ret?.type === 'IfStatement' && !ret.alternate && statements.length === 2) {
     const yes = ret.consequent.type === 'BlockStatement' && ret.consequent.body.length === 1
       ? ret.consequent.body[0] : ret.consequent
     check(yes.type === 'ReturnStatement' && yes.argument && extra.type === 'ReturnStatement' && extra.argument,
@@ -86,6 +90,42 @@ function singleReturn(fn) {
   }
   check(!extra && ret?.type === 'ReturnStatement' && ret.argument, 'Expected one pure return expression')
   return ret.argument
+}
+
+// Only an inferred const can carry a condition to another use. A ref or
+// computed boolean is an independent reactive value in the browser.
+function constant(type, code, inferred) {
+  return { type, code, yes: inferred?.yes, no: inferred?.no }
+}
+
+function initializer(node, declared, env, scope) {
+  return expression(node, scope, env.models, env.imports, false, declared)
+}
+
+function functionResult(fn, env, scope, declared) {
+  check(!fn.async && !fn.generator && !fn.typeParameters, 'Only synchronous non-generic functions are supported')
+  if (fn.body.type !== 'BlockStatement') return initializer(fn.body, declared, env, scope)
+  const statements = fn.body.body
+  const locals = []
+  for (const statement of statements) {
+    if (statement.type !== 'VariableDeclaration') break
+    const [decl] = statement.declarations
+    check(statement.kind === 'const' && statement.declarations.length === 1 &&
+      decl.id.type === 'Identifier' && decl.init, 'Expected one local const binding')
+    const annotation = decl.id.typeAnnotation?.typeAnnotation
+    const explicit = annotation && typeOf(annotation, env.types)
+    const value = initializer(decl.init, explicit, env, scope)
+    const type = explicit ?? value.type
+    check(type !== 'function' && !isLiteral(type), 'Expected a typed local value')
+    const binding = constant(type, 'local' + locals.length, !annotation && value)
+    scope.set(decl.id.name, binding)
+    locals.push({ binding, rhs: expect(value, type) })
+  }
+  const result = initializer(singleReturn(statements.slice(locals.length)), declared, env, scope)
+  if (!locals.length) return result
+  const lines = locals.map(({ binding, rhs }) => binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`)
+  const branches = [...lines, resultBody(result)].join('\n')
+  return { type: result.type, branches, code: `func() ${goType(result.type)} {\n${branches}\n}()` }
 }
 
 function pureFunction(fn, env, code) {
@@ -99,9 +139,10 @@ function pureFunction(fn, env, code) {
     params.push(type)
     return `${arg} ${goType(type)}`
   })
-  const value = expression(singleReturn(fn), scope, env.models, env.imports)
+  const declared = fn.returnType && typeOf(fn.returnType.typeAnnotation, env.types)
+  const value = functionResult(fn, env, scope, declared)
   check(value.type !== 'function', 'A presentation function must return data')
-  const result = fn.returnType ? typeOf(fn.returnType.typeAnnotation, env.types) : value.type
+  const result = declared ?? value.type
   const body = value.type === result ? resultBody(value) : 'return ' + expect(value, result)
   const signature = `(${args.join(', ')}) ${goType(result)} {\n${body}\n}`
   return { type: 'function', code, params, result, signature }
@@ -181,7 +222,7 @@ function readImport(node, env) {
     check(spec.type === 'ImportSpecifier', 'Expected named imports')
     const symbol = spec.imported.name
     if (source === 'vue') {
-      check(!typeOnly && ['computed', 'ref'].includes(symbol), `Unsupported Vue API: ${symbol}`)
+      check(!typeOnly && ['computed', 'ref', 'watch'].includes(symbol), `Unsupported Vue API: ${symbol}`)
       env.apis.set(name, symbol)
       continue
     }
@@ -205,14 +246,54 @@ function defineProps(call, alias, env) {
     : typeOf(types[0], env.types)
   check(env.models.has(type), 'defineProps requires a record')
   env.props = type
+  const value = { type, code: 'props' }
   for (const [key, fieldType] of Object.entries(env.models.get(type))) {
-    if (!env.members.has(key)) env.members.set(key, { type: fieldType, code: 'props.' + field(key) })
+    if (!env.members.has(key)) env.members.set(key, member(value, key, fieldType, 'props.' + field(key)))
   }
   if (alias) {
-    const value = { type, code: 'props' }
     env.scope.set(alias, value)
     env.members.set(alias, value)
   }
+}
+
+// An immediate watcher runs during setup. Lower its initial write in source
+// order, before the ref can be observed. Vue owns later client updates.
+function immediateWatch(call, env) {
+  const [source, callback, options] = call.arguments
+  const option = options?.properties?.[0]
+  check(call.arguments.length === 3 && options.type === 'ObjectExpression' &&
+    options.properties.length === 1 && option.type === 'ObjectProperty' && !option.computed &&
+    (option.key.name ?? option.key.value) === 'immediate' && option.value.value === true,
+    'Only watch(source, callback, { immediate: true }) is supported')
+  check(callback.type === 'ArrowFunctionExpression' && !callback.async && callback.params.length <= 1 &&
+    callback.params.every(p => p.type === 'Identifier'), 'Expected a synchronous watch callback with at most one parameter')
+  const body = callback.body
+  const write = body.type === 'BlockStatement' && body.body.length === 1 ? body.body[0].expression : body
+  const target = write?.left
+  check(write?.type === 'AssignmentExpression' && write.operator === '=' &&
+    target.type === 'MemberExpression' && !target.computed && target.property.name === 'value' &&
+    target.object.type === 'Identifier' && target.object.name !== callback.params[0]?.name,
+    'An immediate watcher must assign one ref.value')
+  const ref = env.scope.get(target.object.name)?.ref
+  check(ref?.uninitialized && !ref.used, 'Watch must initialize an unread, undefined ref exactly once')
+  let input
+  if (source.type === 'Identifier') {
+    input = env.scope.get(source.name)?.ref
+    check(input, 'Expected a ref, computed or getter watch source')
+    input.used = true
+  } else {
+    check(source.type === 'ArrowFunctionExpression' && !source.params.length, 'Expected a zero-argument watch getter')
+    input = functionResult(source, env, new Map(env.scope))
+  }
+  const scope = new Map(env.scope)
+  const param = callback.params[0]
+  if (param) scope.set(param.name, { type: input.type, code: 'watched' })
+  const value = initializer(write.right, ref.type, env, scope)
+  check(!ref.used, 'An immediate watcher cannot read its own target')
+  const rhs = expect(value, ref.type)
+  ref.uninitialized = false
+  ref.used = true
+  env.locals.push({ statement: `${ref.code} = func(watched ${goType(input.type)}) ${goType(ref.type)} { return ${rhs} }(${input.code})` })
 }
 
 function setupDeclaration(node, env) {
@@ -224,6 +305,10 @@ function setupDeclaration(node, env) {
   check(init, `Unsupported setup statement: ${node.type}`)
   const name = id?.name
   const callee = init.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name
+  if (env.apis.get(callee) === 'watch') {
+    check(!name, 'Watch handles are unsupported')
+    return immediateWatch(init, env)
+  }
   if (callee === 'defineProps') return defineProps(init, name, env)
   if (callee === 'defineOptions') {
     const options = init.arguments[0]
@@ -245,25 +330,32 @@ function setupDeclaration(node, env) {
   } else {
     let expr = init
     if (api) {
-      check(init.arguments.length === 1, `${api} expects one argument`)
+      check(init.arguments.length === 1 || (api === 'ref' && !init.arguments.length && init.typeParameters?.params.length === 1),
+        `${api} expects one argument or a typed empty ref`)
       expr = init.arguments[0]
       if (api === 'computed') {
         check(expr.type === 'ArrowFunctionExpression' && !expr.params.length, 'Expected computed(() => expression)')
-        expr = singleReturn(expr)
       }
     }
     const annotation = api ? init.typeParameters?.params[0] : id.typeAnnotation?.typeAnnotation
-    const declared = annotation && typeOf(annotation, env.types)
-    const value = expr.type === 'ArrayExpression' && !expr.elements.length && declared?.startsWith('[]')
-      ? { type: baseType(declared), code: baseType(declared) + '{}' }
-      : expression(expr, env.scope, env.models, env.imports)
+    const annotated = annotation && typeOf(annotation, env.types)
+    const declared = expr ? annotated : union([annotated, 'undefined'])
+    const value = !expr ? { type: 'undefined' }
+      : api === 'computed' ? functionResult(expr, env, new Map(env.scope), declared)
+      : initializer(expr, declared, env, env.scope)
     check(value.type !== 'function', 'Function aliases are unsupported')
     const type = declared ?? value.type
     check(!isLiteral(type), 'Declare a base type for a null or undefined initializer')
     rhs = expect(value, type)
-    binding = { type, code }
+    binding = constant(type, code, !api && !annotation && value)
+    if (api === 'ref') binding.uninitialized = value.type === 'undefined'
+    if (api === 'computed') {
+      binding.code += '()'
+      const body = type === value.type ? resultBody(value) : 'return ' + rhs
+      rhs = `ssr.Computed(func() ${goType(type)} { ${body} })`
+    }
   }
-  env.locals.push({ binding, rhs })
+  env.locals.push({ binding, code, rhs })
   env.scope.set(name, api ? { ref: binding } : binding)
   // Vue unwraps top-level refs for template expressions only.
   env.members.set(name, binding)
@@ -299,7 +391,7 @@ export function prepareScripts(components, modules, models, imports) {
       types: new Map(), scope: new Map(), members: new Map(), apis: new Map(),
       children: new Set(), locals: [],
     }
-    for (const node of script(setup.content, setup.loc.start.line)) {
+    for (const node of script(setup.content, setup.loc.start)) {
       at(spec.filename, node, () => {
         if (node.type === 'ImportDeclaration') readImport(node, env)
         else if (node.type === 'TSInterfaceDeclaration') readInterface(node, env, name)

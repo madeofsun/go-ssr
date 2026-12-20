@@ -104,7 +104,7 @@ func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots s
 	vListTitle := "Reading list"
 	vShowAuthors := true
 	vNumbering := "plain"
-	vBooks := sharedVisibleBooks(props.Books, vUnreadOnly)
+	vBooks := ssr.Computed(func() []Book { return sharedVisibleBooks(props.Books, vUnreadOnly) })
 	var slot0 func(string)
 	var slot1 func(string)
 	var slot3 func(string)
@@ -175,8 +175,9 @@ func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots s
 		out.WriteString("<ul data-v-e19bbf6d")
 		out.WriteString(slotScope)
 		out.WriteString("><!--[-->")
-		for i0 := range vBooks {
-			renderBookRowWith(out, &BookRowProps{Book: &vBooks[i0], Position: func() float64 {
+		items0 := vBooks()
+		for i0 := range items0 {
+			renderBookRowWith(out, &BookRowProps{Book: &items0[i0], Position: func() float64 {
 				if vNumbering == "numbered" {
 					return (ssr.Number(float64(i0)) + float64(1))
 				}
@@ -184,7 +185,7 @@ func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots s
 			}(), ShowAuthors: vShowAuthors}, nil, nil, ssr.Scope{Owner: "data-v-e19bbf6d", Slotted: slotScope})
 		}
 		out.WriteString("<!--]--></ul>")
-		if len(vBooks) == 0 {
+		if len(vBooks()) == 0 {
 			out.WriteString("<p data-v-e19bbf6d")
 			out.WriteString(slotScope)
 			out.WriteString(">No books to show.</p>")
@@ -204,7 +205,7 @@ func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots s
 	}
 	renderReadingCardWith(out, ReadingCardBindings{}, ssr.MergeAttrs(ssr.Attrs{
 		{Name: "id", Value: "reading"},
-		{Name: "class", Value: ssr.Classes(ssr.ClassString("reading-list"), ssr.Classes(ssr.ClassIf("filtered", vUnreadOnly), ssr.ClassIf("empty", (len(vBooks) == 0))))},
+		{Name: "class", Value: ssr.Classes(ssr.ClassString("reading-list"), ssr.Classes(ssr.ClassIf("filtered", vUnreadOnly), ssr.ClassIf("empty", (len(vBooks()) == 0))))},
 		{Name: "style", Style: ssr.Style{{Name: "--accent", Value: func() string {
 			if vUnreadOnly {
 				return "#214989"
@@ -253,31 +254,31 @@ func renderBookRow(out *ssr.Buffer, props *BookRowProps) {
 func renderBookRowWith(out *ssr.Buffer, props *BookRowProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	out.WriteString("<li")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "data-id", Value: props.Book.ID}}, attrs), scopeIDs)
-	out.WriteString(" data-v-71d0a55c><div data-v-71d0a55c>")
+	out.WriteString(" data-v-c3da4230><div data-v-c3da4230>")
 	if props.Position > float64(0) {
-		out.WriteString("<span class=\"position\" data-v-71d0a55c>")
+		out.WriteString("<span class=\"position\" data-v-c3da4230>")
 		out.Text(ssr.NumberString(props.Position))
 		out.WriteString(". </span>")
 	} else {
 		out.WriteString("<!---->")
 	}
-	out.WriteString("<strong data-v-71d0a55c>")
+	out.WriteString("<strong data-v-c3da4230>")
 	out.Text(props.Book.Title)
 	out.WriteString("</strong><small style=\"")
 	out.Text(ssr.Show(props.ShowAuthors).String())
-	out.WriteString("\" data-v-71d0a55c>")
+	out.WriteString("\" data-v-c3da4230>")
 	out.Text(ssr.Coalesce(props.Book.Author, func() string { return "Anonymous" }))
 	out.WriteString("</small>")
-	if !(props.Book.Rating == nil) {
-		out.WriteString("<small class=\"rating\" data-v-71d0a55c>")
-		out.Fixed(ssr.Coalesce(props.Book.Rating, func() float64 { return float64(0) }), float64(1))
+	if props.Book.Rating != nil {
+		out.WriteString("<small class=\"rating\" data-v-c3da4230>")
+		out.Fixed(*props.Book.Rating, float64(1))
 		out.WriteString(" / 5 </small>")
 	} else {
 		out.WriteString("<!---->")
 	}
 	out.WriteString("</div>")
 	if props.Book.Read {
-		out.WriteString("<span data-v-71d0a55c>Read</span>")
+		out.WriteString("<span data-v-c3da4230>Read</span>")
 	} else {
 		out.WriteString("<!---->")
 	}

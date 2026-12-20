@@ -1,0 +1,50 @@
+import { baseType, expect, isArray, isOptional, isRecord } from './types.mjs'
+
+// Identify a field by its owner binding, never by its spelling or emitted Go.
+// A shadowing parameter or a second call gets a distinct owner. A narrowed
+// record and its original pointer share the same fields.
+export function member(owner, key, type, code) {
+  const root = owner.original ?? owner
+  root.fields ??= new Map()
+  if (!root.fields.has(key)) root.fields.set(key, { type, code })
+  return root.fields.get(key)
+}
+
+// Scope maps names to declarations. A branch additionally maps individual
+// declarations to their present form, without modifying its parent's scope.
+export function branch(scope, present) {
+  if (!present?.length) return scope
+  const inner = new Map(scope)
+  for (const original of present) {
+    const type = baseType(original.type)
+    // Parenthesize the slice dereference before a v-for index is appended.
+    const code = isRecord(type) ? original.code : isArray(type) ? `(*${original.code})` : '*' + original.code
+    inner.set(original, { type, code, original })
+  }
+  return inner
+}
+
+export function presence(value, positive) {
+  const original = value.original ?? value
+  const code = `(${original.code} ${positive ? '!=' : '=='} nil)`
+  return { type: 'bool', code, [positive ? 'yes' : 'no']: [original] }
+}
+
+export function predicate(value) {
+  const type = (value.original ?? value).type
+  if (isOptional(type) && (isRecord(type) || isArray(baseType(type)))) {
+    return presence(value, true)
+  }
+  expect(value, 'bool')
+  return value
+}
+
+// The RHS runs on only one path. For the other outcome keep only facts
+// guaranteed whether the expression short-circuited or evaluated both sides.
+export function logical(left, op, right) {
+  const both = op === '&&' ? 'yes' : 'no'
+  const either = op === '&&' ? 'no' : 'yes'
+  const all = [...new Set([...(left[both] ?? []), ...(right[both] ?? [])])]
+  const common = left[either]?.filter(binding => right[either]?.includes(binding))
+  return { type: 'bool', code: `(${left.code} ${op} ${right.code})`, [both]: all, [either]: common }
+}

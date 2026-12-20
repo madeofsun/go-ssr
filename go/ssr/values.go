@@ -21,6 +21,20 @@ func StringLen(s string) int {
 // Some preserves explicit zero values when constructing optional fields.
 func Some[T any](v T) *T { return &v }
 
+// Computed caches the first read, including zero and nil results. Each
+// component render owns its getter and runs sequentially.
+func Computed[T any](calculate func() T) func() T {
+	var value T
+	ready := false
+	return func() T {
+		if !ready {
+			value = calculate()
+			ready = true
+		}
+		return value
+	}
+}
+
 func Equal[T formScalar](a, b *T) bool {
 	if a == nil || b == nil {
 		return a == b

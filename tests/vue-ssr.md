@@ -62,7 +62,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L176](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L176) | `ssr: element › attrs › v-bind:arg (boolean)` | Passing | `RenderAttrsNestedFlags` |
 | [L185](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L185) | `ssr: element › attrs › v-bind:arg (non-boolean)` | Passing | `ElementBoundId` |
 | [L194](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L194) | `ssr: element › attrs › v-bind:[arg]` | Unsupported | Dynamic attribute keys |
-| [L223](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L223) | `ssr: element › attrs › v-bind="obj"` | Unsupported | General object spreads |
+| [L223](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L223) | `ssr: element › attrs › v-bind="obj"` | Unsupported | Named record fields work, dynamic attribute keys in the same example remain unsupported |
 | [L277](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L277) | `ssr: element › attrs › should ignore v-on` | Unsupported | Object forms of v-on and v-bind |
 | [L296](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L296) | `ssr: element › custom directives › custom dir without children` | Unsupported | Custom directive compilation |
 | [L306](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L306) | `ssr: element › custom directives › custom dir with children` | Unsupported | Custom directive compilation |
@@ -230,7 +230,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L313](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVModel.spec.ts#L313) | `ssr: v-model › <input type="checkbox">` | Passing | `ModelCheck` |
 | [L379](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVModel.spec.ts#L379) | `ssr: v-model › <textarea>` | Passing | `ModelArea` |
 | [L394](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVModel.spec.ts#L394) | `ssr: v-model › <input :type="x">` | Passing | `ModelDynamic` |
-| [L445](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVModel.spec.ts#L445) | `ssr: v-model › <input v-bind="obj">` | Unsupported | General object spreads on inputs |
+| [L445](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVModel.spec.ts#L445) | `ssr: v-model › <input v-bind="obj">` | Passing | `SpreadInput` |
 
 ## compiler-ssr/ssrVShow.spec.ts
 
@@ -244,7 +244,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L54](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVShow.spec.ts#L54) | `ssr: v-show › with dynamic style` | Passing | `ShowDynamic` |
 | [L73](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVShow.spec.ts#L73) | `ssr: v-show › with static + dynamic style` | Passing | `ShowMixed` |
 | [L95](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVShow.spec.ts#L95) | `ssr: v-show › with style + display` | Passing | `ShowDisplay` |
-| [L113](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVShow.spec.ts#L113) | `ssr: v-show › with v-bind` | Unsupported | General object spreads with v-show |
+| [L113](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrVShow.spec.ts#L113) | `ssr: v-show › with v-bind` | Passing | `SpreadShow` |
 
 ## server-renderer/render.spec.ts
 
@@ -427,7 +427,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L5](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrAttrFallthrough.spec.ts#L5) | `ssr: attr fallthrough › basic` | Passing | `InheritanceBasic` |
 | [L17](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrAttrFallthrough.spec.ts#L17) | `ssr: attr fallthrough › with v-if` | Passing | `InheritanceBranch` |
 | [L35](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrAttrFallthrough.spec.ts#L35) | `ssr: attr fallthrough › with v-model` | Passing | `ModelInherited` |
-| [L49](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrAttrFallthrough.spec.ts#L49) | `ssr: attr fallthrough › with v-bind` | Unsupported | General object spreads |
+| [L49](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrAttrFallthrough.spec.ts#L49) | `ssr: attr fallthrough › with v-bind` | Passing | `SpreadFallthrough` |
 | [L63](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrAttrFallthrough.spec.ts#L63) | `ssr: attr fallthrough › nested fallthrough` | Passing | `InheritanceForwarding` |
 
 ## server-renderer/ssrCompilerOptions.spec.ts
@@ -471,7 +471,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L137](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L137) | `ssr: directives › template v-model › checkbox` | Passing | `ModelChecks` |
 | [L175](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L175) | `ssr: directives › template v-model › textarea` | Passing | `ModelAreaRoot` |
 | [L186](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L186) | `ssr: directives › template v-model › dynamic type` | Passing | `ModelTypes` |
-| [L251](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L251) | `ssr: directives › template v-model › with v-bind` | Unsupported | General object spreads on form controls |
+| [L251](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L251) | `ssr: directives › template v-model › with v-bind` | Passing | `SpreadRadio` |
 | [L267](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L267) | `ssr: directives › template with v-text / v-html › element with v-html` | Unsupported | Text and HTML directives |
 | [L278](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L278) | `ssr: directives › template with v-text / v-html › textarea with v-text` | Unsupported | Text and HTML directives |
 | [L289](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L289) | `ssr: directives › template with v-text / v-html › textarea with v-html` | Unsupported | Text and HTML directives |

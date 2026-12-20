@@ -6,6 +6,17 @@ import (
 	"testing"
 )
 
+func TestComputed(t *testing.T) {
+	calls := 0
+	read := Computed(func() *string {
+		calls++
+		return nil
+	})
+	if calls != 0 || read() != nil || read() != nil || calls != 1 {
+		t.Fatal("computed must cache even a nil result and wait for its first read")
+	}
+}
+
 func TestOptionalValues(t *testing.T) {
 	var missing *bool
 	if !Equal(missing, nil) || !Equal(Some(false), Some(false)) || Equal(Some(false), missing) {
