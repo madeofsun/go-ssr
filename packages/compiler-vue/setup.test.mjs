@@ -72,6 +72,8 @@ for (const [source, error] of [
   ['let count = 1', /Unsupported setup statement/],
   ['const n = Date.now()', /Unsupported expression/],
   ['const mine = defineProps({ title: String })', /type-only defineProps/],
+  ['defineOptions({ inheritAttrs: 1 })', /Only defineOptions/],
+  ["defineOptions({ name: 'Other' })", /Only defineOptions/],
   ['defineProps<{ value: any }>()', /Unsupported TypeScript type/],
   ['import { computed } from "vue"; const a = computed(async () => 1)', /synchronous/],
   ['import { ref } from "vue"; const x = ref(true); x.value = false', /Only const/],

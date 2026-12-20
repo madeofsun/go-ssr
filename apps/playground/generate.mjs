@@ -14,6 +14,7 @@ const go = compile({
   modules: { 'src/reading.ts': source('src/reading.ts') },
   components: {
     App: component('src/App.vue'),
+    ReadingCard: component('src/ReadingCard.vue'),
     BookRow: component('src/BookRow.vue'),
   },
 })

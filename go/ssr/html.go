@@ -13,7 +13,10 @@ const (
 )
 
 // Buffer belongs to one render. Only trusted template literals go to WriteString.
-type Buffer struct{ strings.Builder }
+type Buffer struct {
+	strings.Builder
+	slotState
+}
 
 // Text escapes both text and attribute values using Vue's exact entities.
 func (b *Buffer) Text(s string) {

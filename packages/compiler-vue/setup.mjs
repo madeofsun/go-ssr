@@ -199,6 +199,16 @@ function setupDeclaration(node, env) {
   const name = id?.name
   const callee = init.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name
   if (callee === 'defineProps') return defineProps(init, name, env)
+  if (callee === 'defineOptions') {
+    const options = init.arguments[0]
+    const option = options?.properties?.[0]
+    check(!name && env.inheritAttrs === undefined && init.arguments.length === 1 &&
+      options?.properties?.length === 1 && option.type === 'ObjectProperty' && !option.computed &&
+      option.key.name === 'inheritAttrs' && option.value.type === 'BooleanLiteral',
+      'Only defineOptions({ inheritAttrs: true | false }) is supported')
+    env.inheritAttrs = option.value.value
+    return
+  }
   check(name, 'Only const declarations and defineProps are allowed in setup')
   const code = 'v' + field(name)
   const api = env.apis.get(callee)
@@ -260,8 +270,8 @@ export function prepareScripts(components, modules, models, imports) {
         else setupDeclaration(node, env)
       })
     }
-    const { props, members, locals, children } = env
-    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children } }
+    const { props, members, locals, children, inheritAttrs } = env
+    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs } }
   }
   return { declarations, prepared }
 }

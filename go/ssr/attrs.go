@@ -1,0 +1,205 @@
+package ssr
+
+import "strings"
+
+// Attrs preserves source order, including the original position of an override.
+// A missing value still participates in merging so it can suppress a local value.
+type Attrs []Attribute
+
+type Attribute struct {
+	Name  string
+	Value string
+	Style Style
+	Omit  bool
+}
+
+func OptionalAttr(name string, value Optional[*string]) Attribute {
+	return Attribute{Name: name, Omit: value.Value == nil, Value: OrString(value, "")}
+}
+
+func MergeAttrs(local, incoming Attrs) Attrs {
+	if len(local) == 0 {
+		return incoming
+	}
+	if len(incoming) == 0 {
+		return local
+	}
+	// The same slice may be forwarded to several outlets. Keep inputs immutable.
+	result := make(Attrs, len(local), len(local)+len(incoming))
+	copy(result, local)
+next:
+	for _, attr := range incoming {
+		for i, prev := range result {
+			if prev.Name != attr.Name {
+				continue
+			}
+			switch attr.Name {
+			case "class":
+				if prev.Value != attr.Value {
+					attr.Value = Classes(prev.Value, attr.Value)
+				}
+			case "style":
+				attr.Style = MergeStyle(prev.Style, attr.Style)
+			}
+			result[i] = attr
+			continue next
+		}
+		result = append(result, attr)
+	}
+	return result
+}
+
+func (b *Buffer) Attrs(attrs Attrs) {
+	for _, a := range attrs {
+		if a.Omit {
+			continue
+		}
+		switch a.Name {
+		case "class":
+			b.Attr(a.Name, a.Value)
+		case "style":
+			b.Attr(a.Name, a.Style.String())
+		default:
+			b.MergedAttr(a.Name, a.Value)
+		}
+	}
+}
+
+func ClassIf(name string, enabled bool) string {
+	if enabled {
+		return name
+	}
+	return ""
+}
+
+func Classes(parts ...string) string {
+	var first string
+	size := 0
+	for _, part := range parts {
+		if s := ClassString(part); s != "" {
+			if first == "" {
+				first = s
+			} else {
+				size++
+			}
+			size += len(s)
+		}
+	}
+	if size == len(first) {
+		return first
+	}
+	var result strings.Builder
+	result.Grow(size)
+	for _, part := range parts {
+		if s := ClassString(part); s != "" {
+			if result.Len() != 0 {
+				result.WriteByte(' ')
+			}
+			result.WriteString(s)
+		}
+	}
+	return result.String()
+}
+
+// CSS keys are merged before camelCase is converted to kebab-case.
+type Style []Property
+type Property struct {
+	Name, Value string
+	Omit        bool
+}
+
+func (s *Style) set(p Property) {
+	for i := range *s {
+		if (*s)[i].Name == p.Name {
+			(*s)[i] = p
+			return
+		}
+	}
+	*s = append(*s, p)
+}
+
+func MergeStyle(groups ...Style) Style {
+	size := 0
+	for _, group := range groups {
+		size += len(group)
+	}
+	result := make(Style, 0, size)
+	for _, group := range groups {
+		for _, p := range group {
+			result.set(p)
+		}
+	}
+	return result
+}
+
+// ParseStyle handles string members of a style array and merged root styles.
+// Keep semicolons in functions such as url(data:...;base64,...) intact.
+func ParseStyle(css string) Style {
+	var result Style
+	for {
+		before, rest, ok := strings.Cut(css, "/*")
+		if !ok {
+			break
+		}
+		_, after, ok := strings.Cut(rest, "*/")
+		if !ok {
+			break
+		}
+		css = before + after
+	}
+	start, depth := 0, 0
+	for i := 0; i <= len(css); i++ {
+		if i < len(css) {
+			switch css[i] {
+			case '(':
+				depth++
+			case ')':
+				if depth > 0 {
+					depth--
+				}
+			}
+			if css[i] != ';' || depth > 0 {
+				continue
+			}
+		}
+		key, value, ok := strings.Cut(css[start:i], ":")
+		if ok && value != "" {
+			result.set(Property{Name: strings.TrimSpace(key), Value: strings.TrimSpace(value)})
+		}
+		start = i + 1
+	}
+	return result
+}
+
+func (s Style) String() string {
+	var b strings.Builder
+	size := 0
+	for _, p := range s {
+		if !p.Omit {
+			size += len(p.Name) + len(p.Value) + 2
+		}
+	}
+	b.Grow(size)
+	for _, p := range s {
+		if p.Omit {
+			continue
+		}
+		if strings.HasPrefix(p.Name, "--") {
+			b.WriteString(p.Name)
+		} else {
+			for i, r := range p.Name {
+				if r >= 'A' && r <= 'Z' {
+					if i > 0 && p.Name[i-1] != '-' {
+						b.WriteByte('-')
+					}
+					r += 'a' - 'A'
+				}
+				b.WriteRune(r)
+			}
+		}
+		b.WriteByte(':')
+		b.WriteString(p.Value)
+		b.WriteByte(';')
+	}
+	return b.String()
+}

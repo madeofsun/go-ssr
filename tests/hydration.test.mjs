@@ -75,6 +75,13 @@ async function checkHydration(t, url, state) {
 
   const titles = page.locator('li strong')
   const button = page.getByRole('button', { name: 'Unread only' })
+  const card = page.locator('main#reading.card.reading-list')
+  const heading = card.locator('h1')
+  const accent = () => card.evaluate(el => el.style.getPropertyValue('--accent').trim())
+  assert.equal(await heading.textContent(), 'Reading list')
+  assert.equal(await accent(), '#25644f')
+  assert.equal(await card.evaluate(el => el.style.getPropertyValue('--rule').trim()), '2px')
+  assert.equal(await card.evaluate(el => el.classList.contains('empty')), !state.books.length)
   assert.deepEqual(await titles.allTextContents(), state.books.map(book => book.title))
   assert.equal(await button.isDisabled(), state.books.length === 0)
   if (state.books.length) {
@@ -82,7 +89,13 @@ async function checkHydration(t, url, state) {
     const unread = state.books.filter(book => !book.read)
     assert.deepEqual(await titles.allTextContents(), unread.map(book => book.title))
     assert.equal(await button.getAttribute('aria-pressed'), 'true')
+    assert.equal(await heading.textContent(), 'Unread books')
+    assert.equal(await accent(), '#214989')
+    assert.equal(await card.evaluate(el => el.classList.contains('filtered')), true)
     await button.click()
+    assert.equal(await heading.textContent(), 'Reading list')
+    assert.equal(await accent(), '#25644f')
+    assert.equal(await card.evaluate(el => el.classList.contains('filtered')), false)
     assert.deepEqual(await titles.allTextContents(), state.books.map(book => book.title))
   }
   assert.deepEqual(issues, [])

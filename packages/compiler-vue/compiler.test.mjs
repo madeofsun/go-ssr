@@ -67,6 +67,12 @@ for (const [source, error] of [
   ['<p>{{ title.toUpperCase() }}</p>', /Unsupported expression: CallExpression/],
   ['<p v-html="title" />', /1:14: Unsupported directive v-html/],
   ['<p :[title]="title" />', /static attribute name/],
+  ['<p v-bind="entries" />', /static attribute name/],
+  ['<p :style="{ [title]: title }" />', /dynamic prop/],
+  ['<slot :title="title"/>', /without slot props/],
+  ['<slot :name="title"/>', /static slot outlet/],
+  ['<List><template #row="data">{{ data }}</template></List>', /without slot props/],
+  ['<List><template #[title]>Title</template></List>', /static slot name/],
   ['<p v-for="(row, index) in entries">{{ index }}</p>', /one item binding/],
   ['<Other />', /Unknown component Other/],
 ]) {

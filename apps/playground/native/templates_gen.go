@@ -29,27 +29,102 @@ type BookRowProps struct {
 }
 
 func renderApp(out *ssr.Buffer, props *ReadingList) {
+	renderAppWith(out, props, nil, nil)
+}
+
+func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots ssr.Slots) {
 	vUnreadOnly := false
 	vBooks := sharedVisibleBooks(props.Books, vUnreadOnly)
-	out.WriteString("<main><header><h1>Reading list</h1><button type=\"button\"")
-	out.Attr("aria-pressed", strconv.FormatBool(vUnreadOnly))
-	out.BoolAttr("disabled", (len(props.Books) == 0))
-	out.WriteString(">Unread only</button></header><ul><!--[-->")
-	for i0 := range vBooks {
-		renderBookRow(out, &BookRowProps{Book: &vBooks[i0]})
+	var slot0 func()
+	var slot1 func()
+	var slot2 func()
+	slot0 = func() {
+		if len(props.Books) > 0 {
+			out.SlotContent()
+			out.WriteString("<h1>")
+			out.Text(func() string {
+				if vUnreadOnly {
+					return "Unread books"
+				}
+				return "Reading list"
+			}())
+			out.WriteString("</h1>")
+		} else {
+			out.SlotText("<!---->")
+		}
 	}
-	out.WriteString("<!--]--></ul>")
-	if len(vBooks) == 0 {
-		out.WriteString("<p>No books to show.</p>")
-	} else {
-		out.WriteString("<!---->")
+	slot1 = func() {
+		out.SlotContent()
+		out.WriteString("<ul><!--[-->")
+		for i0 := range vBooks {
+			renderBookRowWith(out, &BookRowProps{Book: &vBooks[i0]}, nil, nil)
+		}
+		out.WriteString("<!--]--></ul>")
+		if len(vBooks) == 0 {
+			out.WriteString("<p>No books to show.</p>")
+		} else {
+			out.WriteString("<!---->")
+		}
 	}
+	if len(props.Books) > 0 {
+		slot2 = func() {
+			out.SlotContent()
+			out.WriteString("<button type=\"button\"")
+			out.Attr("aria-pressed", strconv.FormatBool(vUnreadOnly))
+			out.WriteString(">Unread only</button>")
+		}
+	}
+	renderReadingCardWith(out, ReadingCardBindings{}, ssr.MergeAttrs(ssr.Attrs{
+		{Name: "id", Value: "reading"},
+		{Name: "class", Value: ssr.Classes(ssr.ClassString("reading-list"), ssr.Classes(ssr.ClassIf("filtered", vUnreadOnly), ssr.ClassIf("empty", (len(vBooks) == 0))))},
+		{Name: "style", Style: ssr.Style{{Name: "--accent", Value: func() string {
+			if vUnreadOnly {
+				return "#214989"
+			}
+			return "#25644f"
+		}()}}},
+	}, attrs), ssr.Slots{
+		{Name: "header", Render: slot0},
+		{Name: "default", Render: slot1},
+		{Name: "actions", Render: slot2},
+	})
+}
+
+type ReadingCardBindings struct {
+}
+
+func renderReadingCard(out *ssr.Buffer, ctx ReadingCardBindings) {
+	renderReadingCardWith(out, ctx, nil, nil)
+}
+
+func renderReadingCardWith(out *ssr.Buffer, ctx ReadingCardBindings, attrs ssr.Attrs, slots ssr.Slots) {
+	out.WriteString("<main")
+	out.Attrs(ssr.MergeAttrs(ssr.Attrs{
+		{Name: "class", Value: ssr.ClassString("card")},
+		{Name: "style", Style: ssr.Style{
+			{Name: "--accent", Value: "#205741"},
+			{Name: "--rule", Value: "2px"},
+		}},
+	}, attrs))
+	out.WriteString("><header>")
+	out.Slot(slots.Get("header"), func() {
+		out.WriteString("<h1>Reading list</h1>")
+	})
+	out.Slot(slots.Get("actions"), func() {
+		out.WriteString("<button type=\"button\" aria-pressed=\"false\" disabled>Unread only</button>")
+	})
+	out.WriteString("</header>")
+	out.Slot(slots.Get("default"), nil)
 	out.WriteString("</main>")
 }
 
 func renderBookRow(out *ssr.Buffer, props *BookRowProps) {
+	renderBookRowWith(out, props, nil, nil)
+}
+
+func renderBookRowWith(out *ssr.Buffer, props *BookRowProps, attrs ssr.Attrs, slots ssr.Slots) {
 	out.WriteString("<li")
-	out.MergedAttr("data-id", props.Book.ID)
+	out.Attrs(ssr.MergeAttrs(ssr.Attrs{{Name: "data-id", Value: props.Book.ID}}, attrs))
 	out.WriteString("><div><strong>")
 	out.Text(props.Book.Title)
 	out.WriteString("</strong>")

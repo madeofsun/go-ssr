@@ -3,11 +3,12 @@
 The playground serves the same Vue client from two SSR implementations. Vue 3.5.26
 provides the reference in Node. The [compiler](packages/compiler-vue)
 generates [native Go types and functions](apps/playground/native/templates_gen.go)
-from App.vue, BookRow.vue and reading.ts. The binary embeds the Vite browser assets and public
+from App.vue, ReadingCard.vue, BookRow.vue and reading.ts. The binary embeds the Vite browser assets and public
 fixture data. It runs without a server-side JavaScript engine.
 
-See the [roadmap and Vue compatibility matrix](ROADMAP.md) for supported features,
-upstream test coverage and proposed next milestones.
+See the [roadmap](ROADMAP.md) for supported features and proposed milestones.
+The [Vue SSR compatibility matrix](tests/vue-ssr.md) links each upstream case
+to its local test or explains why it remains unsupported or excluded.
 
 ## Run
 
@@ -80,7 +81,29 @@ boolean bindings, conditional branches, single-variable loops over record arrays
 and registered child components with explicit props. Expressions support typed
 field access, length, boolean logic, strict comparisons and optional string
 fallbacks. Vue handles browser events. Arbitrary methods, dynamic attribute names,
-raw HTML, slots and scoped styles fail generation.
+raw HTML and scoped styles fail generation.
+
+### Composing components
+
+- [ReadingCard.vue](apps/playground/src/ReadingCard.vue) renders the default slot
+  and two named slots. [App.vue](apps/playground/src/App.vue) supplies the list,
+  heading and filter button. Slot expressions use the parent's bindings. Use
+  `<template #actions v-if="enabled">` to conditionally provide a slot or
+  `v-if="$slots.actions"` to check its presence. Names must be static. Scoped
+  slot props are unsupported.
+- The [slot runtime](go/ssr/slots.go) preserves Vue's fragment comments. Missing
+  slots and comment-only branches select fallback content. A standalone
+  interpolation that produces an empty string still supplies content.
+- Undeclared attributes fall through to a single root element or component.
+  Multiple roots receive no automatic attributes. Use
+  `defineOptions({ inheritAttrs: false })` with `v-bind="$attrs"` to choose
+  a different target. General object spreads are unsupported.
+- The [attribute runtime](go/ssr/attrs.go) keeps source order. Later attributes
+  override earlier ones, classes combine and later style properties win on
+  matching keys. Templates accept class strings, boolean maps and nested arrays,
+  plus style strings, arrays and literal objects with string or numeric values.
+  CSS custom properties keep their case. These forms apply to template bindings.
+  General object and array expressions in shared TypeScript remain limited.
 
 ## What must match
 
@@ -91,8 +114,10 @@ raw HTML, slots and scoped styles fail generation.
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
-  Go HTML with Vue 3.5.26 for 24 templates across four input states. Run just
-  this comparison with `npm run test:parity`.
+  Go HTML with Vue 3.5.26 for 109 templates across four input states.
+  Run `npm run test:parity` for the comparisons and offline mapping checks.
+  See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify
+  the inventory against a Vue checkout or update it for a new release.
 - [Inputs](tests/fixtures) are JSON. [Expected HTML](tests/expected) is the exact
   UTF-8 output of Vue's renderToString, without the page shell or trailing newline.
   Preserve the fragment and conditional comments. Review any changes to these files

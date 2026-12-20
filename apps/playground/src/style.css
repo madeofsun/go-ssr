@@ -7,18 +7,18 @@ body {
 main { max-width: 40rem; margin: 10vh auto; padding: 0 1.25rem; }
 header, li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 h1 { font: 2.4rem Georgia, serif; letter-spacing: -.04em; }
-ul { padding: 0; margin: 0; border-top: 2px solid; }
+ul { padding: 0; margin: 0; border-top: var(--rule) solid; }
 li { padding: 1.25rem 0; border-bottom: 1px solid #d5dad4; overflow-wrap: anywhere; }
 small { display: block; color: #596961; }
-span { color: #25644f; font-size: .85rem; }
+span { color: var(--accent); font-size: .85rem; }
 button {
   background: transparent;
-  color: #205741;
-  border: 1px solid #205741;
+  color: var(--accent);
+  border: 1px solid var(--accent);
   padding: .6rem 1rem;
   border-radius: 2rem;
   cursor: pointer;
   white-space: nowrap;
 }
-button[aria-pressed=true] { background: #205741; color: white; }
+button[aria-pressed=true] { background: var(--accent); color: white; }
 button:disabled { opacity: .5; cursor: default; }

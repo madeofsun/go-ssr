@@ -1,0 +1,161 @@
+// Inventory only. Never load or execute code from the Vue checkout.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { version } from 'vue'
+import { babelParse } from 'vue/compiler-sfc'
+
+const file = new URL('../../tests/vue-ssr.md', import.meta.url)
+const url = `https://github.com/vuejs/core/blob/v${version}/packages/`
+const digest = value => createHash('sha256').update(value).digest('hex')
+
+export function discover(root) {
+  const cases = []
+  for (const pkg of ['compiler-ssr', 'server-renderer']) {
+    const dir = join(root, 'packages', pkg, '__tests__')
+    const specs = readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.spec.ts')).sort()
+    assert.ok(specs.length, `No tests under ${dir}`)
+    for (const spec of specs) {
+      const path = `${pkg}/__tests__/${spec}`
+      const source = readFileSync(join(dir, spec), 'utf8')
+      const hash = digest(source)
+      const { program } = babelParse(source, { sourceType: 'module', plugins: ['typescript'] })
+      const title = node => {
+        if (node.type === 'StringLiteral') return node.value
+        assert.equal(node.type, 'TemplateLiteral', `Review dynamic test in ${path}`)
+        assert.equal(node.expressions.length, 0, `Review dynamic test in ${path}`)
+        return node.quasis[0].value.cooked
+      }
+      // render.spec.ts registers one suite per invocation of testRender.
+      const modes = program.body.filter(s => s.expression?.callee?.name === 'testRender')
+        .map(s => title(s.expression.arguments[0]))
+      function visit(body, parents) {
+        for (const statement of body) {
+          const call = statement.expression
+          if (call?.type !== 'CallExpression') continue
+          const name = call.callee.name
+          if (!['describe', 'test', 'it'].includes(name)) continue
+          const [label, fn] = call.arguments
+          if (name === 'describe') {
+            visit(fn.body.body, [...parents, title(label)])
+          } else {
+            const full = [...parents, title(label)].join(' › ')
+            cases.push({ path, hash, line: call.loc.start.line, title: full })
+          }
+        }
+      }
+      const start = cases.length
+      if (modes.length) {
+        const suite = program.body.find(s => s.type === 'FunctionDeclaration' && s.id.name === 'testRender')
+        const describe = suite.body.body.find(s => s.expression?.callee?.name === 'describe').expression
+        for (const mode of modes) visit(describe.arguments[1].body.body, [mode])
+      } else {
+        visit(program.body, [])
+      }
+      // Fail closed on new registration patterns such as test.each or test.skip.
+      const count = source.match(/^\s*(?:test|it)\s*\(/gm)?.length ?? 0
+      assert.ok(count && !/^\s*(?:test|it|describe)\s*\./m.test(source), `Review test format in ${path}`)
+      assert.equal(cases.length - start, count * (modes.length || 1), `Review registration in ${path}`)
+    }
+  }
+  return cases
+}
+
+const identity = row => row.path + ' / ' + row.title
+const inventory = cases => digest(JSON.stringify(cases.map(c => [c.path, c.hash, c.line, c.title])))
+
+function readMatrix(source) {
+  const rows = []
+  let hash
+  for (const line of source.split('\n')) {
+    if (line.startsWith('<!-- spec ')) hash = line.match(/^<!-- spec ([a-f0-9]{64}) -->$/)?.[1]
+    if (!line.startsWith('| [L')) continue
+    const match = line.match(/^\| \[L(\d+)\]\((.+)\) \| `(.+)` \| (\w+) \| (.+) \|$/)
+    assert.ok(match, `Invalid row: ${line}`)
+    const [, number, link, title, status, detail] = match
+    const path = link.split('/packages/')[1].split('#')[0]
+    rows.push({ path, hash, line: Number(number), title, status, detail, link })
+  }
+  return rows
+}
+
+function report(cases) {
+  const lines = [
+    `# Vue ${version} SSR compatibility`, '',
+    'Each row represents one upstream test in its output mode. The line number links to Vue.',
+    'Passing means a unique [local template](../packages/compiler-vue/ssr-parity.test.mjs) exercises',
+    'the behavior and must match Vue HTML in all four input states. Compiler rows compare',
+    'observable output. Vue itself checks JavaScript snapshots and internal helpers too.', '',
+    'Unsupported means the native subset lacks part of the behavior or an equivalent test.',
+    'Excluded means the case targets an API outside the native template compiler.',
+    'Run `npm run test:parity` to validate the mapping and execute the comparisons.',
+    'See the [roadmap](../ROADMAP.md) for the update procedure.', '',
+    `<!-- inventory ${inventory(cases)} -->`,
+  ]
+  let last
+  for (const row of cases) {
+    if (row.path !== last) {
+      last = row.path
+      lines.push('', `## ${row.path.replace('/__tests__/', '/')}`, '',
+        `<!-- spec ${row.hash} -->`, '',
+        '| Vue | Suite and case | Status | Local test or reason |', '| --- | --- | --- | --- |')
+    }
+    lines.push(`| [L${row.line}](${url}${row.path}#L${row.line}) | \`${row.title}\` | ${row.status} | ${row.detail} |`)
+  }
+  return lines.join('\n') + '\n'
+}
+
+// The offline check runs in the same process that registers the parity tests.
+export function checkMatrix(templates, source = readFileSync(file, 'utf8')) {
+  const rows = readMatrix(source)
+  const names = new Set(templates.map(t => t.name))
+  assert.equal(names.size, templates.length, 'Duplicate template name')
+  const mapped = new Set()
+  const counts = { Passing: 0, Unsupported: 0, Excluded: 0 }
+  assert.ok(rows.length && rows.every(r => r.hash), 'Missing Vue inventory')
+  assert.ok(source.includes(`<!-- inventory ${inventory(rows)} -->`), 'Vue inventory changed. Recheck upstream sources.')
+  assert.equal(new Set(rows.map(identity)).size, rows.length, 'Duplicate Vue test')
+  for (const row of rows) {
+    const id = identity(row)
+    assert.equal(row.link, `${url}${row.path}#L${row.line}`, id)
+    assert.ok(Object.hasOwn(counts, row.status), `Unreviewed case: ${id}`)
+    counts[row.status]++
+    if (row.status === 'Passing') {
+      const name = row.detail.match(/^`(\w+)`$/)?.[1]
+      assert.ok(names.has(name), `Unknown local test for ${id}: ${row.detail}`)
+      assert.ok(!mapped.has(name), `Local test mapped twice: ${name}`)
+      mapped.add(name)
+    } else {
+      assert.ok(row.detail !== 'Needs classification' && /^[A-Za-z].+ \S/.test(row.detail), `Missing reason: ${id}`)
+    }
+  }
+  assert.ok(source === report(rows), 'Unexpected change to Vue matrix format or version')
+  return counts
+}
+
+export function refresh(cases, source) {
+  const previous = new Map(readMatrix(source).map(row => [identity(row), row]))
+  return report(cases.map(row => {
+    const old = previous.get(identity(row))
+    // Shared fixtures or assertions may change without a test being renamed.
+    const status = old?.hash === row.hash ? old.status : 'Review'
+    return { ...row, status, detail: old?.detail ?? 'Needs classification' }
+  }))
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [root, option] = process.argv.slice(2)
+  assert.ok(root && (!option || option === '--update'), 'Usage: npm run check:upstream -- /path/to/vue-core [--update]')
+  const cases = discover(root)
+  const source = readFileSync(file, 'utf8')
+  const next = refresh(cases, source)
+  if (option === '--update') {
+    writeFileSync(file, next)
+    console.log('Review changed specs and classify new rows before running npm run test:parity.')
+  } else {
+    assert.ok(source === next, 'Vue specs changed. Review the diff with --update.')
+    console.log(`Matched ${cases.length} upstream cases for Vue ${version}.`)
+  }
+}

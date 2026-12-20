@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { babelParse, compileTemplate, parse } from 'vue/compiler-sfc'
 import { NodeTypes } from '@vue/compiler-dom'
-import { isBooleanAttr, propsToAttrMap } from '@vue/shared'
+import { isBooleanAttr, camelize } from '@vue/shared'
+import { attributes, attrName, properties } from './attributes.mjs'
 import { prepareScripts } from './setup.mjs'
 import { display, expect, expression, field } from './expressions.mjs'
 
@@ -9,24 +10,20 @@ const quote = JSON.stringify
 const identifier = (node, name) => node?.type === 'Identifier' && node.name === name
 const calls = (node, name) => node?.type === 'CallExpression' && identifier(node.callee, name)
 
-function properties(object) {
-  if (object.type !== 'ObjectExpression') throw new Error('Expected explicit props')
-  return object.properties.map(prop => {
-    if (prop.type !== 'ObjectProperty' || prop.computed) throw new Error('Unsupported dynamic prop')
-    return [prop.key.name ?? prop.key.value, prop.value]
-  })
-}
-
 // Check directives before Vue drops browser-only operations such as :key.
 function checkTemplate(node) {
   for (const prop of node.props ?? []) {
     if (prop.type !== NodeTypes.DIRECTIVE) continue
     const { line, column } = prop.loc.start
     const fail = message => { throw new Error(`${line}:${column}: ${message}`) }
-    if (!['if', 'else-if', 'else', 'for', 'bind', 'on'].includes(prop.name)) {
+    if (!['if', 'else-if', 'else', 'for', 'bind', 'on', 'slot'].includes(prop.name)) {
       fail(`Unsupported directive v-${prop.name}`)
     }
+    if (prop.name === 'slot' && (prop.exp || (prop.arg && !prop.arg.isStatic))) {
+      fail('Expected a static slot name without slot props')
+    }
     if (prop.name === 'bind') {
+      if (!prop.arg && prop.exp?.content === '$attrs') continue
       if (!prop.arg?.isStatic || prop.modifiers.length) fail('Expected a static attribute name')
       if (prop.arg.content === 'key' && !/^[a-zA-Z]\w*(\.\w+)*$/.test(prop.exp?.content ?? '')) {
         fail('Expected a simple :key field path')
@@ -63,10 +60,7 @@ function ssrBody(source, filename) {
 function component(name, spec, components, models, imports) {
   const lines = []
   const { setup } = spec
-  if (setup) {
-    const input = setup.props ? ', props ' + setup.props : ''
-    lines.push(`func render${name}(out *ssr.Buffer${input}) {`)
-  } else {
+  if (!setup) {
     lines.push(`type ${name}Bindings struct {`)
     for (const [key, type] of Object.entries(spec.bindings)) {
       if (!models.has(type) && !['string', 'int', 'bool'].includes(type) &&
@@ -75,8 +69,14 @@ function component(name, spec, components, models, imports) {
       }
       lines.push(`${field(key)} ${type}`)
     }
-    lines.push('}', `func render${name}(out *ssr.Buffer, ctx ${name}Bindings) {`)
+    lines.push('}')
   }
+  const input = setup ? (setup.props ? ', props ' + setup.props : '') : ', ctx ' + name + 'Bindings'
+  const pass = input ? (setup ? ', props' : ', ctx') : ''
+  lines.push(`func render${name}(out *ssr.Buffer${input}) {`,
+    `render${name}With(out${pass}, nil, nil)`, '}', '',
+    `func render${name}With(out *ssr.Buffer${input}, attrs ssr.Attrs, slots ssr.Slots) {`)
+  const setupStart = lines.length
   const children = new Map()
   let loop = 0
   let pending = ''
@@ -86,87 +86,182 @@ function component(name, spec, components, models, imports) {
     lines.push(line)
   }
 
-  function attr(key, value, merged) {
-    if (!/^[a-z][a-z0-9-]*$/.test(key) || /^on/.test(key) || ['style', 'innerhtml'].includes(key)) {
-      throw new Error(`Unsupported attribute ${key}`)
-    }
-    if (isBooleanAttr(key)) {
-      emit(`out.BoolAttr(${quote(key)}, ${expect(value, 'bool')})`)
-    } else if (key === 'class') {
-      emit(`out.Attr("class", ssr.ClassString(${expect(value, 'string')}))`)
-    } else {
-      const method = merged ? 'MergedAttr' : 'Attr'
-      if (value.type === 'optionalString') {
-        emit(`if value := ${value.code}; value.Present && value.Value != nil {`)
-        emit(`out.${method}(${quote(key)}, *value.Value)`)
-        emit('}')
+  // Vue only inserts _attrs at fallthrough roots. Explicit $attrs works
+  // independently of inheritAttrs and preserves its position in v-bind.
+  function inputs(node, scope, target) {
+    const required = new Map(Object.entries(target ? components[target].bindings : {}))
+    const args = []
+    const attrs = attributes(scope, models, imports)
+    let inherited = 'nil'
+    const groups = calls(node, '_mergeProps') ? node.arguments : [node]
+    for (const group of groups) {
+      if (group.type === 'NullLiteral') continue
+      let part
+      if (identifier(group, '_attrs')) {
+        if (setup?.inheritAttrs === false) continue
+        part = 'attrs'
+      } else if (group.type === 'MemberExpression' && identifier(group.object, '_ctx') &&
+                 identifier(group.property, '$attrs') && !group.computed) {
+        part = 'attrs'
       } else {
-        emit(`out.${method}(${quote(key)}, ${display(value, imports)})`)
+        const extra = []
+        for (const [key, expr] of properties(group)) {
+          const prop = camelize(key)
+          if (target && required.has(prop)) {
+            const v = expression(expr, scope, models, imports)
+            args.push(`${field(prop)}: ${expect(v, required.get(prop))}`)
+            required.delete(prop)
+          } else {
+            extra.push([key, expr])
+          }
+        }
+        part = attrs.local(extra)
       }
+      if (part !== 'nil') inherited = inherited === 'nil' ? part : `ssr.MergeAttrs(${inherited}, ${part})`
     }
+    if (required.size) throw new Error(`Missing props for ${target}: ${[...required.keys()].join(', ')}`)
+    return { args, inherited }
   }
 
   function binding(node, scope) {
     const value = n => expression(n, scope, models, imports)
+    if (identifier(node, '_scopeId') && slotDepth) return // no scoped styles
     if (node.type === 'ConditionalExpression' && calls(node.test, '_ssrIncludeBooleanAttr')) {
       const key = node.consequent.value?.slice(1)
       if (!isBooleanAttr(key) || node.alternate.value !== '') throw new Error('Invalid boolean attribute')
-      return attr(key, value(node.test.arguments[0]), false)
+      return emit(`out.BoolAttr(${quote(key)}, ${expect(value(node.test.arguments[0]), 'bool')})`)
     }
     const [arg, second] = node.arguments ?? []
     if (calls(node, '_ssrInterpolate')) return emit(`out.Text(${display(value(arg), imports)})`)
     if (calls(node, '_ssrRenderClass')) {
-      return emit(`out.Text(ssr.ClassString(${expect(value(arg), 'string')}))`)
+      return emit(`out.Text(${attributes(scope, models, imports).classes(arg)})`)
+    }
+    if (calls(node, '_ssrRenderStyle')) {
+      return emit(`out.Text(${attributes(scope, models, imports).styleText(arg)})`)
     }
     if (calls(node, '_ssrRenderAttr') && arg.type === 'StringLiteral') {
-      return attr(arg.value, value(second), false)
+      const key = quote(attrName(arg.value))
+      const v = value(second)
+      if (v.type === 'optionalString') {
+        emit(`if value := ${v.code}; value.Present && value.Value != nil {`)
+        emit(`out.Attr(${key}, *value.Value)`)
+        emit('}')
+      } else {
+        emit(`out.Attr(${key}, ${display(v, imports)})`)
+      }
+      return
     }
     if (calls(node, '_ssrRenderAttrs') && !second) {
-      // Components accept exactly their declared props. No extra attributes
-      // can fall through from a parent, so _attrs is always empty.
-      if (identifier(arg, '_attrs')) return
-      if (calls(arg, '_mergeProps') && arg.arguments.length === 2 && identifier(arg.arguments[1], '_attrs')) {
-        for (const [key, expr] of properties(arg.arguments[0])) {
-          if (['ref', 'ref_for', 'ref_key', 'key'].includes(key)) continue
-          const name = Object.hasOwn(propsToAttrMap, key) ? propsToAttrMap[key] : key.toLowerCase()
-          // A static boolean attribute is present even with an empty value.
-          if (isBooleanAttr(name) && expr.type === 'StringLiteral') pending += ' ' + name
-          else attr(name, value(expr), true)
-        }
-        return
-      }
+      const { inherited } = inputs(arg, scope)
+      if (inherited !== 'nil') emit(`out.Attrs(${inherited})`)
+      return
     }
     throw new Error(`Unsupported SSR binding: ${node.callee?.name ?? node.type}`)
   }
 
-  function child(node, scope) {
-    const [ref, props, slots, parent] = node.arguments
-    const target = children.get(ref.name)
-    if (!target || slots?.type !== 'NullLiteral' || !identifier(parent, '_parent') || node.arguments.length !== 4) {
-      throw new Error('Expected a static component without slots')
+  let slotDepth = 0
+  let slotIndex = 0
+  function slotTable(node, scope) {
+    if (node.type === 'NullLiteral') return 'nil'
+    const table = new Map()
+    const start = lines.length
+    function register(key, fn) {
+      const callback = calls(fn, '_withCtx') && fn.arguments[0]
+      const branch = callback?.body?.body?.[0]
+      // Vue emits both SSR and VNode implementations. Only lower the push branch.
+      if (branch?.type !== 'IfStatement' || !identifier(branch.test, '_push') ||
+          !identifier(callback.params[0], '_')) throw new Error('Expected an unscoped SSR slot')
+      if (!table.has(key)) table.set(key, 'slot' + slotIndex++)
+      emit(`${table.get(key)} = func() {`)
+      slotDepth++
+      statements(branch.consequent.body, scope)
+      slotDepth--
+      emit('}')
     }
-    const required = new Map(Object.entries(components[target].bindings))
-    const args = []
-    let input = props
-    if (calls(props, '_mergeProps') && props.arguments.length === 2 && identifier(props.arguments[1], '_attrs')) {
-      input = props.arguments[0]
+    function conditional(entry) {
+      if (identifier(entry, 'undefined')) return
+      if (entry.type === 'ConditionalExpression') {
+        emit(`if ${expect(expression(entry.test, scope, models, imports), 'bool')} {`)
+        conditional(entry.consequent)
+        if (!identifier(entry.alternate, 'undefined')) {
+          emit('} else {')
+          conditional(entry.alternate)
+        }
+        emit('}')
+        return
+      }
+      const { name, fn } = Object.fromEntries(properties(entry))
+      if (name?.type !== 'StringLiteral') throw new Error('Expected a static slot name')
+      register(name.value, fn)
     }
-    const empty = input.type === 'NullLiteral' || identifier(input, '_attrs')
-    for (const [key, expr] of empty ? [] : properties(input)) {
-      if (key === 'key') continue
-      const value = expression(expr, scope, models, imports)
-      if (!required.has(key)) throw new Error(`Unexpected prop ${target}.${key}`)
-      args.push(`${field(key)}: ${expect(value, required.get(key))}`)
-      required.delete(key)
+    const [fixed, dynamic] = calls(node, '_createSlots') ? node.arguments : [node]
+    for (const [key, fn] of properties(fixed)) {
+      if (key !== '_') register(key, fn)
     }
-    if (required.size) throw new Error(`Missing props for ${target}: ${[...required.keys()].join(', ')}`)
-    const childSetup = components[target].setup
-    if (childSetup && !childSetup.props) return emit(`render${target}(out)`)
-    const type = childSetup ? '&' + childSetup.props.slice(1) : target + 'Bindings'
-    emit(`render${target}(out, ${type}{${args.join(', ')}})`)
+    if (dynamic) {
+      if (dynamic.type !== 'ArrayExpression') throw new Error('Unsupported dynamic slots')
+      for (const entry of dynamic.elements) conditional(entry)
+    }
+    // Both branches of a conditional may provide the same named slot.
+    lines.splice(start, 0, ...Array.from(table.values(), name => `var ${name} func()`))
+    const entries = Array.from(table, ([key, name]) => `{Name: ${quote(key)}, Render: ${name}},`)
+    return `ssr.Slots{\n${entries.join('\n')}\n}`
   }
 
-  function statements(nodes, scope) {
+  function outlet(node, scope) {
+    const [source, key, props, fallback] = node.arguments
+    if (source.type !== 'MemberExpression' || !identifier(source.property, '$slots') ||
+        key.type !== 'StringLiteral' || properties(props).length) {
+      throw new Error('Expected a static slot outlet without slot props')
+    }
+    const slot = `slots.Get(${quote(key.value)})`
+    if (fallback.type === 'NullLiteral') return emit(`out.Slot(${slot}, nil)`)
+    if (fallback.type !== 'ArrowFunctionExpression') throw new Error('Unsupported slot fallback')
+    emit(`out.Slot(${slot}, func() {`)
+    statements(fallback.body.body, scope)
+    emit('})')
+  }
+
+  function child(node, scope) {
+    const [ref, props, slots, parent, scopeID] = node.arguments
+    const target = children.get(ref.name)
+    if (!target || !identifier(parent, '_parent') || (scopeID && !identifier(scopeID, '_scopeId'))) {
+      throw new Error('Expected a static component')
+    }
+    const { args, inherited } = inputs(props, scope, target)
+    const provided = slotTable(slots, scope)
+    const childSetup = components[target].setup
+    const type = childSetup ? childSetup.props?.replace(/^\*/, '&') : target + 'Bindings'
+    const input = type ? `, ${type}{${args.join(', ')}}` : ''
+    emit(`render${target}With(out${input}, ${inherited}, ${provided})`)
+  }
+
+  function pushTemplate(arg, scope, checking) {
+    const parts = arg.quasis.map(part => part.value.cooked)
+    if (parts.includes(null)) throw new Error('Invalid template literal')
+    // Vue tests each push for comment-only content before choosing a fallback.
+    // A fragment containing interpolations needs that check after escaping.
+    const possibleComments = checking && parts[0].startsWith('<!--') && parts.at(-1).endsWith('-->')
+    if (possibleComments) {
+      if (!arg.expressions.length) {
+        emit(`out.SlotText(${quote(parts[0])})`)
+        return true
+      }
+      emit('out.SlotFragment(func(out *ssr.Buffer) {')
+    } else if (checking) {
+      emit('out.SlotContent()')
+    }
+    for (const [i, part] of parts.entries()) {
+      pending += part
+      if (arg.expressions[i]) binding(arg.expressions[i], scope)
+    }
+    if (possibleComments) emit('})')
+    return possibleComments
+  }
+
+  // Once an unconditional push supplies content, the rest of the block
+  // (including its loops) can write directly into the page.
+  function statements(nodes, scope, checking = slotDepth > 0) {
     for (const node of nodes) {
       if (node.type === 'VariableDeclaration' && node.declarations.length === 1) {
         const { id, init } = node.declarations[0]
@@ -176,10 +271,10 @@ function component(name, spec, components, models, imports) {
         children.set(id.name, target)
       } else if (node.type === 'IfStatement') {
         emit(`if ${expect(expression(node.test, scope, models, imports), 'bool')} {`)
-        statements(node.consequent.body, scope)
+        statements(node.consequent.body, scope, checking)
         if (node.alternate) {
           emit('} else {')
-          statements(node.alternate.body ?? [node.alternate], scope)
+          statements(node.alternate.body ?? [node.alternate], scope, checking)
         }
         emit('}')
       } else if (calls(node.expression, '_ssrRenderList')) {
@@ -195,19 +290,19 @@ function component(name, spec, components, models, imports) {
         inner.set(callback.params[0].name, item)
         emit(`for ${index} := range ${list.code} {`)
         const header = lines.length - 1
-        statements(callback.body.body, inner)
+        statements(callback.body.body, inner, checking)
         emit('}')
         if (!item.used) lines[header] = `for range ${list.code} {`
+      } else if (calls(node.expression, '_ssrRenderSlot')) {
+        outlet(node.expression, scope)
       } else if (calls(node.expression, '_push')) {
         const [arg] = node.expression.arguments
         if (calls(arg, '_ssrRenderComponent')) {
+          if (checking) emit('out.SlotContent()')
+          checking = false
           child(arg, scope)
         } else if (arg.type === 'TemplateLiteral') {
-          for (const [i, part] of arg.quasis.entries()) {
-            if (part.value.cooked == null) throw new Error('Invalid template literal')
-            pending += part.value.cooked
-            if (arg.expressions[i]) binding(arg.expressions[i], scope)
-          }
+          checking = pushTemplate(arg, scope, checking)
         } else throw new Error('Unsupported raw HTML output')
       } else throw new Error(`Unsupported SSR statement: ${node.expression?.callee?.name ?? node.type}`)
     }
@@ -220,7 +315,7 @@ function component(name, spec, components, models, imports) {
   if (setup) {
     const locals = setup.locals.map(({ binding, rhs }) =>
       binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`)
-    lines.splice(1, 0, ...locals)
+    lines.splice(setupStart, 0, ...locals)
   }
   return lines.join('\n')
 }

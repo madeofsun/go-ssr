@@ -53,6 +53,10 @@ export function expression(node, scope, models, imports) {
     case 'MemberExpression': {
       if (node.computed) break
       const key = node.property.name
+      if (node.object.type === 'MemberExpression' && !node.object.computed &&
+          node.object.object.name === '_ctx' && node.object.property.name === '$slots') {
+        return { type: 'bool', code: `(slots.Get(${JSON.stringify(key)}) != nil)` }
+      }
       const local = node.object.type === 'Identifier' && scope.get(node.object.name)
       if (local?.ref && key === 'value') {
         local.ref.used = true

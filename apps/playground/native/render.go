@@ -5,7 +5,7 @@ import "vue-go-ssr/go/ssr"
 
 func Render(state ReadingList) string {
 	var out ssr.Buffer
-	out.Grow(192 + 128*len(state.Books))
+	out.Grow(320 + 128*len(state.Books))
 	renderApp(&out, &state)
 	return out.String()
 }
