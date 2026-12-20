@@ -3,7 +3,7 @@
 The playground serves the same Vue client from two SSR implementations. Vue 3.5.26
 provides the reference in Node. The [compiler](packages/compiler-vue)
 generates [native Go types and functions](apps/playground/native/templates_gen.go)
-from App.vue, ReadingCard.vue, BookRow.vue and reading.ts. The binary embeds the Vite browser assets and public
+from App.go.vue, ReadingCard.go.vue, BookRow.go.vue and reading.go.ts. The binary embeds the Vite browser assets and public
 fixture data. It runs without a server-side JavaScript engine.
 
 See the [roadmap](ROADMAP.md) for supported features and proposed milestones.
@@ -28,7 +28,8 @@ npm test
 ```
 
 Open [the native reading list](http://127.0.0.1:4174/reading) and toggle **Unread only**.
-Open **Display settings** to edit the heading, number the visible books or hide authors.
+Open **Display settings** to edit the heading, number the visible books, hide authors
+or print the list. The print button becomes interactive after Vue mounts.
 Try [the empty list](http://127.0.0.1:4174/empty) and [escaping cases](http://127.0.0.1:4174/escaping).
 Run `npm run preview` in another terminal for the [Vue reference](http://127.0.0.1:4173).
 
@@ -39,8 +40,8 @@ There is no watch server.
 
 ## Compiling setup and templates
 
-1. [generate.mjs](apps/playground/generate.mjs) registers Vue components and shared
-   TypeScript files. The [setup pass](packages/compiler-vue/setup.mjs) reads type
+1. [generate.mjs](apps/playground/generate.mjs) registers `*.go.vue` components and
+   `*.go.ts` modules. The [setup pass](packages/compiler-vue/setup.mjs) reads type
    declarations, imports and pure functions. It generates Go structs with JSON tags
    and per-render locals. [render.go](apps/playground/native/render.go) allocates
    the output buffer and passes the request data to the generated root component.
@@ -56,11 +57,14 @@ There is no watch server.
 
 ### Supported TypeScript
 
+The following constraints apply to native code in `*.go.ts` and `*.go.vue`.
+Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
+
 - Use `<script setup lang="ts">` with `defineProps<T>()`. The type can be an
   inline record, a local interface or a named import. Declare types and helpers
   before use. The project registers each shared module explicitly.
 - Supported values include strings, booleans, numbers, records, arrays of records or scalars
-  and optional nullable strings. The compiler maps TypeScript numbers to Go
+  and optional fields. Only records can be nullable. The compiler maps TypeScript numbers to Go
   `float64`. Keep large IDs as strings.
 - Use `const`, `ref(initialValue)` and `computed(() => expression)`. Read refs with
   `.value` in setup. Template bindings unwrap automatically. Go evaluates pure
@@ -68,12 +72,150 @@ There is no watch server.
 - Local and shared functions take typed parameters. Use an expression body, a
   single return or one early return followed by a final return. Examples include
   string formatting, arithmetic, ternaries and the record filter in
-  [visibleBooks](apps/playground/src/reading.ts). Filter predicates must be
+  [visibleBooks](apps/playground/src/reading.go.ts). Filter predicates must be
   single-parameter expression arrows. Shared modules can export interfaces and
   pure functions. Transitive imports are unsupported.
-- Mutations, watchers, async setup and arbitrary library calls fail compilation.
+- Native expressions support a small selection of standard JS operations, including
+  string and array `.length` and record-array `.filter()`. Calls such as
+  `.toUpperCase()`, `.toFixed()` and `Date.now()` fail native compilation.
+  Use the paired helpers below for formatting.
+- Mutations in setup, watchers, async setup and arbitrary library calls fail compilation.
   Run `npm run typecheck` for Vue's full type checks and `npm run test:compiler`
   for [executable setup tests and rejection cases](packages/compiler-vue/setup.test.mjs).
+
+### Missing fields and null
+
+Use a required field for a value that always exists in the normalized model.
+Use `?` when absence has meaning. A Go nil pointer represents one absence state
+per declaration. The JSON tag determines whether the key disappears or carries
+an explicit null.
+
+| Shared declaration | Generated Go | Missing JSON input | JSON output for absence |
+| --- | --- | --- | --- |
+| `rating: number` | `float64` | Zero | `"rating": 0` |
+| `rating?: number` | `*float64` | Undefined | Key omitted |
+| `category: Category` | `*Category` | Error | Required object |
+| `category?: Category` | `*Category` | Undefined | Key omitted |
+| `category: Category \| null` | `*Category` | Null | `"category": null` |
+| `books: Book[]` | `[]Book` | Empty list | `"books": []` |
+| `books?: Book[]` | `*[]Book` | Undefined | Key omitted |
+
+Incoming scalar null follows the same rules as a missing scalar. Required
+strings and booleans default to `""` and `false`. Optional scalars and optional
+objects normalize incoming null to absence. Explicit zero, false, empty strings
+and empty arrays all survive serialization. Use `| undefined` for the same
+absence representation as `?` at the JSON boundary. The compiler rejects
+nullable scalars, nullable arrays, and combining `?` with `| null`.
+Array elements cannot be null. A present pointer to a nil slice serializes as
+an empty list.
+
+```vue
+<p>{{ category?.name ?? 'Uncategorized' }}</p>
+<p>{{ books === undefined ? 'Loading' : 'Loaded' }}</p>
+<li v-for="book in books ?? []" :key="book.id">{{ book.title }}</li>
+```
+
+Simple `?.` field reads and optional lengths are supported. An absent list
+renders zero iterations in `v-for`. Use `??` for a lazy fallback. An absent
+scalar interpolates as empty text, omits an ordinary bound attribute and
+becomes the word `undefined` in a JavaScript template string. Vue casts
+absent Boolean component props to false. Nested record fields retain their
+missing state. The compiler does not yet narrow types after a guard.
+
+Native rendering accepts typed Go models directly. JSON conversion occurs at
+input and hydration boundaries. The [generated structs](apps/playground/native/templates_gen.go)
+use ordinary typed fields and JSON tags. Use [`ssr.UnmarshalFresh`](go/ssr/record.go)
+when decoding a new payload into a record, especially when reusing a destination.
+
+```go
+var book native.Book
+if err := ssr.UnmarshalFresh(data, &book); err != nil {
+    return err
+}
+```
+
+Decoding starts from zero and replaces the destination only on success.
+Scalar-only records use Go's standard decoder. Calling `json.Unmarshal`
+directly on a reused scalar record can retain fields from the previous payload.
+Containers keep specialized handling for arrays and required objects.
+All declared hydration fields are public. The
+[Node preview](apps/playground/src/entry-server.ts) selects and normalizes the
+same reading-list fields explicitly. Keep it in sync when the model changes.
+
+### Deterministic formatting
+
+Import named helpers from `@vue-go/runtime/format` in setup or a registered
+shared module. These [JavaScript functions](packages/runtime/format.mjs) have
+[native Go implementations](go/ssr/format.go) and [cross-runtime tests](packages/compiler-vue/format.test.mjs).
+
+| Call | Contract |
+| --- | --- |
+| `formatNumber(n)` | JavaScript number spelling, including exponent thresholds and zero for negative zero |
+| `formatFixed(n, digits)` | JavaScript `toFixed` rounding for 0–6 integral decimal places. Invalid precision yields an empty string |
+| `formatUTC(epochMillis)` | ISO UTC timestamp with milliseconds, for integral Unix milliseconds in years 0001–9999. Invalid input yields an empty string |
+
+Supply time and random data through the public state. Native expressions cannot call
+the system clock, random generators or locale-dependent formatters. See the
+rating in [BookRow.go.vue](apps/playground/src/BookRow.go.vue) for a live example.
+
+### Module boundaries
+
+| Module | Examples | Allowed project imports |
+| --- | --- | --- |
+| Native shared | `App.go.vue`, `reading.go.ts` | Other registered native sources, supported Vue APIs and paired runtime helpers |
+| Ordinary shared JS | `app.ts`, `Layout.vue` | Shared modules including native sources and ordinary JS libraries |
+| Client only | `entry-client.ts`, `*.client.vue`, `*.client.ts`, `client/` | Shared and client modules, browser dependencies |
+| Server only | `entry-server.ts`, `*.server.ts`, `server/` | Shared and server modules, Node dependencies for the reference build |
+
+Use `import type { Book } from './reading.go'` for `reading.go.ts` and
+`import BookRow from './BookRow.go.vue'` for the component. The suffix opts in to
+the native language. Register each native source in [generate.mjs](apps/playground/generate.mjs).
+The Go compiler rejects ordinary files as inputs. Use plain files for JavaScript
+glue such as [app.ts](apps/playground/src/app.ts). Keep production services in Go.
+
+Both the native compiler and the
+[Vite plugin](packages/compiler-vue/boundaries.mjs) check imports. Re-exports,
+side effects, type-only imports and literal dynamic imports follow the same
+rules. Move common types into a shared file. Native sources require literal
+module paths and reject `import.meta.glob`. For ordinary files, dynamically
+constructed imports can only be checked when Vite resolves them. These checks cover project source and
+build outputs. They are not a sandbox for third-party packages.
+
+### Client-only components
+
+In a `*.go.vue` file, import the wrapper and the browser component locally.
+Pass props and event listeners directly to the component. Use the optional
+`#fallback` slot for content that can render on both servers.
+
+```vue
+<script setup lang="ts">
+import ClientOnly from '@vue-go/runtime/ClientOnly.vue'
+import PrintList from './PrintList.client.vue'
+defineProps<{ listTitle: string }>()
+</script>
+
+<template>
+  <ClientOnly>
+    <PrintList :list-title="listTitle" />
+    <template #fallback>
+      <button type="button" disabled>Print list</button>
+    </template>
+  </ClientOnly>
+</template>
+```
+
+The [compiler pass](packages/compiler-vue/client-only.mjs) accepts a relative
+default import of a `*.client.vue` component used inside the default slot.
+It rejects use in shared setup, in the fallback and outside the wrapper.
+Keep browser-only libraries inside the client component. The Go and Vite SSR
+builds remove the client import and default slot before resolving the widget.
+Vue hydrates the fallback first, then renders the default slot after mount.
+Without a fallback the servers emit an empty fragment. A static import still
+loads eagerly in the browser.
+
+Use the [Vite configuration](apps/playground/vite.config.ts) to pass
+`boundaries.api.componentIdGenerator` to Vue. This keeps scoped CSS IDs based
+on the original file across all three builds.
 
 ### Supported templates
 
@@ -102,7 +244,7 @@ and raw HTML fail generation.
   Go maps and decoded records do not guarantee the original JS key order.
 - `v-show` accepts a boolean and merges `display:none` into the existing style
   when hidden. The browser keeps the element in the DOM.
-- Use `<style scoped>` and `:slotted(...)` as in [ReadingCard.vue](apps/playground/src/ReadingCard.vue).
+- Use `<style scoped>` and `:slotted(...)` as in [ReadingCard.go.vue](apps/playground/src/ReadingCard.go.vue).
   Vite builds the stylesheet. The native compiler uses the same production
   hash of the project-relative filename and full SFC source. Register paths
   relative to the Vite root and regenerate Go after CSS edits. Custom scope ID
@@ -110,8 +252,8 @@ and raw HTML fail generation.
 
 ### Composing components
 
-- [ReadingCard.vue](apps/playground/src/ReadingCard.vue) renders the default slot
-  and two named slots. [App.vue](apps/playground/src/App.vue) supplies the list,
+- [ReadingCard.go.vue](apps/playground/src/ReadingCard.go.vue) renders the default slot
+  and two named slots. [App.go.vue](apps/playground/src/App.go.vue) supplies the list,
   heading and filter button. Slot expressions use the parent's bindings. Use
   `<template #actions v-if="enabled">` to conditionally provide a slot or
   `v-if="$slots.actions"` to check its presence. Names must be static. Scoped
@@ -127,19 +269,21 @@ and raw HTML fail generation.
   override earlier ones, classes combine and later style properties win on
   matching keys. Templates accept class strings, boolean maps and nested arrays,
   plus style strings, arrays and literal objects with string or numeric values.
+  Use unique keys within each class or style object. The compiler rejects
+  duplicate keys and the special object literal key `__proto__`.
   CSS custom properties keep their case. These forms apply to template bindings.
   General object and array expressions in shared TypeScript remain limited.
 
 ## What must match
 
-- [App.vue](apps/playground/src/App.vue) uses typed props, a computed list,
+- [App.go.vue](apps/playground/src/App.go.vue) uses typed props, a computed list,
   a nested component, conditional content and a client-side filter. The Go version
   renders the initial unfiltered state. Vue takes over interactivity in the browser.
 - [Compiler tests](packages/compiler-vue/compiler.test.mjs) build and run a separate
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
-  Go HTML with Vue 3.5.26 for 156 templates across four input states.
+  Go HTML with Vue 3.5.26 for 175 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify
   the inventory against a Vue checkout or update it for a new release.
@@ -151,8 +295,8 @@ and raw HTML fail generation.
   compare output with those files. Run `npm run test:go` independently of Vite.
   The npm scripts include a local linker workaround for Go 1.21 on Apple Silicon.
 - [Browser tests](tests/hydration.test.mjs) compare both HTTP responses to live Vue
-  output. They capture the original server elements, check that Vue keeps them during
-  hydration, then exercise the filter, form controls and scoped styles. They also check that script-like text remains
+  output. They check that only the client-only fallback is replaced after hydration,
+  then exercise the filter, form controls, print action and scoped styles. They also check that script-like text remains
   data. The fixtures cover missing, null and empty authors, an empty list, escaped
   attributes, Unicode and large string IDs.
 
@@ -182,6 +326,9 @@ Go execution slots.
 
 ### Rendering only
 
+Run `sh scripts/go.sh test -run '^$' -bench BenchmarkPublicStateJSON ./apps/playground/native`
+to measure decoding and encoding the three-book fixture separately from rendering.
+
 Run `npm run bench` to compare [Go](apps/playground/native/render_test.go) and
 [production Vue SSR](tests/bench.mjs) on 0, 3 and 1,000 books. Both start with
 decoded inputs and produce the application HTML string. The 1,000-row input cycles
@@ -196,8 +343,8 @@ repeated runs on the same machine when evaluating changes.
 
 The [Go runtime](go/ssr) supports the operations used by these fixtures, including
 escaping, static attribute names and Vue hydration markers. StringLen counts UTF-16
-code units for valid UTF-8. Optional[*string] distinguishes missing, null and empty
-strings when decoding into a fresh struct. General optional-value semantics remain open.
+code units for valid UTF-8. The [value runtime](go/ssr/values.go) represents
+optional fields with Go pointers. See [field semantics](#missing-fields-and-null).
 
 Shared TypeScript stays limited to simple presentation logic. Browser behavior and Go services stay
 in separate modules. Use one typed client contract with a Go implementation during

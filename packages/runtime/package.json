@@ -1,0 +1,12 @@
+{
+  "name": "@vue-go/runtime",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./format": "./format.mjs",
+    "./ClientOnly.vue": "./ClientOnly.vue"
+  },
+  "dependencies": {
+    "vue": "3.5.26"
+  }
+}

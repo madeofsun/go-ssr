@@ -8,7 +8,7 @@ func Render(state ReadingList) string {
 	if len(state.Books) == 0 {
 		out.Grow(480)
 	} else {
-		out.Grow(1152 + 240*len(state.Books))
+		out.Grow(1280 + 264*len(state.Books))
 	}
 	renderApp(&out, &state)
 	return out.String()

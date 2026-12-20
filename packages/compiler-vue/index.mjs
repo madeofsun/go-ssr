@@ -1,12 +1,15 @@
 import { execFileSync } from 'node:child_process'
 import { hash } from 'node:crypto'
+import { SourceMapConsumer } from 'source-map-js'
 import { babelParse, compileTemplate, parse } from 'vue/compiler-sfc'
 import { NodeTypes } from '@vue/compiler-dom'
 import { isBooleanAttr, camelize } from '@vue/shared'
 import { attributes, attrName, properties } from './attributes.mjs'
 import { forms } from './forms.mjs'
+import { allows, baseType, isArray, isLiteral, isOptional, optionalScalar } from './types.mjs'
 import { prepareScripts } from './setup.mjs'
 import { display, expect, expression, field } from './expressions.mjs'
+export { vueGoBoundaries } from './boundaries.mjs'
 
 const quote = JSON.stringify
 const identifier = (node, name) => node?.type === 'Identifier' && node.name === name
@@ -45,7 +48,7 @@ function checkTemplate(node) {
 
 // Use Vue's own SSR transforms for whitespace, static escaping, comments and
 // fragment placement. Parse the compiler output as data. Never execute it.
-function ssrBody(source, filename) {
+function ssrBody({ source, filename, original = source }) {
   const { descriptor, errors } = parse(source, { filename })
   if (errors.length) throw errors[0]
   const { template, styles } = descriptor
@@ -53,7 +56,7 @@ function ssrBody(source, filename) {
   if (descriptor.cssVars.length) throw new Error('SFC CSS v-bind() is unsupported')
   // Match @vitejs/plugin-vue's production ID for project-relative filenames.
   const scoped = styles.some(style => style.scoped)
-  const id = hash('sha256', filename.replaceAll('\\', '/') + source, 'hex').slice(0, 8)
+  const id = hash('sha256', filename.replaceAll('\\', '/') + original, 'hex').slice(0, 8)
   checkTemplate(template.ast)
   const result = compileTemplate({
     filename, source: template.content, id, scoped, slotted: descriptor.slotted,
@@ -65,13 +68,28 @@ function ssrBody(source, filename) {
   if (body.length !== 1 || !identifier(body[0].declaration?.id, 'ssrRender')) {
     throw new Error('Unsupported Vue SSR module shape')
   }
-  return { body: body[0].declaration.body.body, scopeID: scoped ? 'data-v-' + id : '' }
+  function location(node) {
+    const start = template.loc.start
+    const pos = node?.loc?.start
+    if (!pos || !result.map) return `${start.line}:${start.column}`
+    const map = new SourceMapConsumer(result.map)
+    const next = map.originalPositionFor({ ...pos, bias: SourceMapConsumer.LEAST_UPPER_BOUND })
+    const source = next.line ? next : map.originalPositionFor(pos)
+    if (!source.line) return `${start.line}:${start.column}`
+    return `${start.line + source.line - 1}:${source.column + (source.line === 1 ? start.column : 1)}`
+  }
+  return { body: body[0].declaration.body.body, scopeID: scoped ? 'data-v-' + id : '', location }
 }
+
+// Vue casts absent Boolean props to false. An explicitly bound undefined
+// stays undefined. Nested record fields never undergo prop casting.
+const booleanDefault = type => allows(type, 'undefined') && baseType(type) === 'bool'
 
 function component(name, spec, components, models, imports) {
   const lines = []
   const { setup } = spec
-  const { body, scopeID } = ssrBody(spec.source, spec.filename)
+  const { body, scopeID, location } = ssrBody(spec)
+  let current
   if (!setup) {
     lines.push(`type ${name}Bindings struct {`)
     for (const [key, type] of Object.entries(spec.bindings)) {
@@ -85,8 +103,16 @@ function component(name, spec, components, models, imports) {
   }
   const input = setup ? (setup.props ? ', props ' + setup.props : '') : ', ctx ' + name + 'Bindings'
   const pass = input ? (setup ? ', props' : ', ctx') : ''
-  lines.push(`func render${name}(out *ssr.Buffer${input}) {`,
-    `render${name}With(out${pass}, nil, nil, ssr.Scope{})`, '}', '',
+  lines.push(`func render${name}(out *ssr.Buffer${input}) {`)
+  const boolProps = Object.keys(spec.bindings).filter(key => booleanDefault(spec.bindings[key]))
+  if (setup && boolProps.length) {
+    lines.push('defaults := *props')
+    for (const key of boolProps) {
+      lines.push(`if defaults.${field(key)} == nil { defaults.${field(key)} = ssr.Some(false) }`)
+    }
+    lines.push('props = &defaults')
+  }
+  lines.push(`render${name}With(out${pass}, nil, nil, ssr.Scope{})`, '}', '',
     `func render${name}With(out *ssr.Buffer${input}, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {`)
   const setupStart = lines.length
   const children = new Map()
@@ -121,6 +147,7 @@ function component(name, spec, components, models, imports) {
       } else {
         const extra = []
         for (const [key, expr] of properties(group)) {
+          current = expr
           const prop = camelize(key)
           if (target && required.has(prop)) {
             const v = expression(expr, scope, models, imports)
@@ -134,11 +161,16 @@ function component(name, spec, components, models, imports) {
       }
       if (part !== 'nil') inherited = inherited === 'nil' ? part : `ssr.MergeAttrs(${inherited}, ${part})`
     }
-    if (required.size) throw new Error(`Missing props for ${target}: ${[...required.keys()].join(', ')}`)
+    const missing = [...required.keys()].filter(k => !allows(required.get(k), 'undefined'))
+    if (missing.length) throw new Error(`Missing props for ${target}: ${missing.join(', ')}`)
+    for (const [key, type] of required) {
+      if (booleanDefault(type)) args.push(`${field(key)}: ssr.Some(false)`)
+    }
     return { args, inherited, trailingScope }
   }
 
   function binding(node, scope) {
+    current = node
     const value = n => expression(n, scope, models, imports)
     if (identifier(node, '_scopeId') && slotDepth) return emit('out.WriteString(slotScope)')
     const form = forms(value, imports)
@@ -149,7 +181,10 @@ function component(name, spec, components, models, imports) {
       return emit(`out.BoolAttr(${quote(key)}, ${form.flag(node.test.arguments[0])})`)
     }
     const [arg, second] = node.arguments ?? []
-    if (calls(node, '_ssrInterpolate')) return emit(`out.Text(${display(value(arg), imports)})`)
+    if (calls(node, '_ssrInterpolate')) {
+      const v = value(arg)
+      return emit(v.write ?? `out.Text(${display(v, imports)})`)
+    }
     if (calls(node, '_ssrRenderClass')) {
       return emit(`out.Text(${attributes(scope, models, imports).classes(arg)})`)
     }
@@ -160,9 +195,10 @@ function component(name, spec, components, models, imports) {
       const key = quote(attrName(arg.value))
       if (second.type === 'NullLiteral') return
       const v = value(second)
-      if (v.type === 'optionalString') {
-        emit(`if value := ${v.code}; value.Present && value.Value != nil {`)
-        emit(`out.Attr(${key}, *value.Value)`)
+      if (isLiteral(v.type)) return
+      if (optionalScalar(v.type)) {
+        emit(`if value := ${v.code}; value != nil {`)
+        emit(`out.Attr(${key}, ssr.OptionalText(value))`)
         emit('}')
       } else {
         emit(`out.Attr(${key}, ${display(v, imports)})`)
@@ -324,13 +360,15 @@ function component(name, spec, components, models, imports) {
       if (third) bind(third, 'int', index)
     } else {
       const v = expression(source, scope, models, imports)
-      if (!v.type.startsWith('[]') || third) throw new Error('Array v-for expects an item and optional index')
+      const array = baseType(v.type)
+      if (!isArray(array) || third) throw new Error('Array v-for expects an item and optional index')
       list = v.code
-      if (!['Identifier', 'MemberExpression'].includes(source.type)) {
+      if (isOptional(v.type) || !['Identifier', 'MemberExpression'].includes(source.type)) {
         list = 'items' + n
-        emit(`${list} := ${v.code}`)
+        const items = isOptional(v.type) ? `ssr.Coalesce(${v.code}, func() ${array} { return nil })` : v.code
+        emit(`${list} := ${items}`)
       }
-      const element = v.type.slice(2)
+      const element = array.slice(2)
       const fields = models.get('*' + element)
       const at = `${list}[${index}]`
       if (item.type === 'ObjectPattern' && fields) {
@@ -357,6 +395,7 @@ function component(name, spec, components, models, imports) {
   // (including its loops) can write directly into the page.
   function statements(nodes, scope, checking = slotDepth > 0) {
     for (const node of nodes) {
+      current = node.test ?? node
       if (node.type === 'VariableDeclaration' && node.kind === 'let' &&
           node.declarations.every(d => !d.init && /^_temp\d+$/.test(d.id.name))) {
         for (const d of node.declarations) temps.add(d.id.name)
@@ -393,7 +432,11 @@ function component(name, spec, components, models, imports) {
 
   const ctx = setup ? { members: setup.members } : { type: name + 'Bindings', code: 'ctx' }
   const scope = new Map([['_ctx', ctx]])
-  statements(body, scope)
+  try {
+    statements(body, scope)
+  } catch (error) {
+    throw new Error(`${location(current)}: ${error.message}`, { cause: error })
+  }
   emit('}')
   if (setup) {
     const locals = setup.locals.map(({ binding, rhs }) =>
@@ -414,7 +457,8 @@ export function compile({ packageName, records = {}, components, modules = {} })
     try {
       return component(name, spec, prepared, models, imports)
     } catch (error) {
-      throw new Error(`${spec.filename}: ${error.message}`, { cause: error })
+      const separator = /^\d+:\d+:/.test(error.message) ? ':' : ': '
+      throw new Error(`${spec.filename}${separator}${error.message}`, { cause: error })
     }
   }).join('\n\n')
   const input = `// Code generated by @vue-go/compiler-vue. DO NOT EDIT.

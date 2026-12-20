@@ -1,7 +1,8 @@
 export interface Book {
   readonly id: string
   readonly title: string
-  readonly author?: string | null
+  readonly author?: string
+  readonly rating?: number
   readonly read: boolean
 }
 

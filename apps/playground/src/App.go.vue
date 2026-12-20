@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import BookRow from './BookRow.vue'
-import ReadingCard from './ReadingCard.vue'
-import { visibleBooks, type ReadingList } from './reading'
+import ClientOnly from '@vue-go/runtime/ClientOnly.vue'
+import PrintList from './PrintList.client.vue'
+import BookRow from './BookRow.go.vue'
+import ReadingCard from './ReadingCard.go.vue'
+import { visibleBooks, type ReadingList } from './reading.go'
 
 const props = defineProps<ReadingList>()
 const unreadOnly = ref(false)
@@ -35,6 +37,12 @@ const books = computed(() => visibleBooks(props.books, unreadOnly.value))
           </select>
         </label>
         <label><input type="checkbox" v-model="showAuthors"> Show authors</label>
+        <ClientOnly>
+          <PrintList :list-title="listTitle" />
+          <template #fallback>
+            <button type="button" data-print-fallback disabled>Print list</button>
+          </template>
+        </ClientOnly>
       </div>
     </details>
     <ul>

@@ -13,6 +13,7 @@ import { compileTemplate } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 import { compile } from './index.mjs'
 import { checkMatrix } from './upstream.mjs'
+import * as formats from '../runtime/format.mjs'
 
 const examples = {
   // Text
@@ -27,6 +28,26 @@ const examples = {
   TextNested: '<div><span>First</span><span>Second</span></div>',
   TextInline: 'Value {{ text }} end',
   TextBindings: '<div><span>{{ text }} items</span><span>Total {{ count }}</span></div>',
+
+  // Pointer-backed fields, deterministic formatting, and prop forwarding
+  ValueEquality: '<p>{{ note === undefined }} {{ undefined === note }} {{ note !== undefined }} {{ undefined !== note }} {{ note === empty }}</p>',
+  ValueObjects: '<p>{{ category === undefined }} {{ selected === null }} {{ category?.name ?? "missing" }} {{ selected?.name ?? "none" }}</p>',
+  ValueArrays: '<p>{{ books === undefined }} {{ books?.length ?? -1 }} {{ (books ?? []).length }}</p><i v-for="book in books">{{ book.name }}</i>',
+  ValueCoalesce: '<p>{{ (category ?? selected)?.name ?? "none" }}</p><b v-for="entry in books ?? []">{{ entry.name }}</b>',
+  ValueFallback: '<p>{{ note ?? alias ?? "absent" }} {{ amount ?? 7 }} {{ flag ?? true }}</p>',
+  ValueText: '<p>{{ note }}|{{ amount }}|{{ flag }}|{{ maybe }}|{{ alias }}</p>',
+  ValueTemplateString: '<p>{{ `note=${note} flag=${flag} n=${amount}` }}</p>',
+  ValueAttrs: '<div :title="note" :data-count="amount" :aria-hidden="flag"><i :title="alias" :data-x="amount" :aria-checked="flag"/></div>',
+  ValueFlags: '<input :checked="flag" :disabled="flag"><input :readonly="flag"/>',
+  ValueBooleanProps: '<BooleanBox/><BooleanBox :flag="undefined"/><BooleanBox :flag="false"/><BooleanBox :flag="flag"/>',
+  ValueLiteral: '<p :title="undefined">{{ null }}{{ undefined }}{{ null === undefined }}{{ undefined === undefined }}</p>',
+  ValueProp: '<OptionalBox :label="note"/><OptionalBox/><OptionalBox :label="undefined"/><OptionalBox label=""/>',
+  ValueBranch: '<p>{{ (enabled ? amount : undefined) ?? 0 }} / {{ maybe === undefined ? "unknown" : (maybe ?? "") }}</p>',
+  ValueCompare: '<p>{{ note === alias }} {{ flag === false }} {{ amount === 0 }} {{ amount !== undefined }}</p>',
+  ValueNumber: '<p>{{ formatNumber(decimal) }} {{ formatNumber(-0) }} {{ formatNumber(1 / 0) }} {{ 0 / 0 }} {{ 5 / 2 }} {{ 0.1 + 0.2 }} {{ 1 / -0 }}</p>',
+  ValueMultiply: '<p>{{ factorA * factorB - 1 }} {{ -1 + factorA * factorB }} {{ (factorA * factorB - 1) === 0 }}</p>',
+  ValueFixed: '<p :title="formatFixed(decimal, 2)">{{ formatFixed(decimal, 1) }} {{ formatFixed(-1.25, 1) }}</p>',
+  ValueUTC: '<time :datetime="formatUTC(epoch)">{{ formatUTC(epoch) }}</time>',
 
   // Element
   ElementVoidTags: '<main><hr><input type="text"><br><img alt="cover"></main>',
@@ -138,6 +159,7 @@ const examples = {
 
   // Merge
   MergeClasses: `<PanelBox :class="['pane', { selected: enabled, idle: !enabled }, [text]]"/>`,
+  ClassKeyOrder: `<p :class="{ last: enabled, '2': enabled, 1: enabled }"/>`,
   MergeStyles: `<PanelBox :style="[{ color: text }, { fontSize: '12px', '--accent': count }]"/>`,
   MergeNested: `<div><span class="inner" :class="{active: enabled}" style="color: red" :style="{fontSize: text}"/></div>`,
   MergeStylesFromString: `<PanelBox :style="['background: url(data:image/png;base64,abc); color: blue', { opacity: count }]"/>`,
@@ -196,10 +218,14 @@ const examples = {
 
 // Each pair shares a template. Vue receives runtime props, Go receives typed SFCs.
 const children = {
+  BooleanBox: { props: { flag: Boolean }, script: 'defineProps<{flag?:boolean}>()',
+    template: '<input :disabled="flag" :aria-checked="flag" :data-absent="flag === undefined"/>' },
+  OptionalBox: { props: ['label'], script: 'defineProps<{label?:string}>()',
+    template: '<i>{{ label === undefined }} {{ label === "" }} {{ label ?? "fallback" }}</i>' },
   SlottedBox: { template: '<section><slot/></section>' },
   ScopedBox: { template: '<article><slot/></article>' },
   ScopedLeaf: { template: '<div><span>Leaf</span></div>' },
-  ScopedForward: { template: '<SlottedBox><slot/></SlottedBox>', script: "import SlottedBox from './SlottedBox.vue'" },
+  ScopedForward: { template: '<SlottedBox><slot/></SlottedBox>', script: "import SlottedBox from './SlottedBox.go.vue'" },
   VisibleBox: { props: ['enabled'], script: 'defineProps<{enabled:boolean}>()', template: '<p v-show="enabled"/>' },
   FieldBox: { props: ['label'], script: 'defineProps<{label:string}>()', template: '<input v-model="label">' },
   CheckBox: { props: ['checked'], script: 'defineProps<{checked:boolean}>()', template: '<input v-model="checked">' },
@@ -207,14 +233,14 @@ const children = {
   PlainBox: { template: '<div><slot/></div>' },
   NamedBox: { template: '<div><slot name="title"/></div>' },
   FallbackBox: { props: ['label'], script: 'defineProps<{label:string}>()', template: '<slot>Missing {{ label }}</slot>' },
-  PlainForward: { template: '<PlainBox><slot/></PlainBox>', script: "import PlainBox from './PlainBox.vue'" },
+  PlainForward: { template: '<PlainBox><slot/></PlainBox>', script: "import PlainBox from './PlainBox.go.vue'" },
   BranchPair: { props: ['enabled'], script: 'defineProps<{enabled:boolean}>()', template: '<p v-if="enabled"/><i/>' },
   PanelBox: {
     template: '<article id="base" class="card" style="color:red; padding:2px"><slot name="heading">Untitled</slot><slot>Empty</slot></article>',
   },
   ForwardBox: {
     template: '<PanelBox class="inside" style="color:blue"><template #heading><slot name="heading"/></template><slot/></PanelBox>',
-    script: "import PanelBox from './PanelBox.vue'",
+    script: "import PanelBox from './PanelBox.go.vue'",
   },
   SlotCheck: { template: '<div><aside v-if="$slots.extra"><slot name="extra"/></aside></div>' },
   ManualBox: { inheritAttrs: false, template: '<div><span class="inner" v-bind="$attrs"/></div>' },
@@ -227,12 +253,18 @@ const children = {
 }
 
 const base = { text: '  A < "B" & C  ', empty: '', count: 0, enabled: false, rows: [],
+  selected: null, decimal: 1.25, epoch: 0,
+  factorA: 1 + Number.EPSILON, factorB: 1 - Number.EPSILON,
   choice: 'yes', kind: 'text', numbers: [], labels: [] }
 const states = [
   base,
-  { ...base, note: null, count: 2.5, kind: 'radio', numbers: [0, 1], labels: ['red'] },
-  { ...base, note: '', text: '', enabled: true, kind: 'checkbox', choice: '', numbers: [1] },
-  { ...base, note: 'x&y', enabled: true, kind: 'radio', choice: 'no', labels: ['blue', '<x>'], rows: [
+  { ...base, books: [], selected: { name: 'other' }, alias: 'backup', decimal: -2.55, epoch: -1,
+    count: 2.5, kind: 'radio', numbers: [0, 1], labels: ['red'] },
+  { ...base, note: '', amount: 0, flag: false, alias: '', maybe: '', decimal: 1e-7, epoch: 1709164800001,
+    category: { name: '' }, books: [{ name: 'one' }], text: '', enabled: true, kind: 'checkbox', choice: '', numbers: [1] },
+  { ...base, note: 'x&y', amount: 3.125, flag: true, alias: 'x&y', maybe: 'X', decimal: 1e21, epoch: 253402300799999,
+    category: { name: '<one>' }, selected: { name: 'two' }, books: [{ name: 'x&y' }, { name: 'two' }],
+    enabled: true, kind: 'radio', choice: 'no', labels: ['blue', '<x>'], rows: [
     { title: '<x>', active: false, items: [] },
     { title: 'y', active: true, items: [{ name: 'α' }, { name: 'β' }] },
   ] },
@@ -242,7 +274,10 @@ const schema = `
   export interface Row { title: string; active: boolean; items: readonly Item[] }
   export interface Data {
     text: string; empty: string; count: number; enabled: boolean
-    note?: string | null; rows: readonly Row[]
+    note?: string; rows: readonly Row[]
+    amount?: number; flag?: boolean; alias?: string; maybe?: string
+    category?: Item; selected: Item | null; books?: readonly Item[]
+    decimal: number; epoch: number; factorA: number; factorB: number
     choice: string; kind: string; numbers: number[]; labels: readonly string[]
   }
 `
@@ -255,16 +290,17 @@ before(async () => {
   console.log('Vue upstream cases', counts, '·', templates.length * states.length, 'HTML comparisons')
   // Compile once for the whole matrix. Decode the same JSON into generated Go types.
   const components = Object.fromEntries(templates.map(({ name, template }) => [name, {
-    filename: name + '.vue',
+    filename: name + '.go.vue',
     source: `<script setup lang="ts">
-      ${Object.keys(children).filter(key => template.includes('<' + key)).map(key => `import ${key} from './${key}.vue'`).join('\n')}
-      import type { Data } from './data'
+      ${Object.keys(children).filter(key => template.includes('<' + key)).map(key => `import ${key} from './${key}.go.vue'`).join('\n')}
+      import type { Data } from './data.go'
+      import { formatNumber, formatFixed, formatUTC } from '@vue-go/runtime/format'
       defineProps<Data>()</script><template>${template}</template>`,
   }]))
   for (const [name, { template, script = '', inheritAttrs }] of Object.entries(children)) {
     const setup = inheritAttrs === false ? 'defineOptions({inheritAttrs: false})' : script
     components[name] = {
-      filename: name + '.vue',
+      filename: name + '.go.vue',
       source: `<script setup lang="ts">${setup}</script><template>${template}</template>`,
     }
   }
@@ -289,7 +325,7 @@ before(async () => {
   } finally {
     rmSync(modules, { recursive: true, force: true })
   }
-  const generated = compile({ packageName: 'main', modules: { 'data.ts': schema }, components })
+  const generated = compile({ packageName: 'main', modules: { 'data.go.ts': schema }, components })
   const dir = mkdtempSync(join(tmpdir(), 'vue-parity-'))
   try {
     const file = join(dir, 'main.go')
@@ -322,7 +358,9 @@ before(async () => {
 for (const [index, { name, template }] of templates.entries()) {
   test(`Vue SSR parity: ${name}`, async () => {
     for (const [i, state] of states.entries()) {
-      const component = { props: [...Object.keys(base), 'note'], template, compilerOptions: { comments: false } }
+      const props = Object.fromEntries([...Object.keys(base), 'note', 'amount', 'alias', 'maybe', 'books', 'category'].map(key => [key, null]))
+      const component = { props: { ...props, flag: Boolean },
+        template, setup: () => ({ ...formats }), compilerOptions: { comments: false } }
       const app = createSSRApp({ ...component, ...scopedViews.get(name) }, state)
       for (const [key, { template, props, inheritAttrs }] of Object.entries(children)) {
         app.component(key, { template, props, inheritAttrs, ...scopedViews.get(key) })

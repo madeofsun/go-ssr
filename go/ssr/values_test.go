@@ -1,9 +1,30 @@
 package ssr
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 )
+
+func TestOptionalValues(t *testing.T) {
+	var missing *bool
+	if !Equal(missing, nil) || !Equal(Some(false), Some(false)) || Equal(Some(false), missing) {
+		t.Fatal("pointer equality must distinguish missing from explicit false")
+	}
+	if Coalesce(Some(false), func() bool { panic("fallback was evaluated") }) {
+		t.Fatal("false must survive coalescing")
+	}
+	if !Coalesce(missing, func() bool { return true }) {
+		t.Fatal("missing fallback")
+	}
+}
+
+func TestPublicScriptEscaping(t *testing.T) {
+	encoded, err := json.Marshal(Some("</script>"))
+	if err != nil || string(encoded) != `"\u003c/script\u003e"` {
+		t.Fatalf("%s, %v", encoded, err)
+	}
+}
 
 func TestNumberString(t *testing.T) {
 	for _, tc := range []struct {

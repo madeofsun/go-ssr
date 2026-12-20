@@ -1,4 +1,5 @@
 import { display, expect } from './expressions.mjs'
+import { baseType, isLiteral, isOptional } from './types.mjs'
 
 const calls = (node, name) => node?.type === 'CallExpression' && node.callee.name === name
 
@@ -29,7 +30,10 @@ export function forms(value, imports) {
       if (calls(node.alternate, '_ssrLooseEqual')) return `${model(v)}.Matches(${option(right)})`
       return `${model(v)}.IncludeChecked()`
     }
-    return expect(value(node), 'bool')
+    const v = value(node)
+    if (isLiteral(v.type)) return 'false'
+    if (isOptional(v.type) && baseType(v.type) === 'bool') return `ssr.OptionalFlag(${v.code})`
+    return expect(v, 'bool')
   }
 
   function dynamic([kind, bound, choice]) {

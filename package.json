@@ -14,7 +14,7 @@
     "build:go": "npm run generate && npm --prefix apps/playground run build:client && sh scripts/go.sh build -tags playground -o dist/playground .",
     "preview:go": "./dist/playground",
     "test:go": "sh scripts/go.sh test ./...",
-    "test:compiler": "node --test packages/compiler-vue/*.test.mjs",
+    "test:compiler": "node --test packages/compiler-vue/*.test.mjs apps/playground/boundaries.test.mjs",
     "test:parity": "node --test packages/compiler-vue/ssr-parity.test.mjs",
     "check:upstream": "node packages/compiler-vue/upstream.mjs",
     "test": "npm run typecheck && npm run test:compiler && npm run check:generated && npm run test:go && npm run build:go && npm --prefix apps/playground run build:server && node --test tests/*.test.mjs",

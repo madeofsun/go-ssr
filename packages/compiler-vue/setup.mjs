@@ -1,6 +1,9 @@
 import { posix as path } from 'node:path'
 import { babelParse, parse } from 'vue/compiler-sfc'
 import { expect, expression, field, goType, resultBody } from './expressions.mjs'
+import { union, isLiteral, isOptional, baseType } from './types.mjs'
+import { recordCode } from './records.mjs'
+import { checkSource, clientOnly, formatModule } from './boundaries.mjs'
 
 function check(condition, message) {
   if (!condition) throw new Error(message)
@@ -26,6 +29,9 @@ function typeOf(node, types) {
     case 'TSStringKeyword': return 'string'
     case 'TSBooleanKeyword': return 'bool'
     case 'TSNumberKeyword': return 'float64'
+    case 'TSNullKeyword': return 'null'
+    case 'TSUndefinedKeyword': return 'undefined'
+    case 'TSUnionType': return union(node.types.map(t => typeOf(t, types)))
     case 'TSTypeReference':
       if (types.has(node.typeName.name) && !node.typeParameters) return types.get(node.typeName.name)
       break
@@ -34,7 +40,7 @@ function typeOf(node, types) {
       break
     case 'TSArrayType': {
       const element = typeOf(node.elementType, types)
-      check(element.startsWith('*') || ['bool', 'float64', 'string'].includes(element), 'Expected a scalar or record array')
+      check(!isOptional(element) && (element.startsWith('*') || ['bool', 'float64', 'string'].includes(element)), 'Expected a scalar or record array')
       return '[]' + element.replace(/^\*/, '')
     }
   }
@@ -44,25 +50,18 @@ function typeOf(node, types) {
 function record(name, members, env) {
   const { models, types, declarations } = env
   const fields = Object.create(null)
-  const lines = []
+  const schema = Object.create(null)
   check(!models.has('*' + name), `Duplicate record ${name}`)
   for (const prop of members) {
     check(prop.type === 'TSPropertySignature' && !prop.computed && prop.key.type === 'Identifier',
       'Only named data properties are supported')
     const key = prop.key.name
-    const type = prop.typeAnnotation?.typeAnnotation
-    if (prop.optional) {
-      const union = type?.type === 'TSUnionType' ? type.types.map(t => t.type).sort() : []
-      check(union.join() === 'TSNullKeyword,TSStringKeyword', 'Optional fields require string | null')
-      fields[key] = 'optionalString'
-    } else {
-      fields[key] = typeOf(type, types)
-    }
-    const tag = '`json:"' + key + '"`'
-    lines.push(`${field(key)} ${goType(fields[key])} ${tag}`)
+    const type = typeOf(prop.typeAnnotation?.typeAnnotation, types)
+    fields[key] = prop.optional ? union([type, 'undefined']) : type
+    schema[key] = { field: field(key), type: fields[key] }
   }
   models.set('*' + name, fields)
-  declarations.push(`type ${name} struct {\n${lines.join('\n')}\n}`)
+  declarations.push(recordCode(name, schema, env.imports))
   return '*' + name
 }
 
@@ -108,12 +107,31 @@ function pureFunction(fn, env, code) {
   return { type: 'function', code, params, result, signature }
 }
 
+// Paired functions have closed signatures. Imported JS never runs in Go.
+const formats = new Map([
+  ['formatNumber', { code: 'ssr.NumberString', params: ['float64'] }],
+  ['formatFixed', { code: 'ssr.FormatFixed', params: ['float64', 'float64'] }],
+  ['formatUTC', { code: 'ssr.FormatUTC', params: ['float64'] }],
+])
+
+function importFormats(node, env) {
+  check(node.specifiers.length && node.importKind !== 'type', 'Expected named formatting helpers')
+  for (const spec of node.specifiers) {
+    const fn = formats.get(spec.imported?.name)
+    check(fn && spec.importKind !== 'type', 'Unknown paired formatting helper')
+    const value = { ...fn, type: 'function', result: 'string' }
+    env.scope.set(spec.local.name, value)
+    env.members?.set(spec.local.name, value)
+  }
+}
+
 // Modules are explicitly provided by the project. Compilation never runs application code.
 function sharedModule(filename, source, common) {
   const env = { ...common, types: new Map(), scope: new Map() }
   const exports = new Map()
   for (const node of script(source)) {
     at(filename, node, () => {
+      if (node.type === 'ImportDeclaration' && node.source.value === formatModule) return importFormats(node, env)
       const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node
       check(decl, 'Expected a local declaration')
       let value, name
@@ -141,6 +159,14 @@ function sharedModule(filename, source, common) {
 
 function readImport(node, env) {
   const source = node.source.value
+  if (source === formatModule) return importFormats(node, env)
+  if (source === clientOnly) {
+    const [spec] = node.specifiers
+    check(node.specifiers.length === 1 && spec.type === 'ImportDefaultSpecifier' && spec.local.name === 'ClientOnly' &&
+      node.importKind !== 'type' && !env.components.ClientOnly, 'Import the runtime default as ClientOnly')
+    env.children.add('ClientOnly')
+    return
+  }
   const filename = path.join(path.dirname(env.filename), source)
   check(node.specifiers.length, 'Side-effect imports are unsupported')
   for (const spec of node.specifiers) {
@@ -229,10 +255,11 @@ function setupDeclaration(node, env) {
     const annotation = api ? init.typeParameters?.params[0] : id.typeAnnotation?.typeAnnotation
     const declared = annotation && typeOf(annotation, env.types)
     const value = expr.type === 'ArrayExpression' && !expr.elements.length && declared?.startsWith('[]')
-      ? { type: declared, code: declared + '{}' }
+      ? { type: baseType(declared), code: baseType(declared) + '{}' }
       : expression(expr, env.scope, env.models, env.imports)
     check(value.type !== 'function', 'Function aliases are unsupported')
     const type = declared ?? value.type
+    check(!isLiteral(type), 'Declare a base type for a null or undefined initializer')
     rhs = expect(value, type)
     binding = { type, code }
   }
@@ -247,10 +274,16 @@ export function prepareScripts(components, modules, models, imports) {
   const common = { models, imports, declarations, functions: new Set() }
   const shared = new Map()
   for (const [file, source] of Object.entries(modules)) {
+    checkSource(file, source, 'ts')
     shared.set(file, sharedModule(file, source, common))
   }
   const prepared = {}
-  for (const [name, spec] of Object.entries(components)) {
+  const pending = Object.entries(components).map(([name, spec]) => {
+    const { source } = checkSource(spec.filename, spec.source, 'vue')
+    return [name, { ...spec, source, original: spec.source }]
+  })
+  let hasClientOnly = false
+  for (const [name, spec] of pending) {
     const { descriptor, errors } = parse(spec.source, { filename: spec.filename })
     if (errors.length) throw errors[0]
     const setup = descriptor.scriptSetup
@@ -274,6 +307,14 @@ export function prepareScripts(components, modules, models, imports) {
       })
     }
     const { props, members, locals, children, inheritAttrs } = env
+    if (children.has('ClientOnly') && !components.ClientOnly && !hasClientOnly) {
+      // The initial browser render and both SSR targets use the fallback slot.
+      hasClientOnly = true
+      pending.push(['ClientOnly', {
+        filename: clientOnly,
+        source: '<script setup lang="ts">defineOptions({inheritAttrs:false})</script><template><slot name="fallback"/></template>',
+      }])
+    }
     prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs } }
   }
   return { declarations, prepared }

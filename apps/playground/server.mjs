@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import sirv from 'sirv'
-import { render } from './dist/server/entry-server.js'
+import { publicState, render } from './dist/server/entry-server.js'
 
 const clientDir = new URL('./dist/client/', import.meta.url)
 const template = readFileSync(new URL('index.html', clientDir), 'utf8')
@@ -14,7 +14,7 @@ export function referenceServer(loadState) {
     if (req.url !== '/') return res.writeHead(404).end()
 
     try {
-      const state = await loadState()
+      const state = publicState(await loadState())
       const html = await render(state)
       // Keep user text inside the JSON script, including literal </script>.
       const json = JSON.stringify(state).replaceAll('<', '\\u003c')

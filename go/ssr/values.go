@@ -1,7 +1,6 @@
 package ssr
 
 import (
-	"encoding/json"
 	"math"
 	"strconv"
 	"strings"
@@ -19,33 +18,49 @@ func StringLen(s string) int {
 	return n
 }
 
-// Optional decodes an optional property on a fresh input struct.
-// Optional[*T] distinguishes an absent key, explicit null, and a value.
-type Optional[T any] struct {
-	Present bool
-	Value   T
-}
+// Some preserves explicit zero values when constructing optional fields.
+func Some[T any](v T) *T { return &v }
 
-func (o *Optional[T]) UnmarshalJSON(data []byte) error {
-	var value T
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
+func Equal[T formScalar](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	*o = Optional[T]{Present: true, Value: value}
-	return nil
+	return *a == *b
 }
 
-// IsNull implements strict comparison to null. A missing key is undefined.
-func IsNull[T any](o Optional[*T]) bool {
-	return o.Present && o.Value == nil
-}
-
-// OrString implements nullish coalescing for optional nullable strings.
-func OrString(o Optional[*string], fallback string) string {
-	if o.Present && o.Value != nil {
-		return *o.Value
+// Coalesce invokes the right side only for a missing pointer.
+func Coalesce[T any](v *T, fallback func() T) T {
+	if v != nil {
+		return *v
 	}
-	return fallback
+	return fallback()
+}
+
+func CoalesceOptional[T any](v *T, fallback func() *T) *T {
+	if v != nil {
+		return v
+	}
+	return fallback()
+}
+
+// Number forces binary64 arithmetic even for constant operands. Go otherwise
+// evaluates constants at arbitrary precision and rejects division by zero.
+func Number(v float64) float64 { return v }
+
+// Vue interpolation displays an absent scalar as empty text.
+func OptionalText[T formScalar](v *T) string {
+	if v == nil {
+		return ""
+	}
+	return Scalar(*v).text
+}
+
+// JavaScript template strings use String(value) instead.
+func StringValue[T formScalar](v *T) string {
+	if v == nil {
+		return "undefined"
+	}
+	return OptionalText(v)
 }
 
 // Filter returns a new slice and preserves input order. The compiler only

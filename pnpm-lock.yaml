@@ -14,6 +14,9 @@ importers:
 
   apps/playground:
     dependencies:
+      '@vue-go/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
       sirv:
         specifier: ^3.0.2
         version: 3.0.2
@@ -45,6 +48,15 @@ importers:
       '@vue/shared':
         specifier: 3.5.26
         version: 3.5.26
+      source-map-js:
+        specifier: 1.3.0
+        version: 1.3.0
+      vue:
+        specifier: 3.5.26
+        version: 3.5.26(typescript@5.9.3)
+
+  packages/runtime:
+    dependencies:
       vue:
         specifier: 3.5.26
         version: 3.5.26(typescript@5.9.3)

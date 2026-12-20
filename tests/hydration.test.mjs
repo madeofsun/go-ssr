@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
-import { render } from '../apps/playground/dist/server/entry-server.js'
+import { publicState, render } from '../apps/playground/dist/server/entry-server.js'
 import { referenceServer } from '../apps/playground/server.mjs'
 import { cases } from './cases.mjs'
 
@@ -44,7 +44,8 @@ for (const { name, state } of cases) {
   })
 }
 
-async function checkHydration(t, url, state) {
+async function checkHydration(t, url, input) {
+  const state = publicState(input)
   const page = await browser.newPage()
   t.after(() => page.close())
   const issues = []
@@ -55,6 +56,7 @@ async function checkHydration(t, url, state) {
 
   // The parser finishes before the deferred client module executes.
   await page.addInitScript(() => {
+    window.print = () => { window.printRequested = true }
     document.addEventListener('readystatechange', () => {
       if (document.readyState === 'interactive') {
         window.ssrNodes = [...document.querySelectorAll('#app *')]
@@ -67,11 +69,14 @@ async function checkHydration(t, url, state) {
   assert.ok((await response.text()).includes(`<div id="app">${html}</div>`),
     'The HTTP response must contain the exact Vue SSR output')
   assert.equal(await page.evaluate(() => window.injected), undefined)
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.getElementById('state').textContent)), state)
   assert.ok(await page.evaluate(() => {
     const current = document.querySelectorAll('#app *')
     return current.length > 0 && current.length === window.ssrNodes.length &&
-      window.ssrNodes.every((node, i) => node === current[i])
-  }), 'Hydration must preserve the server-rendered elements')
+      window.ssrNodes.every((node, i) => node.hasAttribute('data-print-fallback')
+        ? node.disabled && !node.isConnected && current[i].textContent === node.textContent
+        : node === current[i])
+  }), 'Only the client-only fallback may be replaced after hydration')
 
   const titles = page.locator('li strong')
   const button = page.getByRole('button', { name: 'Unread only' })
@@ -87,9 +92,17 @@ async function checkHydration(t, url, state) {
   assert.equal(await list.evaluate(el => getComputedStyle(el).borderTopWidth), '2px')
   assert.ok(await list.evaluate(el => el.getAttributeNames().some(name => /^data-v-\w+-s$/.test(name))))
   assert.deepEqual(await titles.allTextContents(), state.books.map(book => book.title))
+  assert.deepEqual(await card.locator('.rating').allTextContents().then(values => values.map(v => v.trim())),
+    state.books.filter(book => book.rating != null).map(book => book.rating.toFixed(1) + ' / 5'))
   assert.equal(await button.isDisabled(), state.books.length === 0)
   if (state.books.length) {
     await card.locator('summary').click()
+    assert.ok(html.includes('data-print-fallback disabled'))
+    assert.equal(await card.locator('[data-print-fallback]').count(), 0)
+    const print = page.getByRole('button', { name: 'Print list' })
+    assert.equal(await print.getAttribute('title'), 'Reading list')
+    await print.click()
+    assert.equal(await page.evaluate(() => window.printRequested), true)
     const title = page.getByLabel('List title')
     const format = page.getByLabel('List format')
     const authors = page.getByLabel('Show authors')
@@ -98,11 +111,12 @@ async function checkHydration(t, url, state) {
     assert.ok(await authors.isChecked())
     await title.fill('  My <books>  ')
     assert.equal(await heading.textContent(), 'My <books>')
+    assert.equal(await print.getAttribute('title'), 'My <books>')
     await format.selectOption('numbered')
     const positions = card.locator('.position')
     const numbers = books => books.map((_, i) => (i + 1) + '. ')
     assert.deepEqual(await positions.allTextContents(), numbers(state.books))
-    const author = card.locator('small').first()
+    const author = card.locator('small:not(.rating)').first()
     const original = await author.elementHandle()
     await authors.uncheck()
     assert.equal(await author.evaluate(el => getComputedStyle(el).display), 'none')

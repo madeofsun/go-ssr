@@ -1,6 +1,7 @@
 import { isBooleanAttr, propsToAttrMap } from '@vue/shared'
 import { display, expect, expression } from './expressions.mjs'
 import { forms } from './forms.mjs'
+import { isLiteral, optionalScalar } from './types.mjs'
 
 const quote = JSON.stringify
 
@@ -14,6 +15,18 @@ export function properties(object) {
     if (prop.type !== 'ObjectProperty' || prop.computed) throw new Error('Unsupported dynamic prop')
     return [prop.key.name ?? prop.key.value, prop.value]
   })
+}
+
+function bindingEntries(node) {
+  // Enumerate array-index keys first, in JS order, at compile time.
+  const entries = Object.create(null)
+  for (const [key, expr] of properties(node)) {
+    if (key === '__proto__' || Object.hasOwn(entries, key)) {
+      throw new Error(`Unsupported or duplicate class/style key ${key}`)
+    }
+    entries[key] = expr
+  }
+  return Object.entries(entries)
 }
 
 export function attrName(key) {
@@ -34,7 +47,7 @@ export function attributes(scope, models, imports) {
       return `ssr.Classes(${node.elements.map(classes).join(', ')})`
     }
     if (node.type === 'ObjectExpression') {
-      const parts = properties(node).map(([key, expr]) => `ssr.ClassIf(${quote(key)}, ${flag(expr)})`)
+      const parts = bindingEntries(node).map(([key, expr]) => `ssr.ClassIf(${quote(key)}, ${flag(expr)})`)
       return `ssr.Classes(${parts.join(', ')})`
     }
     if (node.type === 'LogicalExpression' && node.operator === '&&') {
@@ -56,7 +69,7 @@ export function attributes(scope, models, imports) {
       return `ssr.MergeStyle(${node.elements.map(style).join(', ')})`
     }
     if (node.type === 'ObjectExpression') {
-      const fields = properties(node).map(([key, expr]) => {
+      const fields = bindingEntries(node).map(([key, expr]) => {
         if (expr.type === 'NullLiteral' || expr.type === 'BooleanLiteral') {
           return `{Name: ${quote(key)}, Omit: true}`
         }
@@ -89,7 +102,8 @@ export function attributes(scope, models, imports) {
       return `{${prefix}, Omit: !(${forms(value, imports).flag(expr)})}`
     }
     const v = value(expr)
-    if (v.type === 'optionalString') return `ssr.OptionalAttr(${quote(name)}, ${v.code})`
+    if (isLiteral(v.type)) return `{${prefix}, Omit: true}`
+    if (optionalScalar(v.type)) return `ssr.OptionalAttr(${quote(name)}, ${v.code})`
     return `{${prefix}, Value: ${display(v, imports)}}`
   }
 

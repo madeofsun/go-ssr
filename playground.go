@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"vue-go-ssr/apps/playground/native"
+	"vue-go-ssr/go/ssr"
 )
 
 //go:embed apps/playground/dist/client tests/fixtures/*.json
@@ -49,12 +50,12 @@ func playground() (http.Handler, error) {
 			return nil, err
 		}
 		var state native.ReadingList
-		if err := json.Unmarshal(data, &state); err != nil {
+		if err := ssr.UnmarshalFresh(data, &state); err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
-		// The fixtures contain only public state. Preserve absent JSON keys
-		// while escaping script terminators before inserting into the page.
-		safeJSON, err := json.Marshal(json.RawMessage(data))
+		// Only declared public state belongs in the page. The generated JSON
+		// encoder omits undefined keys and escapes script terminators.
+		safeJSON, err := json.Marshal(state)
 		if err != nil {
 			return nil, err
 		}

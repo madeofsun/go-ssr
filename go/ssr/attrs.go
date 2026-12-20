@@ -13,8 +13,12 @@ type Attribute struct {
 	Omit  bool
 }
 
-func OptionalAttr(name string, value Optional[*string]) Attribute {
-	return Attribute{Name: name, Omit: value.Value == nil, Value: OrString(value, "")}
+func OptionalAttr[T formScalar](name string, value *T) Attribute {
+	return Attribute{Name: name, Omit: value == nil, Value: OptionalText(value)}
+}
+
+func OptionalFlag(value *bool) bool {
+	return value != nil && *value
 }
 
 func MergeAttrs(local, incoming Attrs) Attrs {

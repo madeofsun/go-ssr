@@ -11,11 +11,11 @@ function component(filename) {
 
 const go = compile({
   packageName: 'native',
-  modules: { 'src/reading.ts': source('src/reading.ts') },
+  modules: { 'src/reading.go.ts': source('src/reading.go.ts') },
   components: {
-    App: component('src/App.vue'),
-    ReadingCard: component('src/ReadingCard.vue'),
-    BookRow: component('src/BookRow.vue'),
+    App: component('src/App.go.vue'),
+    ReadingCard: component('src/ReadingCard.go.vue'),
+    BookRow: component('src/BookRow.go.vue'),
   },
 })
 

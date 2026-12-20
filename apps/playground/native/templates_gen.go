@@ -2,19 +2,56 @@
 package native
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"strconv"
 	"vue-go-ssr/go/ssr"
 )
 
 type Book struct {
-	ID     string                `json:"id"`
-	Title  string                `json:"title"`
-	Author ssr.Optional[*string] `json:"author"`
-	Read   bool                  `json:"read"`
+	ID     string   `json:"id"`
+	Title  string   `json:"title"`
+	Author *string  `json:"author,omitempty"`
+	Rating *float64 `json:"rating,omitempty"`
+	Read   bool     `json:"read"`
 }
 
 type ReadingList struct {
 	Books []Book `json:"books"`
+}
+
+func (v *ReadingList) UnmarshalJSON(data []byte) error {
+	return v.UnmarshalFreshJSON(data)
+}
+
+func (v *ReadingList) UnmarshalFreshJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return fmt.Errorf("expected a ReadingList object")
+	}
+	type plain ReadingList
+	var next plain
+	in := struct {
+		*plain
+		Books ssr.ArrayInput[Book] `json:"books"`
+	}{plain: &next}
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	next.Books = in.Books
+	if next.Books == nil {
+		next.Books = []Book{}
+	}
+	*v = ReadingList(next)
+	return nil
+}
+
+func (v ReadingList) MarshalJSON() ([]byte, error) {
+	if v.Books == nil {
+		v.Books = []Book{}
+	}
+	type plain ReadingList
+	return json.Marshal(plain(v))
 }
 
 func sharedVisibleBooks(argBooks []Book, argUnreadOnly bool) []Book {
@@ -30,6 +67,34 @@ type BookRowProps struct {
 	ShowAuthors bool    `json:"showAuthors"`
 }
 
+func (v *BookRowProps) UnmarshalJSON(data []byte) error {
+	return v.UnmarshalFreshJSON(data)
+}
+
+func (v *BookRowProps) UnmarshalFreshJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return fmt.Errorf("expected a BookRowProps object")
+	}
+	type plain BookRowProps
+	var next plain
+	if err := json.Unmarshal(data, &next); err != nil {
+		return err
+	}
+	if next.Book == nil {
+		return fmt.Errorf("missing required object book")
+	}
+	*v = BookRowProps(next)
+	return nil
+}
+
+func (v BookRowProps) MarshalJSON() ([]byte, error) {
+	if v.Book == nil {
+		return nil, fmt.Errorf("missing required object book")
+	}
+	type plain BookRowProps
+	return json.Marshal(plain(v))
+}
+
 func renderApp(out *ssr.Buffer, props *ReadingList) {
 	renderAppWith(out, props, nil, nil, ssr.Scope{})
 }
@@ -42,11 +107,11 @@ func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots s
 	vBooks := sharedVisibleBooks(props.Books, vUnreadOnly)
 	var slot0 func(string)
 	var slot1 func(string)
-	var slot2 func(string)
+	var slot3 func(string)
 	slot0 = func(slotScope string) {
 		if len(props.Books) > 0 {
 			out.SlotContent()
-			out.WriteString("<h1 data-v-71aa6360")
+			out.WriteString("<h1 data-v-e19bbf6d")
 			out.WriteString(slotScope)
 			out.WriteString(">")
 			out.Text(func() string {
@@ -63,53 +128,64 @@ func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots s
 	slot1 = func(slotScope string) {
 		if len(props.Books) > 0 {
 			out.SlotContent()
-			out.WriteString("<details class=\"settings\" data-v-71aa6360")
+			out.WriteString("<details class=\"settings\" data-v-e19bbf6d")
 			out.WriteString(slotScope)
-			out.WriteString("><summary data-v-71aa6360")
+			out.WriteString("><summary data-v-e19bbf6d")
 			out.WriteString(slotScope)
-			out.WriteString(">Display settings</summary><div data-v-71aa6360")
+			out.WriteString(">Display settings</summary><div data-v-e19bbf6d")
 			out.WriteString(slotScope)
-			out.WriteString("><label data-v-71aa6360")
+			out.WriteString("><label data-v-e19bbf6d")
 			out.WriteString(slotScope)
 			out.WriteString(">List title <input")
 			out.Attr("value", vListTitle)
-			out.WriteString(" maxlength=\"60\" data-v-71aa6360")
+			out.WriteString(" maxlength=\"60\" data-v-e19bbf6d")
 			out.WriteString(slotScope)
-			out.WriteString("></label><label data-v-71aa6360")
+			out.WriteString("></label><label data-v-e19bbf6d")
 			out.WriteString(slotScope)
-			out.WriteString(">List format <select data-v-71aa6360")
+			out.WriteString(">List format <select data-v-e19bbf6d")
 			out.WriteString(slotScope)
-			out.WriteString("><option value=\"plain\" data-v-71aa6360")
+			out.WriteString("><option value=\"plain\" data-v-e19bbf6d")
 			out.BoolAttr("selected", ssr.Scalar(vNumbering).Matches("plain"))
 			out.WriteString(slotScope)
-			out.WriteString(">Plain</option><option value=\"numbered\" data-v-71aa6360")
+			out.WriteString(">Plain</option><option value=\"numbered\" data-v-e19bbf6d")
 			out.BoolAttr("selected", ssr.Scalar(vNumbering).Matches("numbered"))
 			out.WriteString(slotScope)
-			out.WriteString(">Numbered</option></select></label><label data-v-71aa6360")
+			out.WriteString(">Numbered</option></select></label><label data-v-e19bbf6d")
 			out.WriteString(slotScope)
 			out.WriteString("><input type=\"checkbox\"")
 			out.BoolAttr("checked", ssr.Scalar(vShowAuthors).IncludeChecked())
-			out.WriteString(" data-v-71aa6360")
+			out.WriteString(" data-v-e19bbf6d")
 			out.WriteString(slotScope)
-			out.WriteString("> Show authors</label></div></details>")
+			var slot2 func(string)
+			out.WriteString("> Show authors</label>")
+			slot2 = func(slotScope string) {
+				out.SlotContent()
+				out.WriteString("<button type=\"button\" data-print-fallback disabled data-v-e19bbf6d")
+				out.WriteString(slotScope)
+				out.WriteString(">Print list</button>")
+			}
+			renderClientOnlyWith(out, nil, ssr.Slots{
+				{Name: "fallback", Render: slot2},
+			}, ssr.Scope{Owner: "data-v-e19bbf6d", Slotted: slotScope})
+			out.WriteString("</div></details>")
 		} else {
 			out.SlotText("<!---->")
 		}
 		out.SlotContent()
-		out.WriteString("<ul data-v-71aa6360")
+		out.WriteString("<ul data-v-e19bbf6d")
 		out.WriteString(slotScope)
 		out.WriteString("><!--[-->")
 		for i0 := range vBooks {
 			renderBookRowWith(out, &BookRowProps{Book: &vBooks[i0], Position: func() float64 {
 				if vNumbering == "numbered" {
-					return (float64(i0) + float64(1))
+					return (ssr.Number(float64(i0)) + float64(1))
 				}
 				return float64(0)
-			}(), ShowAuthors: vShowAuthors}, nil, nil, ssr.Scope{Owner: "data-v-71aa6360", Slotted: slotScope})
+			}(), ShowAuthors: vShowAuthors}, nil, nil, ssr.Scope{Owner: "data-v-e19bbf6d", Slotted: slotScope})
 		}
 		out.WriteString("<!--]--></ul>")
 		if len(vBooks) == 0 {
-			out.WriteString("<p data-v-71aa6360")
+			out.WriteString("<p data-v-e19bbf6d")
 			out.WriteString(slotScope)
 			out.WriteString(">No books to show.</p>")
 		} else {
@@ -117,11 +193,11 @@ func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots s
 		}
 	}
 	if len(props.Books) > 0 {
-		slot2 = func(slotScope string) {
+		slot3 = func(slotScope string) {
 			out.SlotContent()
 			out.WriteString("<button type=\"button\"")
 			out.Attr("aria-pressed", strconv.FormatBool(vUnreadOnly))
-			out.WriteString(" data-v-71aa6360")
+			out.WriteString(" data-v-e19bbf6d")
 			out.WriteString(slotScope)
 			out.WriteString(">Unread only</button>")
 		}
@@ -138,8 +214,8 @@ func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots s
 	}, scopeIDs.Apply(attrs)), ssr.Slots{
 		{Name: "header", Render: slot0},
 		{Name: "default", Render: slot1},
-		{Name: "actions", Render: slot2},
-	}, ssr.Scope{Owner: "data-v-71aa6360"})
+		{Name: "actions", Render: slot3},
+	}, ssr.Scope{Owner: "data-v-e19bbf6d"})
 }
 
 type ReadingCardBindings struct {
@@ -158,15 +234,15 @@ func renderReadingCardWith(out *ssr.Buffer, ctx ReadingCardBindings, attrs ssr.A
 			{Name: "--rule", Value: "2px"},
 		}},
 	}, attrs), scopeIDs)
-	out.WriteString(" data-v-f8c88b21><header data-v-f8c88b21>")
-	out.Slot(slots.Get("header"), "data-v-f8c88b21-s", func() {
-		out.WriteString("<h1 data-v-f8c88b21>Reading list</h1>")
+	out.WriteString(" data-v-9f710f83><header data-v-9f710f83>")
+	out.Slot(slots.Get("header"), "data-v-9f710f83-s", func() {
+		out.WriteString("<h1 data-v-9f710f83>Reading list</h1>")
 	})
-	out.Slot(slots.Get("actions"), "data-v-f8c88b21-s", func() {
-		out.WriteString("<button type=\"button\" aria-pressed=\"false\" disabled data-v-f8c88b21>Unread only</button>")
+	out.Slot(slots.Get("actions"), "data-v-9f710f83-s", func() {
+		out.WriteString("<button type=\"button\" aria-pressed=\"false\" disabled data-v-9f710f83>Unread only</button>")
 	})
 	out.WriteString("</header>")
-	out.Slot(slots.Get("default"), "data-v-f8c88b21-s", nil)
+	out.Slot(slots.Get("default"), "data-v-9f710f83-s", nil)
 	out.WriteString("</main>")
 }
 
@@ -177,31 +253,41 @@ func renderBookRow(out *ssr.Buffer, props *BookRowProps) {
 func renderBookRowWith(out *ssr.Buffer, props *BookRowProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	out.WriteString("<li")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "data-id", Value: props.Book.ID}}, attrs), scopeIDs)
-	out.WriteString(" data-v-7d4f2cb4><div data-v-7d4f2cb4>")
+	out.WriteString(" data-v-71d0a55c><div data-v-71d0a55c>")
 	if props.Position > float64(0) {
-		out.WriteString("<span class=\"position\" data-v-7d4f2cb4>")
+		out.WriteString("<span class=\"position\" data-v-71d0a55c>")
 		out.Text(ssr.NumberString(props.Position))
 		out.WriteString(". </span>")
 	} else {
 		out.WriteString("<!---->")
 	}
-	out.WriteString("<strong data-v-7d4f2cb4>")
+	out.WriteString("<strong data-v-71d0a55c>")
 	out.Text(props.Book.Title)
-	out.WriteString("</strong>")
-	if !ssr.IsNull(props.Book.Author) {
-		out.WriteString("<small style=\"")
-		out.Text(ssr.Show(props.ShowAuthors).String())
-		out.WriteString("\" data-v-7d4f2cb4>")
-		out.Text(ssr.OrString(props.Book.Author, "Anonymous"))
-		out.WriteString("</small>")
+	out.WriteString("</strong><small style=\"")
+	out.Text(ssr.Show(props.ShowAuthors).String())
+	out.WriteString("\" data-v-71d0a55c>")
+	out.Text(ssr.Coalesce(props.Book.Author, func() string { return "Anonymous" }))
+	out.WriteString("</small>")
+	if !(props.Book.Rating == nil) {
+		out.WriteString("<small class=\"rating\" data-v-71d0a55c>")
+		out.Fixed(ssr.Coalesce(props.Book.Rating, func() float64 { return float64(0) }), float64(1))
+		out.WriteString(" / 5 </small>")
 	} else {
 		out.WriteString("<!---->")
 	}
 	out.WriteString("</div>")
 	if props.Book.Read {
-		out.WriteString("<span data-v-7d4f2cb4>Read</span>")
+		out.WriteString("<span data-v-71d0a55c>Read</span>")
 	} else {
 		out.WriteString("<!---->")
 	}
 	out.WriteString("</li>")
+}
+
+func renderClientOnly(out *ssr.Buffer) {
+	renderClientOnlyWith(out, nil, nil, ssr.Scope{})
+}
+
+func renderClientOnlyWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+	out.Slot(slots.Get("fallback"), "", nil)
 }

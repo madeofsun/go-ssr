@@ -1,7 +1,7 @@
-import { render } from '../apps/playground/dist/server/entry-server.js'
+import { publicState, render } from '../apps/playground/dist/server/entry-server.js'
 import { cases } from './cases.mjs'
 
-const reading = cases.find(c => c.name === 'reading').state
+const reading = publicState(cases.find(c => c.name === 'reading').state)
 const large = {
   books: Array.from({ length: 1000 }, (_, i) => ({
     ...reading.books[i % reading.books.length], id: String(i),

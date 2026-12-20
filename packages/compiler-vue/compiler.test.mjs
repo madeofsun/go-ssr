@@ -14,7 +14,7 @@ function generate(template) {
     records: { Entry: { heading: 'string', active: 'bool' } },
     components: {
       List: {
-        filename: 'List.vue',
+        filename: 'List.go.vue',
         source: `<template>${template}</template>`,
         bindings: { entries: '[]Entry', title: 'string' },
       },
@@ -58,7 +58,7 @@ test('a different template compiles to executable Go matching Vue SSR', async t 
 test('reject SFC CSS expressions separately from ordinary scoped CSS', () => {
   const source = '<template><p/></template><style scoped>p { color: v-bind(title) }</style>'
   assert.throws(() => compile({ packageName: 'main', components: {
-    List: { filename: 'List.vue', source, bindings: { title: 'string' } },
+    List: { filename: 'List.go.vue', source, bindings: { title: 'string' } },
   } }), /CSS v-bind/)
 })
 
@@ -76,6 +76,9 @@ for (const [source, error] of [
   ['<p :[title]="title" />', /static attribute name/],
   ['<p v-bind="entries" />', /static attribute name/],
   ['<p :style="{ [title]: title }" />', /dynamic prop/],
+  ['<p :class="{ a: true, a: false }" />', /duplicate class\/style key a/],
+  ['<p :style="{ marginTop: 1, marginTop: 2 }" />', /duplicate class\/style key marginTop/],
+  ['<p :class="{ __proto__: true }" />', /class\/style key __proto__/],
   ['<slot :title="title"/>', /without slot props/],
   ['<slot :name="title"/>', /static slot outlet/],
   ['<List><template #row="data">{{ data }}</template></List>', /without slot props/],
@@ -95,7 +98,7 @@ for (const [source, error] of [
 ]) {
   test(`reject ${source}`, () => {
     assert.throws(() => generate(source), err => {
-      assert.match(err.message, /^List.vue:/)
+      assert.match(err.message, /^List.go.vue:/)
       assert.match(err.message, error)
       return true
     })
