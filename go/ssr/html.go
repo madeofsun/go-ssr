@@ -1,0 +1,56 @@
+// Package ssr implements the subset of Vue SSR used by the playground.
+package ssr
+
+import "strings"
+
+const (
+	FragmentStart = "<!--[-->"
+	FragmentEnd   = "<!--]-->"
+	EmptyComment  = "<!---->"
+)
+
+// Buffer belongs to one render. Only trusted template literals go to WriteString.
+type Buffer struct{ strings.Builder }
+
+// Text escapes both text and attribute values using Vue's exact entities.
+func (b *Buffer) Text(s string) {
+	start := 0
+	for i := 0; i < len(s); i++ {
+		var entity string
+		switch s[i] {
+		case '&':
+			entity = "&amp;"
+		case '<':
+			entity = "&lt;"
+		case '>':
+			entity = "&gt;"
+		case '"':
+			entity = "&quot;"
+		case '\'':
+			entity = "&#39;"
+		default:
+			continue
+		}
+		b.WriteString(s[start:i])
+		b.WriteString(entity)
+		start = i + 1
+	}
+	b.WriteString(s[start:])
+}
+
+// Attr writes a string binding with a compile-time attribute name.
+func (b *Buffer) Attr(name, value string) {
+	b.WriteByte(' ')
+	b.WriteString(name)
+	b.WriteString(`="`)
+	b.Text(value)
+	b.WriteByte('"')
+}
+
+// BoolAttr is for HTML boolean attributes, not enumerated or ARIA attributes.
+func (b *Buffer) BoolAttr(name string, enabled bool) {
+	if enabled {
+		b.WriteByte(' ')
+		b.WriteString(name)
+	}
+}

@@ -1,12 +1,14 @@
 # Vue SSR in native Go
 
-The first iteration establishes the reference output for a future Go compiler and renderer.
-The playground uses Vue 3.5.26 and Vite. Only the reference server runs JavaScript.
-The production goal is a Go binary that renders HTML directly and serves a normal Vue client.
+The playground serves the same Vue client from two SSR implementations. Vue 3.5.26
+provides the reference in Node. The [handwritten Go renderer](apps/playground/native/render.go)
+runs natively and embeds the Vite browser assets and public fixture data in one
+executable. The compiler is still to come.
 
-## Run the reference
+## Run
 
-Use Node 22.13 or newer with npm. From the workspace root, install from the pnpm lockfile once.
+Use Go 1.21+, Node 22.13+ with npm, and a POSIX shell. Install the workspace
+dependencies from the lockfile once.
 
 ```sh
 npx pnpm@10.18.3 install --frozen-lockfile
@@ -17,33 +19,54 @@ If neither is available, run `npx playwright install chromium`.
 
 ```sh
 npm test
-npm run preview
+./dist/playground
 ```
 
-Open [the reading list](http://127.0.0.1:4173) and toggle **Unread only**.
-The preview renders each request from the built server bundle.
-Run `npm run build` after edits if you skip the tests. There is no watch server.
+Open [the native reading list](http://127.0.0.1:4174/reading) and toggle **Unread only**.
+Try [the empty list](http://127.0.0.1:4174/empty) and [escaping cases](http://127.0.0.1:4174/escaping).
+Run `npm run preview` in another terminal for the [Vue reference](http://127.0.0.1:4173).
+
+The Go preview loads embedded public JSON at startup and renders fresh HTML for
+each request. It can run outside the repo without Node. To rebuild without running
+tests, run `npm run build` for the Vite bundles followed by `npm run build:go`
+to embed the current client and fixtures. There is no watch server.
 
 ## What must match
 
-- [The playground](apps/playground/src/App.vue) renders typed props, a computed list,
-  a nested component, conditional content and a client-side filter.
+- [App.vue](apps/playground/src/App.vue) uses typed props, a computed list,
+  a nested component, conditional content and a client-side filter. The Go version
+  renders the initial unfiltered state. Vue takes over interactivity in the browser.
 - [Inputs](tests/fixtures) are JSON. [Expected HTML](tests/expected) is the exact
   UTF-8 output of Vue's renderToString, without the page shell or trailing newline.
   Preserve the fragment and conditional comments. Review any changes to these files
   against the pinned Vue renderer before accepting them.
-- [Reference tests](tests/reference.test.mjs) compare raw output. Run them after a
-  build with `node --test tests/reference.test.mjs`.
-- [Browser tests](tests/hydration.test.mjs) capture the original server elements,
-  check that Vue keeps them during hydration, then exercise the filter. They also
-  check that script-like text remains data. The fixtures cover missing, null and
-  empty authors, an empty list, escaped attributes, Unicode and large string IDs.
+- [Go tests](apps/playground/native/render_test.go) and [Vue tests](tests/reference.test.mjs)
+  compare output with those files. Run `npm run test:go` independently of Vite.
+  The npm scripts include a local linker workaround for Go 1.21 on Apple Silicon.
+- [Browser tests](tests/hydration.test.mjs) compare both HTTP responses to live Vue
+  output. They capture the original server elements, check that Vue keeps them during
+  hydration, then exercise the filter. They also check that script-like text remains
+  data. The fixtures cover missing, null and empty authors, an empty list, escaped
+  attributes, Unicode and large string IDs.
 
-## Design for the native target
+## Benchmark
 
-The next step is a small Go port of the rendering operations used by these fixtures.
-Compare the same inputs and expected output, then hydrate the Go HTML with the
-existing browser bundle. Benchmark rendering separately from HTTP and data fetching.
+Run `npm run bench` to compare [Go](apps/playground/native/render_test.go) and
+[production Vue SSR](tests/bench.mjs) on 0, 3 and 1,000 books. Both start with
+decoded inputs and produce the application HTML string. The 1,000-row input cycles
+through the reading fixture with unique IDs. Vue creates an app per render. Go
+calls a specialized function with a local buffer. Go also reports allocations.
+
+These measurements exclude data loading, HTTP, page assembly, JSON serialization
+and browser hydration. They measure this handwritten implementation only. Use
+repeated runs on the same machine when evaluating changes.
+
+## Compiler direction
+
+The [Go runtime](go/ssr) supports the operations used by these fixtures, including
+escaping, static attribute names and Vue hydration markers. StringLen counts UTF-16
+code units for valid UTF-8. Optional[*string] distinguishes missing, null and empty
+strings when decoding into a fresh struct. General optional-value semantics remain open.
 
 Shared TypeScript stays limited to simple presentation logic. The future compiler
 will reject unsupported syntax and imports. Browser behavior and Go services stay
@@ -53,7 +76,5 @@ so hydration doesn't repeat the request.
 
 Keep rendering synchronous. Plan explicit PromiseRoutine operations for asynchronous
 work and timers outside rendering, with Go request context propagation. Shared code
-should avoid raw Promise helpers and timers. Lower string length to a Go helper that
-counts UTF-16 code units. Go's built-in string length counts bytes. The exact rules
-for optional values, cancellation and errors are still open. None of these compiler
-constraints are enforced by the reference app yet.
+should avoid raw Promise helpers and timers. Cancellation and error semantics are
+still open. The reference app has no compiler constraints yet.
