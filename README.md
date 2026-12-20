@@ -12,8 +12,10 @@ to its local test or explains why it remains unsupported or excluded.
 
 ## Run
 
-Use Go 1.21+, Node 22.13+ with npm, and a POSIX shell. Install the workspace
-dependencies from the lockfile once.
+The repo selects Go 1.27.5 through `go.mod` and Node 26.15.1 through
+`.nvmrc`. With nvm installed, run `nvm use` in the workspace root before
+running npm scripts. Check the active versions with `go version` and
+`node --version`. Use a POSIX shell and install dependencies from the lockfile once.
 
 ```sh
 npx pnpm@10.18.3 install --frozen-lockfile
@@ -37,6 +39,61 @@ The Go preview loads embedded public JSON at startup and renders fresh HTML for
 each request. Run `npm run build:go` to regenerate the Go code, build the browser
 bundle and compile the binary. Run `npm run build` for the Vite reference builds.
 There is no watch server.
+
+## Vuetify dashboard
+
+The [portfolio dashboard](apps/dashboard/src/Dashboard.go.vue) has two entry
+points. To try it as a static Vue app, build and serve the client first.
+
+```sh
+npm run build:dashboard:client
+npm run preview:dashboard:client
+```
+
+Open [the Vite preview](http://127.0.0.1:4180/). The browser mounts Vue and
+Vuetify into an empty container. To serve the same page with native SSR, run
+the following in a second terminal.
+
+```sh
+npm run build:dashboard
+npm run preview:dashboard
+```
+
+Compare [Go SSR](http://127.0.0.1:4181/) with the [client-only route](http://127.0.0.1:4181/client)
+with JavaScript disabled. Try a [filtered chart and table](http://127.0.0.1:4181/?range=1M&filter=Crypto),
+[holdings](http://127.0.0.1:4181/holdings), [transactions](http://127.0.0.1:4181/transactions)
+or [watchlist](http://127.0.0.1:4181/watchlist). With JavaScript enabled, Vue
+hydrates the page. Search, CSV export, watchlist edits and simulated trades
+run in the browser. Edits reset on reload. Hiding balances only masks the UI.
+
+The [build script](apps/dashboard/fixture.mjs) prepares public fictional data
+and chart coordinates as JSON. The [Go executable](apps/dashboard/main.go)
+embeds this data and the browser bundle. Each request selects a view, range,
+filter and balance visibility, then renders the [compiled template](apps/dashboard/native/dashboard_gen.go)
+and serializes the same state for hydration. [Root.vue](apps/dashboard/src/Root.vue)
+handles browser actions and dialogs. Its [Go wrapper](apps/dashboard/native/render.go)
+emits the container and closed dialog placeholder. No Node process is needed
+to run the executable.
+
+### Native Vuetify subset
+
+Use explicit named imports from `vuetify/components` in an unscoped `.go.vue`
+file. The [compiler](packages/compiler-vue/vuetify.mjs) selects the matching
+[Go renderer](go/vuetify/render.go) for the default light, left-to-right
+theme of [Vuetify 4.4.1](https://github.com/vuetifyjs/vuetify/tree/v4.4.1/packages/vuetify/src/components).
+Use a default slot, optional `class` and an HTML wrapper for inherited attributes.
+
+| Component | Supported settings |
+| --- | --- |
+| `VBtn` | Explicit `variant="text"` or `variant="flat"`, optional `aria-label` and browser `@click` |
+| `VCard`, `VChip` | Explicit `variant="flat"` |
+| `VAvatar`, `VTable` | Default settings |
+
+Unsupported Vuetify imports, variants, props and named slots fail compilation.
+Keep other components such as `VDialog` in the browser layer. Run
+`npm run test:dashboard` after changing the template, renderer or Vuetify version.
+It compares Go HTML with real Vue and Vuetify SSR in Node and checks hydration,
+navigation and interactions in Chromium. The full `npm test` includes these checks.
 
 ## Compiling setup and templates
 
@@ -63,6 +120,8 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
 - Use `<script setup lang="ts">` with `defineProps<T>()`. The type can be an
   inline record, a local interface or a named import. Declare types and helpers
   before use. The project registers each shared module explicitly.
+- Use a standalone type-only `defineEmits<T>()` declaration with `$emit`
+  in template event handlers. Browser handlers are omitted from native HTML.
 - Supported values include strings, booleans, numbers, records, arrays of records or scalars
   and optional fields. Only records can be nullable. The compiler maps TypeScript numbers to Go
   `float64`. Keep large IDs as strings.
@@ -262,7 +321,7 @@ rating in [BookRow.go.vue](apps/playground/src/BookRow.go.vue) for a live exampl
 
 | Module | Examples | Allowed project imports |
 | --- | --- | --- |
-| Native shared | `App.go.vue`, `reading.go.ts` | Other registered native sources, supported Vue APIs and paired runtime helpers |
+| Native shared | `App.go.vue`, `reading.go.ts` | Other registered native sources, supported Vue APIs, paired runtime helpers and the [Vuetify subset](#native-vuetify-subset) |
 | Ordinary shared JS | `app.ts`, `Layout.vue` | Shared modules including native sources and ordinary JS libraries |
 | Client only | `entry-client.ts`, `*.client.vue`, `*.client.ts`, `client/` | Shared and client modules, browser dependencies |
 | Server only | `entry-server.ts`, `*.server.ts`, `server/` | Shared and server modules, Node dependencies for the reference build |
@@ -403,6 +462,20 @@ and raw HTML fail generation.
 ## Benchmarks
 
 ### HTTP requests per second
+
+Run `npm run bench:dashboard` for the [dashboard benchmark](tests/rps/dashboard.mjs).
+Allow about 100 seconds after the builds. It compares a single production
+Node process running Vue and Vuetify SSR with the native dashboard binary
+using `GOMAXPROCS=4`. Both render the overview at `/` with eight holdings
+and a six-month chart. Each request includes fresh SSR, serialization of the
+hydration payload, page assembly and HTTP transfer. Fixture data and chart
+coordinates are already in memory. HTML is never cached.
+
+The [shared runner](tests/rps/http.mjs) verifies identical full response
+bodies before timing. The dashboard uses 1, 4, 16 and 64 connections and
+the same loopback client, warmup, alternating order and median reporting
+as the playground below. Neither benchmark loads browser assets or includes
+TLS, compression, external data access or browser hydration.
 
 Run `npm run bench:rps` from the workspace root. Allow about 2½ minutes after
 the builds. The [runner](tests/rps/bench.mjs) compares one production Node process

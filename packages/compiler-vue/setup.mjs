@@ -4,7 +4,8 @@ import { expect, expression, field, goType, resultBody } from './expressions.mjs
 import { member } from './flow.mjs'
 import { union, isLiteral, isOptional } from './types.mjs'
 import { recordCode } from './records.mjs'
-import { checkSource, clientOnly, formatModule } from './boundaries.mjs'
+import { checkSource, clientOnly, formatModule, vuetifyModule } from './boundaries.mjs'
+import { variants } from './vuetify.mjs'
 
 function check(condition, message, node) {
   if (condition) return
@@ -221,6 +222,12 @@ function readImport(node, env) {
     }
     check(spec.type === 'ImportSpecifier', 'Expected named imports')
     const symbol = spec.imported.name
+    if (source === vuetifyModule) {
+      check(!typeOnly && name === symbol && Object.hasOwn(variants, name) && !env.components[name],
+        `Unsupported native Vuetify component: ${name}`)
+      env.vuetify.add(name)
+      continue
+    }
     if (source === 'vue') {
       check(!typeOnly && ['computed', 'ref', 'watch'].includes(symbol), `Unsupported Vue API: ${symbol}`)
       env.apis.set(name, symbol)
@@ -310,6 +317,11 @@ function setupDeclaration(node, env) {
     return immediateWatch(init, env)
   }
   if (callee === 'defineProps') return defineProps(init, name, env)
+  if (callee === 'defineEmits') {
+    check(!name && !init.arguments.length && init.typeParameters?.params.length === 1,
+      'Only type-only defineEmits for browser events is supported')
+    return
+  }
   if (callee === 'defineOptions') {
     const options = init.arguments[0]
     const option = options?.properties?.[0]
@@ -389,7 +401,7 @@ export function prepareScripts(components, modules, models, imports) {
     const env = {
       ...common, name, filename: spec.filename, components, modules: shared,
       types: new Map(), scope: new Map(), members: new Map(), apis: new Map(),
-      children: new Set(), locals: [],
+      children: new Set(), vuetify: new Set(), locals: [],
     }
     for (const node of script(setup.content, setup.loc.start)) {
       at(spec.filename, node, () => {
@@ -398,7 +410,7 @@ export function prepareScripts(components, modules, models, imports) {
         else setupDeclaration(node, env)
       })
     }
-    const { props, members, locals, children, inheritAttrs } = env
+    const { props, members, locals, children, inheritAttrs, vuetify } = env
     if (children.has('ClientOnly') && !components.ClientOnly && !hasClientOnly) {
       // The initial browser render and both SSR targets use the fallback slot.
       hasClientOnly = true
@@ -407,7 +419,7 @@ export function prepareScripts(components, modules, models, imports) {
         source: '<script setup lang="ts">defineOptions({inheritAttrs:false})</script><template><slot name="fallback"/></template>',
       }])
     }
-    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs } }
+    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify } }
   }
   return { declarations, prepared }
 }

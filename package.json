@@ -17,9 +17,15 @@
     "test:compiler": "node --test packages/compiler-vue/*.test.mjs apps/playground/boundaries.test.mjs",
     "test:parity": "node --test packages/compiler-vue/ssr-parity.test.mjs",
     "check:upstream": "node packages/compiler-vue/upstream.mjs",
-    "test": "npm run typecheck && npm run test:compiler && npm run check:generated && npm run test:go && npm run build:go && npm --prefix apps/playground run build:server && node --test tests/*.test.mjs",
+    "test": "npm run typecheck && npm run test:compiler && npm run check:generated && npm run test:go && npm run build:go && npm --prefix apps/playground run build:server && node --test tests/*.test.mjs && npm run test:dashboard",
     "bench": "npm run generate && npm run build && sh scripts/go.sh test -run ^$ -bench BenchmarkRender ./apps/playground/native && NODE_ENV=production node tests/bench.mjs",
-    "bench:rps": "npm run generate && npm run build && sh scripts/go.sh build -o dist/rps ./tests/rps && NODE_ENV=production node tests/rps/bench.mjs"
+    "bench:rps": "npm run generate && npm run build && sh scripts/go.sh build -o dist/rps ./tests/rps && NODE_ENV=production node tests/rps/bench.mjs",
+    "bench:dashboard": "npm run build:dashboard && npm --prefix apps/dashboard run build:reference && sh scripts/go.sh build -o dist/rps ./tests/rps && NODE_ENV=production node tests/rps/dashboard.mjs",
+    "build:dashboard:client": "npm --prefix apps/dashboard run build:client",
+    "preview:dashboard:client": "npm --prefix apps/dashboard run preview",
+    "build:dashboard": "npm --prefix apps/dashboard run build && sh scripts/go.sh build -tags dashboard -o dist/dashboard ./apps/dashboard",
+    "preview:dashboard": "./dist/dashboard",
+    "test:dashboard": "npm --prefix apps/dashboard run typecheck && npm --prefix apps/dashboard run check:generated && npm run build:dashboard && sh scripts/go.sh test -tags dashboard ./apps/dashboard ./go/vuetify && npm --prefix apps/dashboard run build:reference && NODE_ENV=production node --test apps/dashboard/dashboard.test.mjs"
   },
   "devDependencies": {
     "playwright": "^1.56.1"

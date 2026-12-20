@@ -1,0 +1,315 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
+import Dashboard from './Dashboard.go.vue'
+import { initial, cash, portfolio, trend, money, ranges, type Position } from './data'
+import type { Portfolio } from './portfolio.go'
+
+const props = defineProps<{ initialState: Portfolio }>()
+const model = ref({ ...props.initialState })
+const holdings = ref(initial.map((p) => ({ ...p })))
+const funds = ref(cash)
+const dialog = ref('')
+const query = ref('')
+const ticker = ref('AAPL')
+const units = ref('')
+const side = ref('Buy')
+const error = ref('')
+const position = computed(() => holdings.value.find((p) => p.symbol === ticker.value)!)
+const results = computed(() =>
+  model.value.assets.filter((a) =>
+    (a.symbol + ' ' + a.name).toLowerCase().includes(query.value.toLowerCase().trim()),
+  ),
+)
+const title: Record<string, string> = {
+  trade: 'Add transaction',
+  asset: 'Asset details',
+  filter: 'Filter by type',
+  allocation: 'Asset allocation',
+  notifications: 'Notifications',
+  profile: 'Personal account',
+  search: 'Search assets',
+}
+const total = () => holdings.value.reduce((sum, p) => sum + p.price * p.units, funds.value)
+function refresh() {
+  const m = model.value
+  model.value = {
+    ...portfolio(holdings.value, funds.value, m.trades, m.trend.range),
+    page: m.page,
+    filter: m.filter,
+    hidden: m.hidden,
+    unread: m.unread,
+  }
+}
+function action(kind: string, value = '') {
+  const m = model.value
+  if (kind === 'menu') {
+    m.drawer = !m.drawer
+    return
+  }
+  m.drawer = false
+  dialog.value = ''
+  switch (kind) {
+    case 'page':
+      m.page = value
+      m.filter = 'All'
+      updateURL()
+      break
+    case 'range':
+      m.trend = trend(total(), value)
+      updateURL()
+      break
+    case 'privacy':
+      m.hidden = !m.hidden
+      updateURL()
+      break
+    case 'filterBy':
+      m.filter = value
+      updateURL()
+      break
+    case 'segment':
+      if (value === 'Cash') {
+        dialog.value = 'allocation'
+        break
+      }
+      m.page = 'Holdings'
+      m.filter = value
+      updateURL()
+      break
+    case 'export':
+      download()
+      break
+    default:
+      if (kind === 'asset') ticker.value = value
+      if (kind === 'search') query.value = ''
+      if (kind === 'notifications') m.unread = false
+      if (kind === 'trade') {
+        side.value = 'Buy'
+        units.value = ''
+        error.value = ''
+      }
+      dialog.value = kind
+  }
+}
+// Keep native pages addressable. The standalone client can run on a static host.
+function updateURL() {
+  if (!document.getElementById('portfolio')) return
+  const m = model.value
+  const url = new URL(m.page === 'Overview' ? '/' : '/' + m.page.toLowerCase(), location.origin)
+  if (m.trend.range !== '6M') url.searchParams.set('range', m.trend.range)
+  if (m.filter !== 'All') url.searchParams.set('filter', m.filter)
+  if (m.hidden) url.searchParams.set('hidden', '1')
+  if (url.href !== location.href) history.pushState(null, '', url)
+}
+function restoreURL() {
+  const url = new URL(location.href)
+  const page = url.pathname.slice(1)
+  const range = url.searchParams.get('range') ?? '6M'
+  Object.assign(model.value, {
+    page: page ? page.charAt(0).toUpperCase() + page.slice(1) : 'Overview',
+    trend: trend(total(), ranges.includes(range) ? range : '6M'),
+    filter: url.searchParams.get('filter') ?? 'All',
+    hidden: url.searchParams.get('hidden') === '1',
+    drawer: false,
+  })
+  dialog.value = ''
+}
+function record() {
+  const p = position.value
+  const n = Number(units.value)
+  const amount = Math.round(n * p.price * 100) / 100
+  if (!Number.isFinite(n) || n <= 0 || amount < 0.01 || n !== Number(n.toFixed(6))) {
+    error.value = 'Enter a positive quantity with up to 6 decimal places, worth at least $0.01.'
+    return
+  }
+  if (side.value === 'Buy' && amount > funds.value) {
+    error.value = 'Not enough cash for this purchase.'
+    return
+  }
+  if (side.value === 'Sell' && n > p.units) {
+    error.value = 'You cannot sell more than you hold.'
+    return
+  }
+  const sign = side.value === 'Buy' ? 1 : -1
+  p.units = Number((p.units + sign * n).toFixed(6))
+  funds.value = Number((funds.value - sign * amount).toFixed(2))
+  const m = model.value
+  m.trades = [
+    {
+      id: String(m.trades.length + 1),
+      symbol: p.symbol,
+      date: 'Jun 30, 2025',
+      action: side.value,
+      units: String(n),
+      price: money(p.price),
+      total: money(amount),
+    },
+    ...m.trades,
+  ]
+  refresh()
+  action('page', 'Transactions')
+}
+function toggle(p: Position) {
+  p.watched = !p.watched
+  refresh()
+}
+function downloadHoldings() {
+  action('page', 'Holdings')
+  download()
+}
+function download() {
+  const m = model.value
+  const rows =
+    m.page === 'Transactions'
+      ? [
+          ['Asset', 'Date', 'Action', 'Quantity', 'Price', 'Amount'],
+          ...m.trades.map((t) => [t.symbol, t.date, t.action, t.units, t.price, t.total]),
+        ]
+      : [
+          ['Asset', 'Name', 'Price', 'Quantity', 'Market value', 'Day change'],
+          ...m.assets
+            .filter(
+              (a) =>
+                (m.page === 'Watchlist' ? a.watched : a.units !== '0') &&
+                (m.filter === 'All' || a.group === m.filter),
+            )
+            .map((a) => [a.symbol, a.name, a.price, a.units, a.value, a.change]),
+        ]
+  const csv = rows.map((row) => row.map((v) => '"' + v.replaceAll('"', '""') + '"').join(',')).join('\r\n')
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+  link.download = 'verdant-' + m.page.toLowerCase() + '.csv'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+function keys(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    action('search')
+  }
+  if (e.key === 'Escape') model.value.drawer = false
+}
+function hover(event: PointerEvent) {
+  const chart = (event.target as Element).closest<HTMLElement>('.plot')
+  if (!chart || model.value.hidden) return
+  const rect = chart.getBoundingClientRect()
+  const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+  const data = model.value.trend
+  const price = data.samples[Math.round(fraction * (data.samples.length - 1))]!
+  chart.style.setProperty('--cursor', fraction * 100 + '%')
+  chart.style.setProperty(
+    '--tip',
+    Math.min(1 - 54 / rect.width, Math.max(54 / rect.width, fraction)) * 100 + '%',
+  )
+  chart.dataset.value = money(price)
+}
+onMounted(() => {
+  window.addEventListener('keydown', keys)
+  if (document.getElementById('portfolio')) window.addEventListener('popstate', restoreURL)
+})
+onUnmounted(() => {
+  window.removeEventListener('keydown', keys)
+  window.removeEventListener('popstate', restoreURL)
+})
+</script>
+
+<template>
+  <div @pointermove="hover">
+    <Dashboard v-bind="model" @action="action" />
+    <VDialog v-if="dialog" :model-value="true" max-width="420" @update:model-value="dialog = ''">
+      <VCard class="popup">
+        <div class="section-title">
+          <h2>{{ title[dialog] }}</h2>
+          <VBtn variant="text" class="small-icon" aria-label="Close" @click="dialog = ''"
+            ><i class="ico close"></i
+          ></VBtn>
+        </div>
+        <template v-if="dialog === 'search'">
+          <input v-model="query" autofocus aria-label="Asset search" placeholder="Search by name or symbol" />
+          <button v-for="a in results" :key="a.symbol" class="choice" @click="action('asset', a.symbol)">
+            <VAvatar :class="['token', a.symbol]"><i></i></VAvatar>{{ a.name }}<small>{{ a.symbol }}</small>
+          </button>
+          <p v-if="!results.length">No matching assets.</p>
+        </template>
+        <template v-else-if="dialog === 'trade'">
+          <form @submit.prevent="record">
+            <label
+              >Transaction type<select v-model="side">
+                <option>Buy</option>
+                <option>Sell</option>
+              </select></label
+            >
+            <label
+              >Asset<select v-model="ticker">
+                <option v-for="p in holdings" :key="p.symbol" :value="p.symbol">
+                  {{ p.symbol }} · {{ p.name }}
+                </option>
+              </select></label
+            >
+            <label
+              >Quantity<input v-model="units" type="number" step="any" min="0" placeholder="0.00" required
+            /></label>
+            <p>
+              {{
+                side === 'Buy' ? 'Available cash · ' + money(funds) : 'Available units · ' + position.units
+              }}
+            </p>
+            <div class="choice">
+              Total<strong>{{ money(Number(units) * position.price) }}</strong>
+            </div>
+            <p v-if="error" role="alert">{{ error }}</p>
+            <VBtn type="submit" class="primary-btn" variant="flat">Save transaction</VBtn>
+            <small>Simulated trades last until you reload this page.</small>
+          </form>
+        </template>
+        <template v-else-if="dialog === 'asset'">
+          <div class="choice">
+            <VAvatar :class="['token', ticker]"><i></i></VAvatar>{{ position.name
+            }}<strong>{{ ticker }}</strong>
+          </div>
+          <div class="choice">
+            Price<strong>{{ money(position.price) }}</strong>
+          </div>
+          <div class="choice">
+            Quantity<strong>{{ model.hidden ? '•••' : position.units }}</strong>
+          </div>
+          <div class="choice">
+            Market value<strong>{{ model.hidden ? '•••' : money(position.price * position.units) }}</strong>
+          </div>
+          <VBtn variant="text" @click="toggle(position)">{{
+            position.watched ? 'Remove from watchlist' : 'Add to watchlist'
+          }}</VBtn>
+          <VBtn class="primary-btn" variant="flat" @click="action('trade')">Add transaction</VBtn>
+        </template>
+        <template v-else-if="dialog === 'allocation'">
+          <div v-for="s in model.segments" :key="s.name" class="choice">
+            <i :style="{ background: s.color }"></i>{{ s.name }} · {{ s.share
+            }}<strong>{{ model.hidden ? '•••' : s.value }}</strong>
+          </div>
+        </template>
+        <template v-else-if="dialog === 'filter'">
+          <button
+            v-for="group in ['All', 'Stocks', 'ETFs', 'Crypto']"
+            :key="group"
+            class="choice"
+            @click="action('filterBy', group)"
+          >
+            {{ group }}<strong v-if="model.filter === group">✓</strong>
+          </button>
+        </template>
+        <template v-else-if="dialog === 'notifications'">
+          <p>June 30, 2025</p>
+          <p>Your June portfolio summary is ready. Download a CSV of your holdings to review the month.</p>
+          <VBtn class="primary-btn" variant="flat" @click="downloadHoldings">Download holdings</VBtn>
+        </template>
+        <template v-else>
+          <div class="choice"><VAvatar class="person">JD</VAvatar>Jamie Davis</div>
+          <p>Personal demo portfolio · USD</p>
+          <VBtn class="primary-btn" variant="flat" @click="action('privacy')"
+            >{{ model.hidden ? 'Show' : 'Hide' }} balances</VBtn
+          >
+        </template>
+      </VCard>
+    </VDialog>
+  </div>
+</template>

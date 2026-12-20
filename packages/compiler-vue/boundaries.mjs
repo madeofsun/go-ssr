@@ -5,6 +5,7 @@ import { clientOnly, projectClientOnly } from './client-only.mjs'
 export { clientOnly }
 
 export const formatModule = '@vue-go/runtime/format'
+export const vuetifyModule = 'vuetify/components'
 
 const clean = id => id.replaceAll('\\', '/').split(/[?#]/)[0]
 const serverAPI = id => isBuiltin(id) || id.startsWith('node:') ||
@@ -30,7 +31,7 @@ function checkEdge(filename, target, location, resolved = false) {
   if (to !== 'shared' && to !== from) {
     fail(`${from} code cannot import ${to}-only module ${target}`)
   }
-  if (!resolved && nativeSource(filename) && !['vue', formatModule, clientOnly].includes(target)) {
+  if (!resolved && nativeSource(filename) && !['vue', formatModule, clientOnly, vuetifyModule].includes(target)) {
     if (!target.startsWith('.')) {
       fail(`Unsupported import: shared dependency ${target} needs a paired Go implementation`)
     }

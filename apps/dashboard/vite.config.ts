@@ -1,0 +1,31 @@
+import { readFileSync } from 'node:fs'
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import { vueGoBoundaries } from '@vue-go/compiler-vue'
+
+export default defineConfig({
+  plugins: [
+    vueGoBoundaries(),
+    vue(),
+    {
+      name: 'dashboard-notices',
+      generateBundle() {
+        const licenses = [
+          'vue/LICENSE',
+          'vuetify/LICENSE.md',
+          'lucide-static/LICENSE',
+          'simple-icons/LICENSE.md',
+          '@fontsource-variable/inter/LICENSE',
+        ]
+        const source = licenses
+          .map(
+            (file) => file + '\n' + readFileSync(new URL('./node_modules/' + file, import.meta.url), 'utf8'),
+          )
+          .join('\n\n')
+        this.emitFile({ type: 'asset', fileName: 'assets/NOTICES.txt', source })
+      },
+    },
+  ],
+  define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },
+  ssr: { noExternal: ['vuetify'] },
+})

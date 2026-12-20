@@ -11,6 +11,7 @@ import { prepareScripts } from './setup.mjs'
 import { condition, display, expect, expression, field } from './expressions.mjs'
 import { branch } from './flow.mjs'
 import { localRecords, recordFields } from './spread.mjs'
+import { vuetifyProps } from './vuetify.mjs'
 export { vueGoBoundaries } from './boundaries.mjs'
 
 const quote = JSON.stringify
@@ -344,6 +345,13 @@ function component(name, spec, components, models, imports) {
     if (!target || !identifier(parent, '_parent') || (slotted && !(slotDepth && identifier(slotted, '_scopeId')))) {
       throw new Error('Expected a static component')
     }
+    if (setup?.vuetify.has(target)) {
+      if (scopeID) throw new Error('Native Vuetify components require unscoped styles')
+      const { variant, attrs } = vuetifyProps(target, props, slots, attributes(scope, models, imports))
+      const provided = slotTable(slots, scope)
+      imports.add('vue-go-ssr/go/vuetify')
+      return emit(`vuetify.${target}(out, ${quote(variant)}, ${attrs}, ${provided})`)
+    }
     const { args, inherited } = inputs(props, scope, target)
     const provided = slotTable(slots, scope)
     const childSetup = components[target].setup
@@ -451,7 +459,9 @@ function component(name, spec, components, models, imports) {
         const { id, init } = node.declarations[0]
         if (!calls(init, '_resolveComponent')) throw new Error('Unsupported SSR declaration')
         const target = init.arguments[0].value
-        if (!Object.hasOwn(components, target) || (setup && !setup.children.has(target))) throw new Error(`Unknown component ${target}`)
+        if (!setup?.vuetify.has(target) && (!Object.hasOwn(components, target) || (setup && !setup.children.has(target)))) {
+          throw new Error(`Unknown component ${target}`)
+        }
         children.set(id.name, target)
       } else if (node.type === 'IfStatement') {
         const guard = condition(node.test, scope, models, imports)

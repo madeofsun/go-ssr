@@ -74,7 +74,7 @@ func worker(url string, size int64, start, end time.Time, results chan<- []time.
 
 func main() {
 	port := flag.Int("port", 0, "local benchmark port (zero starts the server)")
-	books := flag.Int("books", 3, "page size")
+	path := flag.String("path", "/", "request path on the local server")
 	size := flag.Int64("bytes", 0, "expected body size")
 	concurrency := flag.Int("c", 1, "concurrent requests")
 	duration := flag.Duration("duration", 3*time.Second, "measurement window")
@@ -88,7 +88,10 @@ func main() {
 	if *duration <= 0 || *concurrency <= 0 || *size <= 0 {
 		log.Fatal("duration, concurrency and expected bytes must be positive")
 	}
-	url := fmt.Sprintf("http://127.0.0.1:%d/%d", *port, *books)
+	if len(*path) == 0 || (*path)[0] != '/' {
+		log.Fatal("request path must begin with /")
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d%s", *port, *path)
 	results := make(chan []time.Duration, *concurrency)
 	start := time.Now().Add(time.Second)
 	end := start.Add(*duration)
