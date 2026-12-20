@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --outDir dist/client && vite build --ssr src/entry-server.ts --outDir dist/server",
+    "build": "npm run build:client && npm run build:server",
+    "build:client": "vite build --outDir dist/client",
+    "build:server": "vite build --ssr src/entry-server.ts --outDir dist/server",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
@@ -14,6 +16,7 @@
     "@vitejs/plugin-vue": "^6.0.3",
     "typescript": "~5.9.3",
     "vite": "^8.0.0",
-    "vue-tsc": "^3.2.0"
+    "vue-tsc": "^3.2.0",
+    "@vue-go/compiler-vue": "workspace:*"
   }
 }

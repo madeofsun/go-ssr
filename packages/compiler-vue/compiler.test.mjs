@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { createSSRApp } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import { compile } from './index.mjs'
+
+function generate(template) {
+  return compile({
+    packageName: 'main',
+    records: { Entry: { heading: 'string', active: 'bool' } },
+    components: {
+      List: {
+        filename: 'List.vue',
+        source: `<template>${template}</template>`,
+        bindings: { entries: '[]Entry', title: 'string' },
+      },
+    },
+  })
+}
+
+test('a different template compiles to executable Go matching Vue SSR', async t => {
+  const template = `<section :title="title">
+    <h2>Items &amp; totals ({{ entries.length }})</h2>
+    <p v-for="entry in entries" :key="entry.heading">
+      <b v-if="entry.active" :title="entry.heading">{{ entry.heading }}: {{ entry.heading.length }}</b>
+      <i v-else>Hidden</i>
+    </p>
+  </section>`
+  const state = {
+    title: '',
+    entries: [{ heading: '🌍<&', active: true }, { heading: 'other', active: false }],
+  }
+  const expected = await renderToString(createSSRApp({ template, props: ['title', 'entries'] }, state))
+  const dir = mkdtempSync(join(tmpdir(), 'vue-go-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const generated = join(dir, 'list.go')
+  writeFileSync(generated, generate(template))
+  const file = join(dir, 'main.go')
+  writeFileSync(file, `package main
+    import "fmt"
+    import "vue-go-ssr/go/ssr"
+
+    type Entry struct { Heading string; Active bool }
+    func main() {
+      var out ssr.Buffer
+      renderList(&out, ListBindings{Entries: []Entry{{"🌍<&", true}, {"other", false}}})
+      fmt.Print(out.String())
+    }
+  `)
+  const html = execFileSync('sh', ['scripts/go.sh', 'run', file, generated], { encoding: 'utf8' })
+  assert.equal(html, expected)
+})
+
+test('literal content cannot introduce unused Go imports or loop indices', () => {
+  const go = generate('<div v-for="entry in entries">strconv. [i0]</div>')
+  assert.match(go, /for range ctx.Entries/)
+  assert.doesNotMatch(go, /"strconv"/)
+})
+
+for (const [source, error] of [
+  ['<p>{{ missing }}</p>', /Unknown field ListBindings.missing/],
+  ['<p v-if="title">Text</p>', /Expected bool, got string/],
+  ['<p>{{ title.toUpperCase() }}</p>', /Unsupported expression: CallExpression/],
+  ['<p v-html="title" />', /1:14: Unsupported directive v-html/],
+  ['<p :[title]="title" />', /static attribute name/],
+  ['<p v-for="(row, index) in entries">{{ index }}</p>', /one item binding/],
+  ['<Other />', /Unknown component Other/],
+]) {
+  test(`reject ${source}`, () => {
+    assert.throws(() => generate(source), err => {
+      assert.match(err.message, /^List.vue:/)
+      assert.match(err.message, error)
+      return true
+    })
+  })
+}

@@ -6,14 +6,18 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "generate": "node apps/playground/generate.mjs",
+    "check:generated": "node apps/playground/generate.mjs --check",
     "build": "npm --prefix apps/playground run build",
     "typecheck": "npm --prefix apps/playground run typecheck",
     "preview": "node apps/playground/preview.mjs",
-    "test": "npm run typecheck && npm run build && npm run test:go && npm run build:go && node --test tests/*.test.mjs",
-    "build:go": "sh scripts/go.sh build -tags playground -o dist/playground .",
+    "build:go": "npm run generate && npm --prefix apps/playground run build:client && sh scripts/go.sh build -tags playground -o dist/playground .",
     "preview:go": "./dist/playground",
     "test:go": "sh scripts/go.sh test ./...",
-    "bench": "npm run build && sh scripts/go.sh test -run ^$ -bench BenchmarkRender ./apps/playground/native && NODE_ENV=production node tests/bench.mjs"
+    "test:compiler": "node --test packages/compiler-vue/*.test.mjs",
+    "test": "npm run typecheck && npm run test:compiler && npm run check:generated && npm run test:go && npm run build:go && npm --prefix apps/playground run build:server && node --test tests/*.test.mjs",
+    "bench": "npm run generate && npm run build && sh scripts/go.sh test -run ^$ -bench BenchmarkRender ./apps/playground/native && NODE_ENV=production node tests/bench.mjs",
+    "bench:rps": "npm run generate && npm run build && sh scripts/go.sh build -o dist/rps ./tests/rps && NODE_ENV=production node tests/rps/bench.mjs"
   },
   "devDependencies": {
     "playwright": "^1.56.1"

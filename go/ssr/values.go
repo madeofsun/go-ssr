@@ -29,3 +29,16 @@ func (o *Optional[T]) UnmarshalJSON(data []byte) error {
 	*o = Optional[T]{Present: true, Value: value}
 	return nil
 }
+
+// IsNull implements strict comparison to null. A missing key is undefined.
+func IsNull[T any](o Optional[*T]) bool {
+	return o.Present && o.Value == nil
+}
+
+// OrString implements nullish coalescing for optional nullable strings.
+func OrString(o Optional[*string], fallback string) string {
+	if o.Present && o.Value != nil {
+		return *o.Value
+	}
+	return fallback
+}

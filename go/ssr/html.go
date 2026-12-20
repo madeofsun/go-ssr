@@ -54,3 +54,14 @@ func (b *Buffer) BoolAttr(name string, enabled bool) {
 		b.WriteString(name)
 	}
 }
+
+// MergedAttr matches Vue's ssrRenderAttrs for a string in a merged props object.
+// Direct ssrRenderAttr bindings keep the quotes even when the value is empty.
+func (b *Buffer) MergedAttr(name, value string) {
+	if value == "" {
+		b.WriteByte(' ')
+		b.WriteString(name)
+		return
+	}
+	b.Attr(name, value)
+}
