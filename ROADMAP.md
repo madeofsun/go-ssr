@@ -5,8 +5,8 @@ uses a [shared sequential loader](README.md#sequential-async-loaders) on Go
 and in the browser. The compiler forwards the request context automatically.
 Vue reuses the SSR snapshot and the browser refreshes on navigation.
 
-**Remaining in iteration 9** — Scoped deadlines, cancellable timers, expanded
-concurrency safety checks, dashboard integration of parallel queries and benchmarks.
+**Remaining in iteration 9** — Expanded concurrency safety checks, compiler
+diagnostics, dashboard integration of parallel queries and benchmarks.
 
 ## Direction
 
@@ -39,6 +39,7 @@ concurrency safety checks, dashboard integration of parallel queries and benchma
 | 9.1–9.2 · Context and sequential await | Implicit per-invocation context, typed async functions, nested awaits in sequence and error propagation | [Compiler](packages/compiler-vue/loaders.mjs), [JS runtime](packages/runtime/async.mjs), [Go tests](packages/compiler-vue/loaders.test.mjs), [Vite tests](apps/playground/platform/boundaries.test.mjs) |
 | 9.3 · Error handling | Nested try/catch, typed cancellation and timeout checks, rethrows and synchronous finally | [Error handling](README.md#recovering-from-loader-errors), [cleanup fixture](tests/fixtures/cleanup.go.ts), [Go cleanup checks](packages/compiler-vue/testdata/loaders_test.go) |
 | 9.4 · Parallel groups | Named tasks, typed results, nested scopes, sibling cancellation and cleanup before error propagation | [Usage](README.md#parallel-loaders), [Go runtime](go/routine/parallel.go), [JS runtime](packages/runtime/async.mjs), [shared fixture](tests/fixtures/parallel.go.ts) |
+| 9.5 · Deadlines and delays | Cancellable sleep, typed timeout callbacks, inherited cancellation and recovery in a live parent | [Usage](README.md#deadlines-and-delays), [Go runtime](go/routine/time.go), [JS runtime](packages/runtime/async.mjs), [shared fixture](tests/fixtures/timers.go.ts) |
 
 ## Support today
 
@@ -62,7 +63,7 @@ Others still need explicit diagnostics.
 | Data | Strings, booleans, binary64 numbers, records, optional scalars, objects and arrays, nullable objects, required arrays defaulted to `[]`, simple optional chaining, lazy coalescing, guarded reads, UTF-16 length, paired number and UTC formatting | Arbitrary unions, user-defined type guards and locale-aware formatting. Arrays are always non-nullable. Use strings for large IDs |
 | Boundaries | Native language opt-in via `*.go.ts` and `*.go.vue`, shared, client and server import checks, [local ClientOnly imports](README.md#client-only-components) with fallback slots and explicitly paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
 | Requests | [Shared typed queries](README.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | GET only, fixed local API paths, required string parameters and named record responses. No writes, shared cache or authentication forwarding |
-| Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, recovery and synchronous cleanup | Same-module calls only. Parallel tasks require static names and zero-argument async arrows. No arbitrary throws, async cleanup, timers, async setup, server prefetch, Suspense or streaming |
+| Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, `Routine.sleep`, `Routine.withTimeout`, recovery and synchronous cleanup | Same-module calls only. Parallel tasks require static names. Task and timeout callbacks require zero-argument async arrows. No arbitrary throws, async cleanup, raw timers, async setup, server prefetch, Suspense or streaming |
 | Tooling | Production builds, type checks, generated-source consistency checks, local preview and benchmarks | Automatic module discovery, full source mapping, HMR and a development server |
 
 ## How we compare with Vue
@@ -168,11 +169,15 @@ that waits for every started callback, including on failure.
   AbortController and wait for all started tasks in JS. Assemble the result
   in declaration order even when callbacks finish in reverse order.
 
-#### Planned deadlines and delays
+#### Implemented deadlines and delays
 
 - Use `Routine.sleep` for cancellable delays and `Routine.withTimeout` for a
   scoped child deadline. Inject the child context into the timeout callback.
-  Always release the timer on exit.
+  Always release the timer on exit. Accept whole milliseconds from 0 through
+  2,147,483,647. Zero skips the delay or expires the deadline before entry.
+- Wait for cleanup after expiration. Reject late success even if the callback
+  catches cancellation. Test recovery outside the child scope, cancellation
+  of a blocked query and nested deadlines around parallel groups.
 
 #### Implemented errors and cleanup
 

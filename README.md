@@ -217,9 +217,9 @@ export async function resolveName(key: string): Promise<string> {
   module. Return annotations are optional when the compiler can infer one type.
   Use `await` in a `const` initializer, standalone statement or `return await`.
   For a nested expression, await into a local first. Guards may return early.
-  Stored promises, raw Promise helpers, timers and shared mutations are rejected.
-- Rendering stays synchronous. Scoped deadlines and timers are planned for
-  later steps in iteration 9.
+  Stored promises, raw Promise helpers, raw timers and shared mutations are rejected.
+- Rendering stays synchronous. Apply [deadlines and delays](#deadlines-and-delays)
+  inside loaders.
 
 The [shared fixture](tests/fixtures/sequential.go.ts) runs in
 [generated Go](packages/compiler-vue/loaders.test.mjs) and
@@ -277,6 +277,49 @@ The [parallel fixture](tests/fixtures/parallel.go.ts) runs in
 [generated Go](packages/compiler-vue/testdata/parallel_test.go) and
 [both Vite builds](apps/playground/platform/boundaries.test.mjs).
 
+### Deadlines and delays
+
+Use `await Routine.sleep(ms)` for a cancellable delay and
+`await Routine.withTimeout(ms, async () => ...)` to give an operation a
+deadline. This example retries a timed-out lookup once. Cancelling the parent
+during the delay prevents the retry.
+
+```ts
+import { Routine } from '@vue-go/runtime/async'
+
+export async function readWithRetry(key: string): Promise<Item> {
+  try {
+    return await Routine.withTimeout(250, async () => await read(key))
+  } catch (error) {
+    if (!Routine.isTimeout(error)) throw error
+  }
+  await Routine.sleep(50)
+  return await Routine.withTimeout(500, async () => await read(key))
+}
+```
+
+- Durations are whole milliseconds from 0 through 2,147,483,647. The compiler
+  rejects invalid literals. Both runtimes check computed durations. A zero
+  sleep completes immediately. A zero timeout skips the callback and fails
+  with a timeout.
+- Use a zero-argument async arrow. The compiler supplies a child context and
+  infers the result type, including `void`. Inside the callback,
+  `Routine.CTX().cancelled` observes that child. A shorter parent deadline
+  still applies to every nested operation.
+- On expiry, the child cancels its pending sleeps, queries and parallel groups.
+  The caller waits for the callback and its cleanup to finish. A late value
+  cannot override expiry. Catch the timeout **outside** the callback to
+  recover in a live parent. Inside a parallel task, handling a timeout there
+  lets siblings continue.
+- Cancellation is cooperative. Blocking code can delay the timer or cleanup.
+  [Go](go/routine/time.go) uses `context.WithTimeout` in the current goroutine.
+  [JS](packages/runtime/async.mjs) aborts the child signal with `TimeoutError`.
+  Both runtimes release timers when the operation exits.
+
+The [timer fixture](tests/fixtures/timers.go.ts) exercises the same loaders
+with simulated time in [Go](packages/compiler-vue/testdata/timers_test.go)
+and [both Vite builds](apps/playground/platform/boundaries.test.mjs).
+
 ### Recovering from loader errors
 
 Use `try/catch` around an awaited operation. A catch can return a fallback,
@@ -288,7 +331,7 @@ import { Routine } from '@vue-go/runtime/async'
 
 export async function optionalItem(key: string): Promise<Item | null> {
   try {
-    return await read(key)
+    return await Routine.withTimeout(250, async () => await read(key))
   } catch (error) {
     if (Routine.isTimeout(error)) return null
     throw error
@@ -386,8 +429,8 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
   string formatting, arithmetic, ternaries and the record filter in
   [visibleBooks](apps/playground/src/reading.go.ts). Filter predicates must be
   single-parameter expression arrows. Shared modules can export interfaces and
-  pure functions, queries, [sequential loaders](#sequential-async-loaders)
-  and [parallel groups](#parallel-loaders).
+  pure functions, queries, [sequential loaders](#sequential-async-loaders),
+  [parallel groups](#parallel-loaders) and [deadlines and delays](#deadlines-and-delays).
   Transitive imports are unsupported.
 - Native expressions support a small selection of standard JS operations, including
   string and array `.length` and record-array `.filter()`. Calls such as
