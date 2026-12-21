@@ -1,20 +1,19 @@
 import { NodeTypes } from '@vue/compiler-dom'
 import { camelize, capitalize } from '@vue/shared'
 import { walkIdentifiers } from 'vue/compiler-sfc'
+import { failure } from './diagnostics.mjs'
 
 export const clientOnly = '@vue-go/runtime/ClientOnly.vue'
 
 // Both server compilers consume the same SFC projection. The browser keeps
 // the original template, including Vue's normal prop and event type checks.
-export function projectClientOnly(filename, source, program, template) {
+export function projectClientOnly(source, program, template) {
   const imports = new Set()
   const widgets = new Map()
   const erase = []
   let wrapper = false
   function fail(node, message) {
-    const { line, column } = node.loc.start
-    const col = typeof node.type === 'string' ? column + 1 : column
-    throw new Error(`${filename}:${line}:${col}: ${message}`)
+    throw failure(node, message)
   }
 
   for (const node of program.body) {

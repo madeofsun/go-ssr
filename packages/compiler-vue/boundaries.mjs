@@ -2,6 +2,7 @@ import { isBuiltin } from 'node:module'
 import { posix as path } from 'node:path'
 import { babelParse, parse } from 'vue/compiler-sfc'
 import { clientOnly, projectClientOnly } from './client-only.mjs'
+import { diagnose, failure } from './diagnostics.mjs'
 export { clientOnly }
 
 export const formatModule = '@vue-go/runtime/format'
@@ -29,7 +30,10 @@ const nativeSource = filename => /\.go\.(ts|vue)$/.test(clean(filename))
 export function checkEdge(filename, target, location, resolved = false) {
   const from = side(filename)
   const to = side(target)
-  const fail = reason => { throw new Error(`${filename}:${location}: ${reason}`) }
+  const fail = reason => {
+    if (typeof location === 'string') throw new Error(`${filename}:${location}: ${reason}`)
+    throw failure(location, reason, 'Keep platform dependencies in the matching client or server entry point.')
+  }
   if (to !== 'shared' && to !== from) {
     fail(`${from} code cannot import ${to}-only module ${target}`)
   }
@@ -46,12 +50,16 @@ export function checkEdge(filename, target, location, resolved = false) {
 // Inspect original TS before Vite can erase type imports or tree-shake an edge.
 // Walk nested functions as well as top-level imports and re-exports.
 export function checkSource(filename, source, requiredExtension) {
+  return diagnose(filename, source, () => inspectSource(filename, source, requiredExtension))
+}
+
+function inspectSource(filename, source, requiredExtension) {
   const native = nativeSource(filename)
   if (native || requiredExtension) {
     const kind = side(filename)
-    if (kind !== 'shared') throw new Error(`${filename}:1:1: Cannot compile a ${kind}-only module as shared Go`)
+    if (kind !== 'shared') throw new Error(`Cannot compile a ${kind}-only module as shared Go`)
     if (requiredExtension && !filename.endsWith('.go.' + requiredExtension)) {
-      throw new Error(`${filename}:1:1: Native compilation requires a *.go.${requiredExtension} file`)
+      throw new Error(`Native compilation requires a *.go.${requiredExtension} file`)
     }
   }
   const blocks = []
@@ -63,7 +71,7 @@ export function checkSource(filename, source, requiredExtension) {
     if (native && descriptor.template?.ast) visitTemplate(descriptor.template.ast)
     for (const block of [descriptor.script, descriptor.scriptSetup]) {
       if (!block) continue
-      if (block.src) checkEdge(filename, block.src, block.loc.start.line + ':1')
+      if (block.src) checkEdge(filename, block.src, block)
       const { line, column, offset } = block.loc.start
       blocks.push({ code: block.content, startLine: line, startColumn: column - 1, startIndex: offset,
         lang: block.lang, template: native && block === descriptor.scriptSetup ? descriptor.template : null })
@@ -73,23 +81,21 @@ export function checkSource(filename, source, requiredExtension) {
   function visitTemplate(node) {
     for (const prop of node.props ?? []) {
       for (const exp of [prop.arg, prop.exp, ...Object.values(prop.forParseResult ?? {})]) {
-        if (exp?.ast) visit(exp.ast, exp.loc.start)
+        if (exp?.ast) visit(exp.ast, exp)
       }
     }
-    if (node.content?.ast) visit(node.content.ast, node.content.loc.start)
+    if (node.content?.ast) visit(node.content.ast, node.content)
     for (const child of node.children ?? []) visitTemplate(child)
   }
 
-  function visit(node, templateLocation) {
+  function visit(node, templateExpression) {
     if (!node?.type || projection.imports.has(node)) return
-    const location = () => templateLocation
-      ? `${templateLocation.line}:${templateLocation.column}`
-      : `${node.loc.start.line}:${node.loc.start.column + 1}`
+    const location = templateExpression ?? node
     if (native && (node.type === 'ClassDeclaration' || node.type === 'ClassExpression')) {
-      throw new Error(`${filename}:${location()}: Classes are forbidden in shared Go code. Use an interface and separate functions.`)
+      throw failure(location, 'Classes are forbidden in shared Go code. Use an interface and separate functions.')
     }
     if (native && node.type === 'NewExpression') {
-      throw new Error(`${filename}:${location()}: Constructor calls are unsupported in shared Go code. Use a record literal or a paired helper.`)
+      throw failure(location, 'Constructor calls are unsupported in shared Go code. Use a record literal or a paired helper.')
     }
     let specifier
     if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)) {
@@ -101,25 +107,25 @@ export function checkSource(filename, source, requiredExtension) {
       const fn = node.callee
       if (fn.type === 'Import' || fn.name === 'require') specifier = node.arguments[0]
       if (native && fn.object?.type === 'MetaProperty' && fn.property?.name?.startsWith('glob')) {
-        throw new Error(`${filename}:${location()}: Use explicit imports instead of import.meta.glob`)
+        throw failure(location, 'Use explicit imports instead of import.meta.glob')
       }
     }
     if (specifier?.type === 'StringLiteral') {
-      checkEdge(filename, specifier.value, location())
+      checkEdge(filename, specifier.value, location)
     } else if (native && specifier) {
-      throw new Error(`${filename}:${location()}: Expected a literal module path`)
+      throw failure(location, 'Expected a literal module path')
     }
     for (const child of Object.values(node)) {
       if (Array.isArray(child)) {
-        for (const item of child) visit(item, templateLocation)
-      } else if (child?.type) visit(child, templateLocation)
+        for (const item of child) visit(item, templateExpression)
+      } else if (child?.type) visit(child, templateExpression)
     }
   }
   for (const { code, lang, template, ...position } of blocks) {
     const plugins = ['typescript']
     if (lang === 'tsx' || lang === 'jsx') plugins.push('jsx')
     const { program } = babelParse(code, { sourceType: 'module', plugins, ...position })
-    if (template) projection = projectClientOnly(filename, source, program, template)
+    if (template) projection = projectClientOnly(source, program, template)
     visit(program)
   }
   return projection

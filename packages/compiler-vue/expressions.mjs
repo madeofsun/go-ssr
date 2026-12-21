@@ -1,6 +1,7 @@
 import { baseType, expect, field, goType, isArray, isLiteral, isOptional, isRecord, optionalScalar, union } from './types.mjs'
 import { branch, logical, member, predicate, presence } from './flow.mjs'
 import { arrayValue, objectValue } from './spread.mjs'
+import { located } from './diagnostics.mjs'
 export { expect, field, goType } from './types.mjs'
 export const contextAccess = Symbol('routine context read')
 
@@ -29,6 +30,14 @@ export function condition(node, scope, models, imports) {
 }
 
 export function expression(node, scope, models, imports, asCondition = false, declared) {
+  try {
+    return evaluate(node, scope, models, imports, asCondition, declared)
+  } catch (error) {
+    throw located(error, node)
+  }
+}
+
+function evaluate(node, scope, models, imports, asCondition, declared) {
   const sub = (child, hint) => expression(child, scope, models, imports, false, hint)
   const test = child => condition(child, scope, models, imports)
   const read = binding => scope.get(binding) ?? binding

@@ -3,6 +3,7 @@ import { asyncModule } from './boundaries.mjs'
 import { condition, contextAccess, expression } from './expressions.mjs'
 import { branch } from './flow.mjs'
 import { inferredRecord } from './spread.mjs'
+import { failure, located } from './diagnostics.mjs'
 import { allows, baseType, expect, field, goType, isLiteral, union } from './types.mjs'
 
 // Only edit nodes accepted by the same pass that generates the Go function.
@@ -46,12 +47,8 @@ export function loaderEdits(source, filename) {
   }
 }
 
-function requireNode(ok, node, message) {
-  if (!ok) {
-    const error = new Error(message)
-    error.loc = node.loc.start
-    throw error
-  }
+function requireNode(ok, node, message, hint) {
+  if (!ok) throw failure(node, message, hint)
 }
 
 // A context is a lexical capability, never a serializable value. Only a
@@ -89,7 +86,8 @@ function milliseconds(node, bindings, env) {
   requireNode(literal === undefined || (Number.isInteger(literal) && literal >= 0 && literal <= 2147483647),
     node, 'Expected integer milliseconds from 0 to 2147483647')
   const value = expression(node, bindings, env.models, env.imports, false, 'float64')
-  requireNode(value.type === 'int' || value.type === 'float64', node, 'Expected a number of milliseconds')
+  requireNode(value.type === 'int' || value.type === 'float64', node, 'Expected a number of milliseconds',
+    'Pass a whole number from 0 to 2147483647.')
   return expect(value, 'float64')
 }
 
@@ -226,7 +224,8 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
     }
     const call = node.argument
     requireNode(call.callee?.object?.name !== 'Promise', call,
-      'Raw Promise helpers are unsupported. Use await or Routine.parallel with named callbacks')
+      'Raw Promise helpers are unsupported. They bypass routine cancellation.',
+      'Await calls in sequence or use await Routine.parallel({ name: async () => await load() }).')
     requireNode(!['setTimeout', 'setInterval'].includes(call.callee?.name), call,
       'Raw timers are forbidden. Use await Routine.sleep(ms) or Routine.withTimeout(ms, async () => ...)')
     const method = routineMethod(call, bindings)
@@ -235,7 +234,8 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
     const target = call.callee?.type === 'Identifier' && bindings.get(call.callee.name)
     requireNode(call.type === 'CallExpression' && target?.type === 'async' &&
       !call.typeParameters && !call.callee.extra?.parenthesized, node,
-      'Await a previously declared query or async loader call directly')
+      'Await a previously declared query or async loader call directly',
+      'Declare the loader above its caller in the same *.go.ts file and use await load(...).')
     requireNode(target.params.length === call.arguments.length, call,
       `Expected ${target.params.length} argument(s) to ${call.callee.name}. Context is supplied automatically`)
     const inputs = call.arguments.map((arg, index) => {
@@ -265,14 +265,13 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
     result ??= type
     requireNode((result === 'void') === (type === 'void'), current, 'Expected a matching Promise<void> result')
     if (!declared && type !== result) result = union([result, type])
-    const location = current.loc.start
+    const location = current
     lines.push(() => {
       let code
       try {
         if (result !== 'void') code = expect(value, result)
       } catch (error) {
-        error.loc = location
-        throw error
+        throw located(error, location)
       }
       return success(inner, code)
     })
@@ -426,8 +425,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
     }
     requireNode(result && !isLiteral(result), fn, 'Declare the loader result with Promise<T>')
   } catch (error) {
-    error.loc ??= current.loc.start
-    throw error
+    throw located(error, current)
   }
   const body = lines.map(line => typeof line === 'function' ? line() : line).filter(Boolean).join('\n')
   return { result, body }

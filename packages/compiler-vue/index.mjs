@@ -12,6 +12,8 @@ import { condition, display, expect, expression, field } from './expressions.mjs
 import { branch } from './flow.mjs'
 import { localRecords, recordFields } from './spread.mjs'
 import { vuetifyProps } from './vuetify.mjs'
+import { diagnose, failure } from './diagnostics.mjs'
+export { CompilerDiagnostic, formatDiagnostic, runGenerator } from './diagnostics.mjs'
 export { vueGoBoundaries } from './vite.mjs'
 
 const quote = JSON.stringify
@@ -22,8 +24,7 @@ const calls = (node, name) => node?.type === 'CallExpression' && identifier(node
 function checkTemplate(node) {
   for (const prop of node.props ?? []) {
     if (prop.type !== NodeTypes.DIRECTIVE) continue
-    const { line, column } = prop.loc.start
-    const fail = message => { throw new Error(`${line}:${column}: ${message}`) }
+    const fail = message => { throw failure(prop, message) }
     if (!['if', 'else-if', 'else', 'for', 'bind', 'on', 'slot', 'model', 'show'].includes(prop.name)) {
       fail(`Unsupported directive v-${prop.name}`)
     }
@@ -73,15 +74,14 @@ function ssrBody({ source, filename, original = source }) {
   if (body.length !== 1 || !identifier(body[0].declaration?.id, 'ssrRender')) {
     throw new Error('Unsupported Vue SSR module shape')
   }
-  function location(node) {
+  function location(pos) {
     const start = template.loc.start
-    const pos = node?.loc?.start
-    if (!pos || !result.map) return `${start.line}:${start.column}`
+    if (!pos || !result.map) return start
     const map = new SourceMapConsumer(result.map)
     const next = map.originalPositionFor({ ...pos, bias: SourceMapConsumer.LEAST_UPPER_BOUND })
     const source = next.line ? next : map.originalPositionFor(pos)
-    if (!source.line) return `${start.line}:${start.column}`
-    return `${start.line + source.line - 1}:${source.column + (source.line === 1 ? start.column : 1)}`
+    if (!source.line) return start
+    return { line: start.line + source.line - 1, column: source.column + (source.line === 1 ? start.column - 1 : 0) }
   }
   return { body: body[0].declaration.body.body, scopeID: scoped ? 'data-v-' + id : '', location }
 }
@@ -496,7 +496,8 @@ function component(name, spec, components, models, imports) {
   try {
     statements(body, scope)
   } catch (error) {
-    throw new Error(`${location(current)}: ${error.message}`, { cause: error })
+    error.sourceLoc = { start: location(error.sourceLoc?.start ?? current?.loc?.start) }
+    throw error
   }
   emit('}')
   if (setup) {
@@ -514,14 +515,9 @@ export function compile({ packageName, records = {}, components = {}, modules = 
   for (const [name, spec] of Object.entries(prepared)) {
     if (!spec.setup) models.set(name + 'Bindings', spec.bindings)
   }
-  const functions = Object.entries(prepared).map(([name, spec]) => {
-    try {
-      return component(name, spec, prepared, models, imports)
-    } catch (error) {
-      const separator = /^\d+:\d+:/.test(error.message) ? ':' : ': '
-      throw new Error(`${spec.filename}${separator}${error.message}`, { cause: error })
-    }
-  }).join('\n\n')
+  const functions = Object.entries(prepared).map(([name, spec]) =>
+    diagnose(spec.filename, spec.original ?? spec.source, () => component(name, spec, prepared, models, imports))
+  ).join('\n\n')
   const definitions = [...declarations, ...localRecords(models)].join('\n\n')
   // Standalone loaders may only use context and the transport. Ignore Go
   // string literals when looking for references to shared rendering helpers.

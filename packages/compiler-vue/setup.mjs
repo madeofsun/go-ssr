@@ -7,22 +7,10 @@ import { recordCode } from './records.mjs'
 import { asyncModule, checkSource, clientOnly, dataModule, formatModule, vuetifyModule } from './boundaries.mjs'
 import { compileLoader, loaderEdits } from './loaders.mjs'
 import { variants } from './vuetify.mjs'
+import { diagnose, failure } from './diagnostics.mjs'
 
 function check(condition, message, node) {
-  if (condition) return
-  const error = new Error(message)
-  error.loc = node?.loc?.start
-  throw error
-}
-
-function at(filename, node, action) {
-  try {
-    return action()
-  } catch (error) {
-    const loc = error.loc ?? node?.loc?.start
-    const location = loc ? `${filename}:${loc.line}:${loc.column + 1}` : filename
-    throw new Error(`${location}: ${error.message}`, { cause: error })
-  }
+  if (!condition) throw failure(node, message)
 }
 
 function script(source, start) {
@@ -200,7 +188,7 @@ function sharedModule(filename, source, common) {
   const env = { ...common, types: new Map(), scope: new Map() }
   const exports = new Map()
   for (const node of script(source)) {
-    at(filename, node, () => {
+    diagnose(filename, source, () => {
       if (node.type === 'ImportDeclaration' && node.source.value === asyncModule) {
         const [spec] = node.specifiers
         check(node.specifiers.length === 1 && spec.imported?.name === 'Routine' &&
@@ -246,7 +234,7 @@ function sharedModule(filename, source, common) {
         env.declarations.push(`func ${code}${value.signature}`)
       }
       if (node !== decl) exports.set(name, value)
-    })
+    }, node)
   }
   return exports
 }
@@ -464,11 +452,11 @@ export function prepareScripts(components, modules, models, imports) {
       children: new Set(), vuetify: new Set(), locals: [],
     }
     for (const node of script(setup.content, setup.loc.start)) {
-      at(spec.filename, node, () => {
+      diagnose(spec.filename, spec.original ?? spec.source, () => {
         if (node.type === 'ImportDeclaration') readImport(node, env)
         else if (node.type === 'TSInterfaceDeclaration') readInterface(node, env, name)
         else setupDeclaration(node, env)
-      })
+      }, node)
     }
     const { props, members, locals, children, inheritAttrs, vuetify } = env
     if (children.has('ClientOnly') && !components.ClientOnly && !hasClientOnly) {

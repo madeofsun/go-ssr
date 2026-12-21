@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import test from 'node:test'
+import { stripVTControlCharacters } from 'node:util'
+import { compile, CompilerDiagnostic, formatDiagnostic, runGenerator, vueGoBoundaries } from './index.mjs'
+
+const source = [
+  "import { Routine } from '@vue-go/runtime/async'",
+  'export async function example() {',
+  '  await Routine.parallel({',
+  '    left: async () => {',
+  "      await Routine.sleep('slow')",
+  '    },',
+  '  })',
+  '}',
+].join('\r\n')
+const input = { packageName: 'demo', modules: { 'load.go.ts': source } }
+
+function capture(action) {
+  let diagnostic
+  assert.throws(action, error => {
+    assert.ok(error instanceof CompilerDiagnostic)
+    diagnostic = error
+    return true
+  })
+  return diagnostic
+}
+
+test('Go and Vite report the same argument range in a nested callback', () => {
+  const native = capture(() => compile(input))
+  const vite = vueGoBoundaries()
+  vite.configResolved({ root: '/app', build: {} })
+  const browser = capture(() => vite.transform(source, '/app/load.go.ts'))
+  assert.equal(browser.message, native.message)
+  assert.equal(native.filename, 'load.go.ts')
+  assert.deepEqual(native.start, { line: 5, column: 27 })
+  assert.deepEqual(native.end, { line: 5, column: 33 })
+  assert.equal(native.message, [
+    'load.go.ts:5:27: Expected a number of milliseconds',
+    "5 |       await Routine.sleep('slow')",
+    '  | ' + ' '.repeat(26) + '^^^^^^',
+    'help  Pass a whole number from 0 to 2147483647.',
+  ].join('\n'))
+})
+
+test('script, template and syntax errors use original file coordinates', () => {
+  const component = source => compile({ packageName: 'demo', components: {
+    Page: { filename: 'Page.go.vue', source },
+  } })
+  const setup = capture(() => component('<script setup lang="ts">\nconst a = 1 + missing\n</script><template><p/></template>'))
+  assert.deepEqual(setup.start, { line: 2, column: 15 })
+  assert.match(setup.message, /\^{7}/)
+  const template = capture(() => component('<template>\n  <div v-html="html"/>\n</template>'))
+  assert.deepEqual(template.start, { line: 2, column: 8 })
+  assert.match(template.message, /\^{13}/)
+  const syntax = capture(() => compile({ packageName: 'demo', modules: { 'bad.go.ts': '\nconst = 4' } }))
+  assert.match(syntax.message, /^bad\.go\.ts:2:7: .*\n2 \| const = 4/)
+})
+
+test('terminal colors preserve labels and respect NO_COLOR, TERM and redirection', t => {
+  const { NO_COLOR, TERM } = process.env
+  t.after(() => {
+    for (const [key, value] of Object.entries({ NO_COLOR, TERM })) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  delete process.env.NO_COLOR
+  process.env.TERM = 'xterm'
+  const diagnostic = capture(() => compile(input))
+  const plain = formatDiagnostic(diagnostic, { isTTY: false })
+  assert.equal(plain, 'error  ' + diagnostic.message)
+  assert.doesNotMatch(plain, /\x1b/)
+  const tty = { isTTY: true }
+  const colored = formatDiagnostic(diagnostic, tty)
+  assert.equal(stripVTControlCharacters(colored), plain)
+  for (const token of ['error', "'slow'", '^^^^^^', 'help']) assert.ok(colored.includes('m' + token + '\x1b'))
+  process.env.NO_COLOR = ''
+  assert.equal(formatDiagnostic(diagnostic, tty), plain)
+  delete process.env.NO_COLOR
+  process.env.TERM = 'dumb'
+  assert.equal(formatDiagnostic(diagnostic, tty), plain)
+})
+
+test('generator exits unsuccessfully with one plain diagnostic and preserves unexpected errors', () => {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { compile, runGenerator } from './index.mjs'
+    runGenerator(() => compile(${JSON.stringify(input)}))
+  `], { cwd: import.meta.dirname, encoding: 'utf8' })
+  assert.equal(result.status, 1)
+  assert.equal(result.stdout, '')
+  assert.equal(result.stderr, 'error  ' + capture(() => compile(input)).message + '\n')
+  const bug = new Error('compiler bug')
+  assert.throws(() => runGenerator(() => { throw bug }), error => error === bug)
+})
