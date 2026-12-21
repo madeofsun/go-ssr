@@ -69,6 +69,24 @@ export interface PortfolioQuery {
   page: string
   range: string
 }
+
+export interface SummaryQuery { page: string }
+export interface TrendQuery { range: string }
+export interface PortfolioSummary {
+  positions: Position[]
+  cash: number
+  balance: string
+  assets: Asset[]
+  trades: Trade[]
+  segments: Segment[]
+  donut: string
+  ranges: string[]
+  page: string
+  unread: boolean
+}
+
+export const loadSummary = defineQuery<SummaryQuery, PortfolioSummary>('/api/portfolio/summary')
+export const loadTrend = defineQuery<TrendQuery, Trend>('/api/portfolio/trend')
 export const loadPortfolio = defineQuery<PortfolioQuery, Portfolio>('/api/portfolio')
 
 // Both SSR and browser navigation must receive a snapshot of the requested view.

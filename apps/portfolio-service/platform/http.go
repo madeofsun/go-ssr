@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/url"
 
 	renderer "vue-go-ssr/apps/dashboard/dist-go"
 	assets "vue-go-ssr/apps/portfolio-service"
@@ -18,14 +19,26 @@ func service() (http.Handler, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc(renderer.LoadPortfolioPath, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(renderer.LoadSummaryPath, queryHandler(func(q url.Values) (*renderer.PortfolioSummary, error) {
+		return demo.Summary(renderer.SummaryQuery{Page: q.Get("page")})
+	}))
+	mux.HandleFunc(renderer.LoadTrendPath, queryHandler(func(q url.Values) (*renderer.Trend, error) {
+		return demo.Trend(renderer.TrendQuery{Range: q.Get("range")})
+	}))
+	mux.HandleFunc(renderer.LoadPortfolioPath, queryHandler(func(q url.Values) (*renderer.Portfolio, error) {
+		return demo.Load(renderer.PortfolioQuery{Page: q.Get("page"), Range: q.Get("range")})
+	}))
+	return mux, nil
+}
+
+func queryHandler[T any](load func(url.Values) (*T, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		q := r.URL.Query()
-		state, err := demo.Load(renderer.PortfolioQuery{Page: q.Get("page"), Range: q.Get("range")})
+		state, err := load(r.URL.Query())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -35,6 +48,5 @@ func service() (http.Handler, error) {
 		if err := json.NewEncoder(w).Encode(state); err != nil {
 			log.Print(err)
 		}
-	})
-	return mux, nil
+	}
 }

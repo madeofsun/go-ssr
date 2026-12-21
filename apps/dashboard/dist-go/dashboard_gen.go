@@ -208,6 +208,104 @@ type PortfolioQuery struct {
 	Range string `json:"range"`
 }
 
+type SummaryQuery struct {
+	Page string `json:"page"`
+}
+
+type TrendQuery struct {
+	Range string `json:"range"`
+}
+
+type PortfolioSummary struct {
+	Positions []Position `json:"positions"`
+	Cash      float64    `json:"cash"`
+	Balance   string     `json:"balance"`
+	Assets    []Asset    `json:"assets"`
+	Trades    []Trade    `json:"trades"`
+	Segments  []Segment  `json:"segments"`
+	Donut     string     `json:"donut"`
+	Ranges    []string   `json:"ranges"`
+	Page      string     `json:"page"`
+	Unread    bool       `json:"unread"`
+}
+
+func (v *PortfolioSummary) UnmarshalJSON(data []byte) error {
+	return v.UnmarshalFreshJSON(data)
+}
+
+func (v *PortfolioSummary) UnmarshalFreshJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return fmt.Errorf("expected a PortfolioSummary object")
+	}
+	type plain PortfolioSummary
+	var next plain
+	in := struct {
+		*plain
+		Positions ssr.ArrayInput[Position] `json:"positions"`
+		Assets    ssr.ArrayInput[Asset]    `json:"assets"`
+		Trades    ssr.ArrayInput[Trade]    `json:"trades"`
+		Segments  ssr.ArrayInput[Segment]  `json:"segments"`
+		Ranges    ssr.ArrayInput[string]   `json:"ranges"`
+	}{plain: &next}
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	next.Positions = in.Positions
+	if next.Positions == nil {
+		next.Positions = []Position{}
+	}
+	next.Assets = in.Assets
+	if next.Assets == nil {
+		next.Assets = []Asset{}
+	}
+	next.Trades = in.Trades
+	if next.Trades == nil {
+		next.Trades = []Trade{}
+	}
+	next.Segments = in.Segments
+	if next.Segments == nil {
+		next.Segments = []Segment{}
+	}
+	next.Ranges = in.Ranges
+	if next.Ranges == nil {
+		next.Ranges = []string{}
+	}
+	*v = PortfolioSummary(next)
+	return nil
+}
+
+func (v PortfolioSummary) MarshalJSON() ([]byte, error) {
+	if v.Positions == nil {
+		v.Positions = []Position{}
+	}
+	if v.Assets == nil {
+		v.Assets = []Asset{}
+	}
+	if v.Trades == nil {
+		v.Trades = []Trade{}
+	}
+	if v.Segments == nil {
+		v.Segments = []Segment{}
+	}
+	if v.Ranges == nil {
+		v.Ranges = []string{}
+	}
+	type plain PortfolioSummary
+	return json.Marshal(plain(v))
+}
+
+const LoadSummaryPath = "/api/portfolio/summary"
+
+func LoadSummary(ctx context.Context, client *data.Client, params SummaryQuery) (*PortfolioSummary, error) {
+	return data.Get[PortfolioSummary](ctx, client, LoadSummaryPath, url.Values{"page": {params.Page}})
+}
+
+const LoadTrendPath = "/api/portfolio/trend"
+
+func LoadTrend(ctx context.Context, client *data.Client, params TrendQuery) (*Trend, error) {
+	return data.Get[Trend](ctx, client, LoadTrendPath, url.Values{"range": {params.Range}})
+}
+
 const LoadPortfolioPath = "/api/portfolio"
 
 func LoadPortfolio(ctx context.Context, client *data.Client, params PortfolioQuery) (*Portfolio, error) {
