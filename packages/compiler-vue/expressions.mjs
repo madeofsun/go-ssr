@@ -149,9 +149,6 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         const kind = fn.property.name === 'isCancelled' ? 'Canceled' : 'DeadlineExceeded'
         return { type: 'bool', code: `errors.Is(${error.code}, context.${kind})` }
       }
-      if (fn.object?.name === 'Promise' || ['setTimeout', 'setInterval'].includes(fn.name)) {
-        throw new Error('Raw Promise helpers and timers are forbidden. Use await, Routine.parallel, Routine.sleep or Routine.withTimeout')
-      }
       if (fn.type === 'MemberExpression' && !fn.computed && fn.property.name === 'filter') {
         const list = sub(fn.object)
         const [callback] = node.arguments

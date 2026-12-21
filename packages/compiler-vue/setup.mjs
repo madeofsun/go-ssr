@@ -8,6 +8,7 @@ import { asyncModule, checkSource, clientOnly, dataModule, formatModule, vuetify
 import { compileLoader, loaderEdits } from './loaders.mjs'
 import { variants } from './vuetify.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
+import { watchParts } from './safety.mjs'
 
 function check(condition, message, node) {
   if (!condition) throw failure(node, message)
@@ -314,22 +315,8 @@ function defineProps(call, alias, env) {
 // An immediate watcher runs during setup. Lower its initial write in source
 // order, before the ref can be observed. Vue owns later client updates.
 function immediateWatch(call, env) {
-  const [source, callback, options] = call.arguments
-  const option = options?.properties?.[0]
-  check(call.arguments.length === 3 && options.type === 'ObjectExpression' &&
-    options.properties.length === 1 && option.type === 'ObjectProperty' && !option.computed &&
-    (option.key.name ?? option.key.value) === 'immediate' && option.value.value === true,
-    'Only watch(source, callback, { immediate: true }) is supported')
-  check(callback.type === 'ArrowFunctionExpression' && !callback.async && callback.params.length <= 1 &&
-    callback.params.every(p => p.type === 'Identifier'), 'Expected a synchronous watch callback with at most one parameter')
-  const body = callback.body
-  const write = body.type === 'BlockStatement' && body.body.length === 1 ? body.body[0].expression : body
-  const target = write?.left
-  check(write?.type === 'AssignmentExpression' && write.operator === '=' &&
-    target.type === 'MemberExpression' && !target.computed && target.property.name === 'value' &&
-    target.object.type === 'Identifier' && target.object.name !== callback.params[0]?.name,
-    'An immediate watcher must assign one ref.value')
-  const ref = env.scope.get(target.object.name)?.ref
+  const { source, callback, write } = watchParts(call)
+  const ref = env.scope.get(write.left.object.name)?.ref
   check(ref?.uninitialized && !ref.used, 'Watch must initialize an unread, undefined ref exactly once')
   let input
   if (source.type === 'Identifier') {

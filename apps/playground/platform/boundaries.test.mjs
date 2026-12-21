@@ -5,7 +5,7 @@ import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { build } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { vueGoBoundaries } from '@vue-go/compiler-vue'
+import { compile, vueGoBoundaries } from '@vue-go/compiler-vue'
 
 async function bundle(t, side, files) {
   // Keep the temporary Vite app under the playground so its Vue runtime resolves.
@@ -99,6 +99,40 @@ const sequential = readFileSync(new URL('../../../tests/fixtures/sequential.go.t
 const cleanup = readFileSync(new URL('../../../tests/fixtures/cleanup.go.ts', import.meta.url), 'utf8')
 const parallel = readFileSync(new URL('../../../tests/fixtures/parallel.go.ts', import.meta.url), 'utf8')
 const timers = readFileSync(new URL('../../../tests/fixtures/timers.go.ts', import.meta.url), 'utf8')
+
+test('a mutable helper parameter can alias a readonly property accepted by TypeScript', async t => {
+  const { default: ts } = await import('typescript')
+  const source = `import { Routine } from '@vue-go/runtime/async'
+interface Row { readonly title: string }
+interface MutableRow { title: string }
+interface Data { readonly row: Row }
+function rename(row: MutableRow): string {
+  row.title = "new"
+  return row.title
+}
+export async function inspect(data: Data) {
+  return await Routine.parallel({
+    writer: async () => rename(data.row),
+    reader: async () => data.row.title,
+  })
+}`
+  const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
+  t.after(() => rmSync(dir, { force: true, recursive: true }))
+  const file = join(dir, 'shared.go.ts')
+  writeFileSync(file, source)
+  const program = ts.createProgram([file], {
+    strict: true, noEmit: true, skipLibCheck: true, types: [],
+    module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ES2022,
+  })
+  assert.deepEqual(ts.getPreEmitDiagnostics(program).map(d => d.messageText), [])
+  const error = /shared\.go\.ts:6:3: Shared data is read-only/
+  assert.throws(() => compile({ packageName: 'demo', modules: { 'shared.go.ts': source } }), error)
+  for (const side of ['client', 'server']) {
+    await assert.rejects(bundle(t, side, {
+      [`entry-${side}.ts`]: "import './shared.go'", 'shared.go.ts': source,
+    }), error)
+  }
+})
 
 async function buildLoaders(t, side, module = sequential) {
   const source = await bundle(t, side, {
@@ -228,8 +262,11 @@ for (const side of ['client', 'server']) {
   })
 
   test(`Vite ${side} joins parallel loaders and scopes cancellation to the group`, { timeout: 10000 }, async t => {
-    const { Routine, pairFor, withFallback, afterFailure } = await buildLoaders(t, side, parallel)
+    const { Routine, pairFor, withFallback, afterFailure, copies } = await buildLoaders(t, side, parallel)
     const parent = Routine.createContext()
+    const row = Object.freeze({ name: 'one' })
+    const snapshot = Object.freeze({ main: row, rows: Object.freeze([row]) })
+    assert.deepEqual(await Routine.run(parent, copies, snapshot), { primary: { name: 'one!' }, label: 'one:2' })
     const other = Routine.createContext()
     const failure = new Error('label failed')
     const signals = new Map()

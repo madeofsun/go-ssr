@@ -3,6 +3,7 @@ import { posix as path } from 'node:path'
 import { babelParse, parse } from 'vue/compiler-sfc'
 import { clientOnly, projectClientOnly } from './client-only.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
+import { checkSharedOperation, watchInitializers } from './safety.mjs'
 export { clientOnly }
 
 export const formatModule = '@vue-go/runtime/format'
@@ -63,6 +64,7 @@ function inspectSource(filename, source, requiredExtension) {
     }
   }
   const blocks = []
+  let initializers = new Set()
   let projection = { source, imports: new Set() }
   if (filename.endsWith('.vue')) {
     const { descriptor, errors } = parse(source, { filename })
@@ -74,23 +76,27 @@ function inspectSource(filename, source, requiredExtension) {
       if (block.src) checkEdge(filename, block.src, block)
       const { line, column, offset } = block.loc.start
       blocks.push({ code: block.content, startLine: line, startColumn: column - 1, startIndex: offset,
-        lang: block.lang, template: native && block === descriptor.scriptSetup ? descriptor.template : null })
+        lang: block.lang, setup: native && block === descriptor.scriptSetup, template: descriptor.template })
     }
   } else blocks.push({ code: source })
 
-  function visitTemplate(node) {
+  function visitTemplate(node, browser = false) {
     for (const prop of node.props ?? []) {
       for (const exp of [prop.arg, prop.exp, ...Object.values(prop.forParseResult ?? {})]) {
-        if (exp?.ast) visit(exp.ast, exp)
+        if (exp?.ast) visit(exp.ast, exp, browser || (prop.name === 'on' && exp === prop.exp))
       }
     }
-    if (node.content?.ast) visit(node.content.ast, node.content)
-    for (const child of node.children ?? []) visitTemplate(child)
+    if (node.content?.ast) visit(node.content.ast, node.content, browser)
+    for (const child of node.children ?? []) {
+      const fallback = child.props?.some(p => p.name === 'slot' && p.arg?.content === 'fallback')
+      visitTemplate(child, browser || (node.tag === 'ClientOnly' && !fallback))
+    }
   }
 
-  function visit(node, templateExpression) {
+  function visit(node, templateExpression, browser = false) {
     if (!node?.type || projection.imports.has(node)) return
     const location = templateExpression ?? node
+    if (native && !browser) checkSharedOperation(node, location, initializers)
     if (native && (node.type === 'ClassDeclaration' || node.type === 'ClassExpression')) {
       throw failure(location, 'Classes are forbidden in shared Go code. Use an interface and separate functions.')
     }
@@ -117,15 +123,18 @@ function inspectSource(filename, source, requiredExtension) {
     }
     for (const child of Object.values(node)) {
       if (Array.isArray(child)) {
-        for (const item of child) visit(item, templateExpression)
-      } else if (child?.type) visit(child, templateExpression)
+        for (const item of child) visit(item, templateExpression, browser)
+      } else if (child?.type) visit(child, templateExpression, browser)
     }
   }
-  for (const { code, lang, template, ...position } of blocks) {
+  for (const { code, lang, setup, template, ...position } of blocks) {
     const plugins = ['typescript']
     if (lang === 'tsx' || lang === 'jsx') plugins.push('jsx')
     const { program } = babelParse(code, { sourceType: 'module', plugins, ...position })
-    if (template) projection = projectClientOnly(source, program, template)
+    if (setup) {
+      if (template) projection = projectClientOnly(source, program, template)
+      initializers = watchInitializers(program)
+    }
     visit(program)
   }
   return projection

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,6 +19,24 @@ type transport func(*http.Request) (*http.Response, error)
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 var cleaned atomic.Int32
+
+func TestSharedSnapshot(t *testing.T) {
+	rows := []Row{{Name: "one"}, {Name: "keep"}}
+	input := &Snapshot{Main: &rows[0], Rows: rows[:1]}
+	var calls sync.WaitGroup
+	for range 16 {
+		calls.Go(func() {
+			got, err := Copies(t.Context(), nil, input)
+			if err != nil || got.Primary == input.Main || got.Primary.Name != "one!" || got.Label != "one:2" {
+				t.Errorf("copy returned %v, %v", got, err)
+			}
+		})
+	}
+	calls.Wait()
+	if rows[0].Name != "one" || rows[1].Name != "keep" {
+		t.Fatal("snapshot or spare slice capacity modified", rows)
+	}
+}
 
 func observe(format func(float64) string, stage float64) string {
 	if stage == 6 {

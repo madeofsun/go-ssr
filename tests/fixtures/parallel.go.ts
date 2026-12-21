@@ -9,6 +9,24 @@ export const fetchRow = defineQuery<Key, Row>('/api/item')
 
 const readRow = async (key: string) => await fetchRow({ key })
 
+export interface Snapshot { readonly main: Row, readonly rows: readonly Row[] }
+
+function renamed(row: Row): Row {
+  return { ...row, name: row.name + '!' }
+}
+
+export async function copies(data: Snapshot): Promise<Pair> {
+  const alias = data.main
+  const shallow = { ...data }
+  return await Task.parallel({
+    primary: async () => renamed(alias),
+    label: async () => {
+      const rows = [...shallow.rows, alias]
+      return `${shallow.main.name}:${rows.length}`
+    },
+  })
+}
+
 export async function pairFor(key: string): Promise<Pair> {
   const second = key + '-label'
   return await Task.parallel({

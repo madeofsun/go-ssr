@@ -195,7 +195,8 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
         'Use static task names in Routine.parallel without spreads or computed keys')
       const key = prop.key.name ?? prop.key.value
       const name = field(key)
-      requireNode(!names.has(name), prop, 'Duplicate parallel task or conflicting Go field ' + key)
+      requireNode(!names.has(name), prop.key, 'Duplicate parallel task or conflicting Go field ' + key,
+        'Use distinct task names that stay distinct when capitalized in Go.')
       names.add(name)
       requireNode(!fields || Object.hasOwn(fields, key), prop, 'Unknown parallel result ' + key)
       const task = prop.value
@@ -223,11 +224,6 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
       return expression(node, bindings, env.models, env.imports, false, hint)
     }
     const call = node.argument
-    requireNode(call.callee?.object?.name !== 'Promise', call,
-      'Raw Promise helpers are unsupported. They bypass routine cancellation.',
-      'Await calls in sequence or use await Routine.parallel({ name: async () => await load() }).')
-    requireNode(!['setTimeout', 'setInterval'].includes(call.callee?.name), call,
-      'Raw timers are forbidden. Use await Routine.sleep(ms) or Routine.withTimeout(ms, async () => ...)')
     const method = routineMethod(call, bindings)
     if (method === 'parallel') return parallel(call, hint, bindings, inner, discard)
     if (method === 'sleep' || method === 'withTimeout') return timer(call, method, hint, bindings, inner, discard)
@@ -380,7 +376,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
         if (value.type !== 'void') lines.push(`_ = ${value.code}`)
       } else if (stmt.type === 'ExpressionStatement' && stmt.expression.type === 'CallExpression') {
         const callee = stmt.expression.callee
-        requireNode(cleanup && callee.type === 'Identifier' && scope.get(callee.name)?.type === 'function', stmt,
+        requireNode(cleanup && callee.type === 'Identifier' && scope.get(callee.name)?.type === 'function', stmt.expression,
           cleanup ? 'Only synchronous helper calls are allowed in finally' :
             'Unawaited call. Use await for an async operation or bind a pure result with const')
         lines.push(`_ = ${evaluate(stmt.expression, undefined, scope, inner).code}`)

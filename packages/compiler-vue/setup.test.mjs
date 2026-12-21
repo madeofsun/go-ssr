@@ -161,7 +161,7 @@ for (const [template, failure] of [
 
 test('reject assertions, mutation and conditions on a different binding', () => {
   assert.throws(() => generate(guardSetup + 'const name = props.item!.name'), /non-null assertion/)
-  assert.throws(() => generate(guardSetup + 'function change(item: Item) { item.label = ""; return item.name }'), /pure return/)
+  assert.throws(() => generate(guardSetup + 'function change(item: Item) { item.label = ""; return item.name }'), /Shared data is read-only/)
   assert.throws(() => generate(guardSetup + `
     const item = props.item
     const hasItem = item !== undefined
@@ -403,8 +403,8 @@ test('shared records need no wrappers and cannot be mutated through aliases', ()
     const props = defineProps<{ user: User }>()
     const alias = props.user`
   assert.match(generate(props, '<p>{{ alias.name }}</p>'), /type ListUser struct/)
-  assert.throws(() => generate(props + '\nalias.name = "changed"'), /Only const/)
-  assert.throws(() => generate(props + '\nconst size = alias.scores.push(1)'), /Unsupported expression/)
+  assert.throws(() => generate(props + '\nalias.name = "changed"'), /Shared data is read-only/)
+  assert.throws(() => generate(props + '\nconst size = alias.scores.push(1)'), /push\(\) can mutate/)
 })
 
 test('native modules, setup and template handlers reject classes before code generation', () => {
@@ -442,14 +442,14 @@ for (const [source, error] of [
   ['const a: number | null = undefined', /Only objects can be nullable/],
   ['const b = Math.random()', /Unsupported expression/],
   ['const label = (n: number) => n.toLocaleString()', /Unsupported expression/],
-  ['let count = 1', /Unsupported setup statement/],
+  ['let count = 1', /Shared bindings must be immutable/],
   ['const n = Date.now()', /Unsupported expression/],
   ['const mine = defineProps({ title: String })', /type-only defineProps/],
   ['defineOptions({ inheritAttrs: 1 })', /Only defineOptions/],
   ["defineOptions({ name: 'Other' })", /Only defineOptions/],
   ['defineProps<{ value: any }>()', /Unsupported TypeScript type/],
   ['import { computed } from "vue"; const a = computed(async () => 1)', /synchronous/],
-  ['import { ref } from "vue"; const x = ref(true); x.value = false', /Only const/],
+  ['import { ref } from "vue"; const x = ref(true); x.value = false', /Shared data is read-only/],
   ['import { ref } from "vue"; const x = ref(true); const y = !x', /Read x.value/],
   ['import { ref } from "vue"; const x = ref<boolean>("no")', /Expected bool/],
   ['import { get } from "./unregistered"; const x = get()', /Unsupported import/],
