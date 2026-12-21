@@ -24,8 +24,12 @@ func main() {
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		log.Fatal(err)
 	}
-	serve(*addr, func(_ context.Context, _ renderer.PortfolioQuery) (*renderer.Portfolio, error) {
+	handler, err := dashboard(func(_ context.Context, _ renderer.PortfolioQuery) (*renderer.Portfolio, error) {
 		state := fixture.State
 		return &state, nil
 	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	serve(*addr, handler)
 }

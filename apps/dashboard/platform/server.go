@@ -10,11 +10,7 @@ import (
 	"time"
 )
 
-func serve(addr string, load loader) {
-	handler, err := dashboard(load)
-	if err != nil {
-		log.Fatal(err)
-	}
+func serve(addr string, handler http.Handler) {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		log.Fatal(err)

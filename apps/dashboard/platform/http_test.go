@@ -76,9 +76,7 @@ func TestOneRequestPerLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := dashboard(func(ctx context.Context, q renderer.PortfolioQuery) (*renderer.Portfolio, error) {
-		return renderer.LoadDashboard(ctx, client, &q)
-	})
+	h, err := liveDashboard(client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +98,57 @@ func TestOneRequestPerLoad(t *testing.T) {
 		h.ServeHTTP(w, req)
 		if w.Code != tc.status || calls.Load() != tc.calls || strings.Contains(w.Body.String(), "private-only") ||
 			strings.Contains(w.Body.String(), "</script><script>oops") {
+			t.Errorf("%s status %d, calls %d, body %s", tc.path, w.Code, calls.Load(), w.Body.String())
+		}
+	}
+}
+
+func TestBrowserQueryIsolation(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Error("forwarded browser credentials")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.RequestURI() {
+		case "/api/portfolio/summary?page=Holdings":
+			w.Write([]byte(`{"page":"Holdings","positions":[{}],"assets":[{}],"private":1}`))
+		case "/api/portfolio/trend?range=1M":
+			w.Write([]byte(`{"range":"1M","samples":[1],"private":1}`))
+		case "/api/portfolio/trend?range=1W":
+			w.Write([]byte(`{"range":"6M","samples":[1]}`))
+		default:
+			t.Error("unexpected upstream query", r.URL)
+			w.WriteHeader(500)
+		}
+	}))
+	defer upstream.Close()
+	client, err := data.NewClient(upstream.URL, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := liveDashboard(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path          string
+		status, calls int
+	}{
+		{"summary?page=Unknown", 400, 0},
+		{"trend?range=bad", 400, 0},
+		{"summary?page=Holdings&range=1M&token=secret", 200, 1},
+		{"trend?range=1M&page=Holdings&token=secret", 200, 2},
+		{"trend?range=1W", 502, 3},
+	} {
+		req := httptest.NewRequest("GET", "/api/portfolio/"+tc.path, nil)
+		req.Header.Set("Authorization", "Bearer private")
+		req.Header.Set("Cookie", "private")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.status || int(calls.Load()) != tc.calls || strings.Contains(w.Body.String(), "private") ||
+			w.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s status %d, calls %d, body %s", tc.path, w.Code, calls.Load(), w.Body.String())
 		}
 	}

@@ -3,12 +3,10 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"log"
 	"time"
 
-	renderer "vue-go-ssr/apps/dashboard/dist-go"
 	"vue-go-ssr/go/data"
 )
 
@@ -20,7 +18,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	serve(*addr, func(ctx context.Context, query renderer.PortfolioQuery) (*renderer.Portfolio, error) {
-		return renderer.LoadDashboard(ctx, client, &query)
-	})
+	handler, err := liveDashboard(client)
+	if err != nil {
+		log.Fatal(err)
+	}
+	serve(*addr, handler)
 }
