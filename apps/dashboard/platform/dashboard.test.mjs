@@ -175,6 +175,29 @@ test('partial SSR hydrates without refetch and retries only the missing chart', 
   assert.deepEqual(errors, [])
 })
 
+test('returning from Holdings waits for Overview before offering a retry', { timeout: 10000 }, async t => {
+  const pending = Promise.withResolvers()
+  let first = true
+  const { url, page, button, errors } = await controlledDashboard(t, (req, res) => {
+    if (req.url === '/api/portfolio/summary?page=Overview' && first) {
+      first = false
+      pending.resolve(res)
+      return true
+    }
+  })
+  await page.goto(url + '/holdings')
+  await button('Overview').click()
+  const summary = await pending.promise
+  await page.getByText('Refreshing portfolio…').waitFor()
+  assert.ok(await page.locator('.chart-missing').isHidden())
+  summary.writeHead(503).end()
+  await button('Retry').waitFor()
+  assert.ok(await button('Retry chart').isHidden())
+  await button('Retry').click()
+  await page.locator('.plot svg').waitFor()
+  assert.deepEqual(errors, [])
+})
+
 test('changing ranges cancels a pending chart retry', { timeout: 10000 }, async t => {
   let first = true
   const started = Promise.withResolvers()

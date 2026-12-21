@@ -563,6 +563,15 @@ body .negative {
 .chart-missing button:hover {
   background: #e2f7ed;
 }
+/* A summary-only page has no chart yet when navigating back to Overview.
+   Keep its space while loading. A failed refresh has its own retry. */
+[data-refresh='loading'] .chart-missing,
+[data-refresh='chart'] .chart-missing {
+  visibility: hidden;
+}
+[data-refresh='failed'] .chart-missing button {
+  display: none;
+}
 .axis,
 .plot {
   position: absolute;

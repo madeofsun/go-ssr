@@ -286,7 +286,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div @pointermove="hover">
+  <div :data-refresh="status || undefined" @pointermove="hover">
     <Dashboard v-bind="model" @action="action" />
     <div v-if="status" class="data-status" role="status">
       <template v-if="status === 'failed'">
