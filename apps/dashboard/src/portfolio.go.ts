@@ -126,3 +126,12 @@ export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio |
   })
   return snapshot(summary, params, chart)
 }
+
+// Benchmark baseline. Reuse both queries, their deadlines and the same
+// snapshot logic so that only the scheduling changes on Overview.
+export async function loadDashboardSequential(params: PortfolioQuery): Promise<Portfolio | null> {
+  const summary = await requiredSummary(params.page)
+  if (params.page !== 'Overview') return snapshot(summary, params, null)
+  const chart = await loadPerformance(params.range)
+  return snapshot(summary, params, chart)
+}

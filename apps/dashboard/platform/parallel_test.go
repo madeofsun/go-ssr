@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	renderer "vue-go-ssr/apps/dashboard/dist-go"
 	"vue-go-ssr/go/data"
 )
 
@@ -23,7 +24,7 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 // Use the real handler, generated loader and HTTP client. Simulated time
 // makes the order and deadline checks independent of machine load.
-func TestParallelOverview(t *testing.T) {
+func TestOverviewLoaders(t *testing.T) {
 	const summary = `{"page":"Overview","positions":[{}],"assets":[{}],"balance":"$10","ranges":["1M"]}`
 	const trend = `{"range":"1M","samples":[10],"path":"M0 0","period":"past month"}`
 	for _, tc := range []struct {
@@ -31,6 +32,7 @@ func TestParallelOverview(t *testing.T) {
 		status, elapsedMS int
 		chartStop         error
 	}{
+		{"sequential baseline", 200, 70, nil},
 		{"chart first", 200, 50, nil},
 		{"chart failure", 200, 50, nil},
 		{"wrong chart", 200, 50, nil},
@@ -86,7 +88,14 @@ func TestParallelOverview(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				handler, err := liveDashboard(client)
+				var handler http.Handler
+				if tc.name == "sequential baseline" {
+					handler, err = dashboard(func(ctx context.Context, q renderer.PortfolioQuery) (*renderer.Portfolio, error) {
+						return renderer.LoadDashboardSequential(ctx, client, &q)
+					})
+				} else {
+					handler, err = liveDashboard(client)
+				}
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -117,7 +126,7 @@ func TestParallelOverview(t *testing.T) {
 					}
 					return
 				}
-				partial := tc.name != "chart first"
+				partial := tc.name != "chart first" && tc.name != "sequential baseline"
 				if !strings.Contains(body, "$10") || !strings.Contains(body, `"selectedRange":"1M"`) ||
 					strings.Contains(body, `"trend":null`) != partial || strings.Contains(body, "Retry chart") != partial ||
 					strings.Contains(body, "past month") == partial {

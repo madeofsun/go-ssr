@@ -462,6 +462,30 @@ func LoadDashboard(ctx context.Context, client *data.Client, argParams *Portfoli
 	return sharedSnapshot(group1.Summary, argParams, group1.Chart), nil
 }
 
+func LoadDashboardSequential(ctx context.Context, client *data.Client, argParams *PortfolioQuery) (*Portfolio, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	value0, err := sharedRequiredSummary(ctx, client, argParams.Page)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if argParams.Page != "Overview" {
+		return sharedSnapshot(value0, argParams, (*Trend)(nil)), nil
+	}
+	value1, err := LoadPerformance(ctx, client, argParams.Range)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return sharedSnapshot(value0, argParams, value1), nil
+}
+
 type _spread10 struct {
 	Summary *PortfolioSummary
 	Chart   *Trend
