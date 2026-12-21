@@ -3,13 +3,15 @@ import { createVuetify } from 'vuetify'
 import 'vuetify/styles'
 import '../src/style.css'
 import Root from '../src/Root.vue'
-import { loadPortfolio, type Portfolio } from '../src/portfolio.go'
+import { Routine } from '@vue-go/runtime/async'
+import { loadDashboard, type Portfolio } from '../src/portfolio.go'
 
 async function start() {
   const payload = document.getElementById('portfolio')
-  const initialState: Portfolio = payload
+  const initialState: Portfolio | null = payload
     ? JSON.parse(payload.textContent!)
-    : await loadPortfolio({ page: 'Overview', range: '6M' })
+    : await Routine.run(Routine.createContext(), loadDashboard, { page: 'Overview', range: '6M' })
+  if (!initialState) throw new Error('Unexpected portfolio response')
   const mount = payload ? createSSRApp : createApp
   mount(Root, { initialState, syncURL: !!payload })
     .use(createVuetify({ ssr: !!payload }))

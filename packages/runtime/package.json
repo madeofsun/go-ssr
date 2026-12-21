@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./async": "./async.mjs",
     "./data": "./data.mjs",
     "./format": "./format.mjs",
     "./ClientOnly.vue": "./ClientOnly.vue"

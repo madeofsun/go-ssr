@@ -21,6 +21,6 @@ func main() {
 		log.Fatal(err)
 	}
 	serve(*addr, func(ctx context.Context, query renderer.PortfolioQuery) (*renderer.Portfolio, error) {
-		return renderer.LoadPortfolio(ctx, client, query)
+		return renderer.LoadDashboard(ctx, client, &query)
 	})
 }

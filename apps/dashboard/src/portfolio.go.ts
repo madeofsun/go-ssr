@@ -70,3 +70,12 @@ export interface PortfolioQuery {
   range: string
 }
 export const loadPortfolio = defineQuery<PortfolioQuery, Portfolio>('/api/portfolio')
+
+// Both SSR and browser navigation must receive a snapshot of the requested view.
+export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio | null> {
+  const snapshot = await loadPortfolio(params)
+  if (snapshot.page !== params.page || snapshot.trend.range !== params.range || snapshot.positions.length === 0) {
+    return null
+  }
+  return snapshot
+}

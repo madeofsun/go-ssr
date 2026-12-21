@@ -2,6 +2,7 @@ import { baseType, expect, field, goType, isArray, isLiteral, isOptional, isReco
 import { branch, logical, member, predicate, presence } from './flow.mjs'
 import { arrayValue, objectValue } from './spread.mjs'
 export { expect, field, goType } from './types.mjs'
+export const contextAccess = Symbol('routine context read')
 
 export function display(value, imports) {
   if (optionalScalar(value.type)) return `ssr.OptionalText(${value.code})`
@@ -39,6 +40,10 @@ export function expression(node, scope, models, imports, asCondition = false, de
     case 'Identifier':
       if (scope.has(node.name)) {
         const binding = scope.get(node.name)
+        if (binding.type === 'async') throw new Error(`Immediately await ${node.name}(...) inside a shared async loader`)
+        if (binding.type === 'context' || binding.type === 'routine') {
+          throw new Error('A routine context cannot escape. Read Routine.CTX().cancelled inside the loader')
+        }
         binding.used = true
         if (binding.ref) throw new Error(`Read ${node.name}.value in setup`)
         return read(binding)
@@ -76,6 +81,12 @@ export function expression(node, scope, models, imports, asCondition = false, de
     case 'MemberExpression': {
       if (node.computed) break
       const key = node.property.name
+      if (scope.has(contextAccess) && (node.object.type === 'Identifier'
+        ? scope.get(node.object.name)?.type === 'context'
+        : scope.get(contextAccess)(node.object))) {
+        if (key !== 'cancelled') throw new Error('Only the read-only context.cancelled flag is supported')
+        return { type: 'bool', code: '(ctx.Err() != nil)' }
+      }
       if (node.object.type === 'MemberExpression' && !node.object.computed &&
           node.object.object.name === '_ctx' && node.object.property.name === '$slots') {
         return { type: 'bool', code: `(slots.Get(${JSON.stringify(key)}) != nil)` }
@@ -104,6 +115,9 @@ export function expression(node, scope, models, imports, asCondition = false, de
     }
     case 'CallExpression': {
       const fn = node.callee
+      if (fn.object?.name === 'Promise' || ['setTimeout', 'setInterval'].includes(fn.name)) {
+        throw new Error('Raw Promise helpers and timers are forbidden. Use sequential await in a shared loader')
+      }
       if (fn.type === 'MemberExpression' && !fn.computed && fn.property.name === 'filter') {
         const list = sub(fn.object)
         const [callback] = node.arguments
@@ -131,6 +145,8 @@ export function expression(node, scope, models, imports, asCondition = false, de
       if (target.code === 'ssr.FormatFixed') return { type: target.result, code, write: `out.Fixed(${args.join(', ')})` }
       return { type: target.result, code }
     }
+    case 'AwaitExpression':
+      throw new Error('Use await as a separate const initializer, statement or return in a shared async loader')
     case 'ConditionalExpression': {
       const guard = test(node.test)
       const yes = expression(node.consequent, branch(scope, guard.yes), models, imports, asCondition, declared)

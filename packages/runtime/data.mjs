@@ -1,3 +1,5 @@
+import { bindQuery } from './async.mjs'
+
 // The compiler turns the same declaration into a context-aware Go function.
 export function defineQuery(path) {
   if (!/^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path)) {
@@ -21,5 +23,5 @@ export function defineQuery(path) {
       throw new Error('Expected a JSON record')
     return result
   }
-  return Object.assign(load, { path })
+  return Object.assign(bindQuery(load), { path })
 }

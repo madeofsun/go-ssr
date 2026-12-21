@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { build } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { vueGoBoundaries } from '@vue-go/compiler-vue'
@@ -18,7 +19,7 @@ async function bundle(t, side, files) {
     configFile: false, root, logLevel: 'silent',
     plugins: [boundaries, vue({ features: { componentIdGenerator: boundaries.api.componentIdGenerator } })],
     build: { ssr: side === 'server' ? entry : false, write: false, minify: false,
-      rolldownOptions: { input: entry } },
+      rolldownOptions: { input: entry, preserveEntrySignatures: 'strict' } },
   })
   return result.output.map(chunk => chunk.code).join('\n')
 }
@@ -91,5 +92,67 @@ for (const [side, file, source, error] of [
 ]) {
   test(`reject ${side} build with ${source}`, async t => {
     await assert.rejects(bundle(t, side, { ...files, [file]: source }), error)
+  })
+}
+
+const sequential = readFileSync(new URL('../../../tests/fixtures/sequential.go.ts', import.meta.url), 'utf8')
+
+for (const side of ['client', 'server']) {
+  test(`Vite ${side} injects independent contexts into nested and sequential loaders`, async t => {
+    const source = await bundle(t, side, {
+      [`entry-${side}.ts`]: `export { Routine } from '@vue-go/runtime/async'
+        export { resolveName, warm, check } from './load.go'`,
+      'load.go.ts': sequential,
+    })
+    const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
+    t.after(() => rmSync(dir, { force: true, recursive: true }))
+    const entry = join(dir, 'index.mjs')
+    writeFileSync(entry, source)
+    const { Routine, resolveName, warm, check } = await import(pathToFileURL(entry))
+    const blocked = Promise.withResolvers()
+    const started = Promise.withResolvers()
+    const calls = []
+    t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+      const key = new URL(url, 'https://test.invalid').searchParams.get('key')
+      calls.push({ key, signal })
+      if (key === 'slow') {
+        started.resolve()
+        await blocked.promise // deliberately ignore abort to exercise the post-await check
+      }
+      if (key === 'fail') throw new Error('unavailable')
+      return Response.json({ name: key + '+' })
+    })
+
+    const owner = new AbortController()
+    const a = Routine.createContext({ signal: owner.signal })
+    const b = Routine.createContext()
+    const first = Routine.run(a, resolveName, 'slow')
+    await started.promise
+    assert.deepEqual(calls.map(c => c.key), ['slow'])
+    assert.equal(await Routine.run(b, resolveName, 'fast'), 'fast+:fast++')
+    assert.notEqual(calls[0].signal, calls[1].signal)
+    assert.equal(calls[1].signal, calls[2].signal)
+    owner.abort()
+    blocked.resolve()
+    await assert.rejects(first, { name: 'AbortError' })
+    assert.equal(calls[0].signal.aborted, true)
+    assert.equal(a.cancelled, true)
+    assert.equal(b.cancelled, false)
+    assert.equal(await Routine.run(b, check), false)
+    assert.equal(await Routine.run(b, warm), undefined)
+    await assert.rejects(Routine.run(b, resolveName, 'fail'), /unavailable/)
+    b.cancel()
+    await assert.rejects(Routine.run(b, resolveName, 'never'), { name: 'AbortError' })
+    await assert.rejects(resolveName('direct'), /Routine.run/)
+    await assert.rejects(Routine.run(a, async () => true), /compiled/)
+    assert.throws(() => Routine.CTX(), /compiled shared loader/)
+    assert.deepEqual(calls.map(c => c.key), ['slow', 'fast', 'fast+', 'warm', 'fail'])
+  })
+
+  test(`Vite ${side} rejects an unawaited call before bundling`, async t => {
+    await assert.rejects(bundle(t, side, {
+      [`entry-${side}.ts`]: "import './load.go'",
+      'load.go.ts': sequential.replace('await read(key)', 'read(key)'),
+    }), /Immediately await read/)
   })
 }

@@ -4,7 +4,8 @@ The [Routine proposal](../ROADMAP.md#iteration-9-design) needs a parallel
 operation that owns its tasks. A failed task should signal cancellation, wait
 for every started callback to finish cleanup and then report the failure.
 These experiments tested library behavior and a standalone JavaScript sketch.
-The compiler and production runtime do not implement Routine yet.
+The [sequential loader runtime](../README.md#sequential-async-loaders) now
+implements context propagation. Parallel groups remain experimental.
 
 ## What ran
 

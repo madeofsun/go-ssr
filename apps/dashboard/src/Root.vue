@@ -3,7 +3,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
 import Dashboard from './Dashboard.go.vue'
 import { portfolio, money } from './data'
-import { loadPortfolio, type Portfolio, type Position, type Trade } from './portfolio.go'
+import { Routine, type RoutineController } from '@vue-go/runtime/async'
+import { loadDashboard, type Portfolio, type Position, type Trade } from './portfolio.go'
 
 const props = defineProps<{ initialState: Portfolio; syncURL?: boolean }>()
 const model = ref({ ...props.initialState })
@@ -13,7 +14,7 @@ const watched = new Map<string, boolean>()
 const quantities = new Map<string, number>()
 const trades: Trade[] = []
 let cashDelta = 0
-let pending: AbortController | undefined
+let pending: RoutineController | undefined
 const status = ref<'loading' | 'failed' | ''>('')
 const dialog = ref('')
 const query = ref('')
@@ -50,16 +51,16 @@ function refresh() {
 }
 // The first render already has its data. Only navigation or a retry runs this loader.
 async function reload() {
-  pending?.abort()
-  const controller = new AbortController()
+  pending?.cancel()
+  const controller = Routine.createContext()
   pending = controller
   status.value = 'loading'
   const page = model.value.page
   const range = requestedRange
   try {
-    const next = await loadPortfolio({ page, range }, controller.signal)
-    if (controller.signal.aborted) return
-    if (next.page !== page || next.trend.range !== range || !next.positions.length) {
+    const next = await Routine.run(controller, loadDashboard, { page, range })
+    if (controller.cancelled) return
+    if (!next) {
       throw new Error('Unexpected portfolio response')
     }
     // Reapply session-only actions to the latest service snapshot.
@@ -79,7 +80,7 @@ async function reload() {
     else for (const asset of model.value.assets) asset.watched = watched.get(asset.symbol) ?? asset.watched
     status.value = ''
   } catch {
-    if (!controller.signal.aborted) status.value = 'failed'
+    if (!controller.cancelled) status.value = 'failed'
   }
 }
 function action(kind: string, value = '') {
@@ -256,7 +257,7 @@ onMounted(() => {
   if (props.syncURL) window.addEventListener('popstate', restoreURL)
 })
 onUnmounted(() => {
-  pending?.abort()
+  pending?.cancel()
   window.removeEventListener('keydown', keys)
   window.removeEventListener('popstate', restoreURL)
 })

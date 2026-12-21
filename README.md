@@ -124,14 +124,23 @@ export interface PortfolioQuery {
 }
 
 export const loadPortfolio = defineQuery<PortfolioQuery, Portfolio>('/api/portfolio')
+
+export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio | null> {
+  const snapshot = await loadPortfolio(params)
+  if (snapshot.page !== params.page || snapshot.trend.range !== params.range || snapshot.positions.length === 0) {
+    return null
+  }
+  return snapshot
+}
 ```
 
-The [compiler](packages/compiler-vue/setup.mjs) generates a typed Go function
-and path constant. The [HTTP handler](apps/dashboard/platform/http.go) calls it once
-before rendering, with the incoming request context.
+The [compiler](packages/compiler-vue/setup.mjs) generates a typed Go query,
+a path constant and a [native loader](apps/dashboard/dist-go/dashboard_gen.go).
+The [HTTP handler](apps/dashboard/platform/http.go) loads once before rendering
+with the incoming request context.
 
 ```go
-state, err := renderer.LoadPortfolio(r.Context(), client, renderer.PortfolioQuery{
+state, err := renderer.LoadDashboard(r.Context(), client, &renderer.PortfolioQuery{
     Page: "Overview", Range: "6M",
 })
 ```
@@ -148,7 +157,10 @@ history navigation, [Root.vue](apps/dashboard/src/Root.vue) calls the
 [JS client](packages/runtime/data.mjs) and aborts superseded requests.
 
 ```ts
-const state = await loadPortfolio({ page: 'Watchlist', range: '1M' }, controller.signal)
+import { Routine } from '@vue-go/runtime/async'
+
+const root = Routine.createContext()
+const state = await Routine.run(root, loadDashboard, { page: 'Watchlist', range: '1M' })
 ```
 
 Browser requests go to the same-origin `/api/portfolio` route. The Go server
@@ -157,12 +169,61 @@ the route to the sample service. A failed refresh keeps previous data visible
 and offers a retry. The [sample data](apps/portfolio-service/src/fixture.mjs) is
 fictional and read-only. Each browser session applies its own simulated edits.
 
-Iteration 8 supports GET queries with a literal local `/api/...` path, required
+Use GET queries with a literal local `/api/...` path, required
 string parameters and a named record response. The JS client checks HTTP
 status, JSON content type and the top-level record. Field types are checked at
 build time and decoded in Go. Data loading stays outside template expressions
 and shared synchronous functions. Use `npm run test:dashboard` to run the two
 servers on ephemeral ports and exercise the complete flow.
+
+### Sequential async loaders
+
+Declare async functions or async arrow constants in a registered `*.go.ts`
+module. Each call receives the active context automatically. The following
+example performs two dependent GETs in order.
+
+```ts
+import { defineQuery } from '@vue-go/runtime/data'
+
+export interface Input { key: string }
+export interface Item { name: string }
+export const lookup = defineQuery<Input, Item>('/api/item')
+
+const read = async (key: string) => await lookup({ key })
+
+export async function resolveName(key: string): Promise<string> {
+  const first = await read(key)
+  const second = await read(first.name)
+  return first.name + ':' + second.name
+}
+```
+
+- Start a loader from browser code with `Routine.run(root, loader, ...args)`.
+  Call `root.cancel()` on navigation or unmount. To inherit an existing abort
+  signal, use `Routine.createContext({ signal })`. Each root owns its cancellation.
+  The [Vite plugin](packages/compiler-vue/vite.mjs) rewrites both browser and
+  Node builds. Direct calls to compiled loaders and passing an untransformed
+  function to `Routine.run` fail. Plain browser queries still accept an explicit
+  `AbortSignal` as their second argument.
+- In a loader, import `Routine` and use `Routine.CTX().cancelled` to read the
+  current cancellation flag. A local `const ctx = Routine.CTX()` is also allowed.
+  Contexts cannot be passed as data, returned or used to cancel a parent.
+- Exported functions become Go functions with `ctx context.Context` and
+  `client *data.Client` before their declared arguments. Record arguments use
+  pointers. Calls run in the current goroutine. Each await checks the error
+  and cancellation before continuing. `Promise<T>` becomes `(T, error)` and
+  `Promise<void>` becomes `error`.
+- Use typed parameters and declare queries and helpers before use in the same
+  module. Return annotations are optional when the compiler can infer one type.
+  Use `await` in a `const` initializer, standalone statement or `return await`.
+  For a nested expression, await into a local first. Guards may return early.
+  Stored promises, raw Promise helpers, timers and shared mutations are rejected.
+- Rendering stays synchronous. Parallel groups, deadlines, timers and
+  `try/catch/finally` are planned for later steps in iteration 9.
+
+The [shared fixture](tests/fixtures/sequential.go.ts) runs in
+[generated Go](packages/compiler-vue/loaders.test.mjs) and
+[both Vite builds](apps/playground/platform/boundaries.test.mjs).
 
 ### Native Vuetify subset
 
@@ -227,7 +288,8 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
   string formatting, arithmetic, ternaries and the record filter in
   [visibleBooks](apps/playground/src/reading.go.ts). Filter predicates must be
   single-parameter expression arrows. Shared modules can export interfaces and
-  pure functions. Transitive imports are unsupported.
+  pure functions, queries and [sequential loaders](#sequential-async-loaders).
+  Transitive imports are unsupported.
 - Native expressions support a small selection of standard JS operations, including
   string and array `.length` and record-array `.filter()`. Calls such as
   `.toUpperCase()`, `.toFixed()` and `Date.now()` fail native compilation.
@@ -617,6 +679,6 @@ in separate modules. Use one typed client contract with a Go implementation duri
 SSR and a JS implementation for browser requests. Serialize the initial result once
 so hydration doesn't repeat the request.
 
-Keep rendering synchronous. The [iteration 9 proposal](ROADMAP.md#iteration-9-design)
-introduces `Routine` for concurrent data loading, cancellation and timers outside
-rendering. Shared async functions are still unsupported.
+Keep rendering synchronous. [Sequential loaders](#sequential-async-loaders)
+handle cancellable data loading outside rendering. See the [iteration 9
+design](ROADMAP.md#iteration-9-design) for the remaining concurrency work.

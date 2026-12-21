@@ -4,7 +4,8 @@ import { expect, expression, field, goType, resultBody } from './expressions.mjs
 import { member } from './flow.mjs'
 import { union, isLiteral, isOptional } from './types.mjs'
 import { recordCode } from './records.mjs'
-import { checkSource, clientOnly, dataModule, formatModule, vuetifyModule } from './boundaries.mjs'
+import { asyncModule, checkSource, clientOnly, dataModule, formatModule, vuetifyModule } from './boundaries.mjs'
+import { compileLoader, loaderEdits } from './loaders.mjs'
 import { variants } from './vuetify.mjs'
 
 function check(condition, message, node) {
@@ -167,8 +168,7 @@ function importFormats(node, env) {
   }
 }
 
-// Loaders run at the request boundary. They must never enter the synchronous
-// expression scope used by shared presentation functions or templates.
+// Only an awaited call in a loader can consume an async binding.
 function declareQuery(variable, env) {
   const { id, init } = variable
   const types = init.typeParameters?.params ?? []
@@ -181,6 +181,7 @@ function declareQuery(variable, env) {
   check(init.arguments.length === 1 && route.type === 'StringLiteral' &&
     /^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(route.value), 'Expected a literal local /api/ path')
   const name = field(id.name)
+  env.scope.set(id.name, { type: 'async', query: true, code: name, params: [input], result: output })
   for (const symbol of [name, name + 'Path']) {
     check(!env.functions.has(symbol) && !env.models.has('*' + symbol), `Duplicate query symbol ${symbol}`)
     env.functions.add(symbol)
@@ -200,6 +201,13 @@ function sharedModule(filename, source, common) {
   const exports = new Map()
   for (const node of script(source)) {
     at(filename, node, () => {
+      if (node.type === 'ImportDeclaration' && node.source.value === asyncModule) {
+        const [spec] = node.specifiers
+        check(node.specifiers.length === 1 && spec.imported?.name === 'Routine' &&
+          spec.importKind !== 'type' && node.importKind !== 'type', 'Expected a named Routine import')
+        env.routine = spec.local.name
+        return
+      }
       if (node.type === 'ImportDeclaration' && node.source.value === formatModule) return importFormats(node, env)
       if (node.type === 'ImportDeclaration' && node.source.value === dataModule) {
         const [spec] = node.specifiers
@@ -222,12 +230,18 @@ function sharedModule(filename, source, common) {
           return declareQuery(variable, env)
         }
         const arrow = variable && variable.id.type === 'Identifier' && variable.init?.type === 'ArrowFunctionExpression'
-        check(arrow || decl.type === 'FunctionDeclaration', 'Only interfaces and pure functions are allowed in shared modules')
+        check(arrow || decl.type === 'FunctionDeclaration', 'Expected an interface, query, presentation function or async loader')
         name = arrow ? variable.id.name : decl.id.name
-        const code = 'shared' + field(name)
-        check(!env.functions.has(code), `Duplicate shared function ${name}`)
+        const fn = arrow ? variable.init : decl
+        const code = (fn.async && node !== decl ? '' : 'shared') + field(name)
+        check(!env.functions.has(code) && !env.models.has('*' + code), `Duplicate shared function ${name}`)
         env.functions.add(code)
-        value = pureFunction(arrow ? variable.init : decl, env, code)
+        if (fn.async) {
+          const loader = compileLoader(decl, fn, name, code, env, t => typeOf(t, env.types))
+          env.scope.set(name, loader)
+          return // Async functions cannot be imported into synchronous setup.
+        }
+        value = pureFunction(fn, env, code)
         env.scope.set(name, value)
         env.declarations.push(`func ${code}${value.signature}`)
       }
@@ -235,6 +249,14 @@ function sharedModule(filename, source, common) {
     })
   }
   return exports
+}
+
+export function transformLoaders(filename, source) {
+  const edits = loaderEdits(source, filename)
+  sharedModule(filename, source, {
+    edits, models: new Map(), imports: new Set(), declarations: [], functions: new Set(),
+  })
+  return edits.result()
 }
 
 function readImport(node, env) {

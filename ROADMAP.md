@@ -1,11 +1,12 @@
 # Native Vue SSR roadmap
 
-**Current stage · Iteration 8** — The [Vuetify dashboard](README.md#vuetify-dashboard)
-loads from a separate sample service through a shared typed query. Go fetches
-once for SSR, Vue reuses that snapshot and the browser refreshes on navigation.
+**Current stage · Iteration 9 in progress** — The [Vuetify dashboard](README.md#vuetify-dashboard)
+uses a [shared sequential loader](README.md#sequential-async-loaders) on Go
+and in the browser. The compiler forwards the request context automatically.
+Vue reuses the SSR snapshot and the browser refreshes on navigation.
 
-**Next proposed milestone** — Structured async operations with deadlines,
-cancellation and explicit scheduling for shared code.
+**Remaining in iteration 9** — Error recovery, explicit parallel groups,
+scoped deadlines and cancellable timers.
 
 ## Direction
 
@@ -35,6 +36,7 @@ cancellation and explicit scheduling for shared code.
 | 7.4 · Typed prop spread | Expand known fields into props and fallthrough attributes, reject dynamic index signatures | [Compiler](packages/compiler-vue/index.mjs), [Vue comparisons](packages/compiler-vue/ssr-parity.test.mjs) |
 | Vuetify demo | Five native component renderers, request-specific dashboard views and browser hydration | [Dashboard](apps/dashboard/src/Dashboard.go.vue), [Go renderers](go/vuetify/render.go), [HTML and browser comparisons](apps/dashboard/platform/dashboard.test.mjs) |
 | 8 · Unified data client | Typed HTTP GET in Go and JS, request cancellation, initial state reuse and navigation refresh | [Query contract](apps/dashboard/src/portfolio.go.ts), [Go transport](go/data/client.go), [JS transport](packages/runtime/data.mjs), [sample service](apps/portfolio-service/platform/main.go), [browser tests](apps/dashboard/platform/dashboard.test.mjs) |
+| 9.1–9.2 · Context and sequential await | Implicit per-invocation context, typed async functions, nested awaits in sequence and error propagation | [Compiler](packages/compiler-vue/loaders.mjs), [JS runtime](packages/runtime/async.mjs), [Go tests](packages/compiler-vue/loaders.test.mjs), [Vite tests](apps/playground/platform/boundaries.test.mjs) |
 
 ## Support today
 
@@ -58,7 +60,7 @@ Others still need explicit diagnostics.
 | Data | Strings, booleans, binary64 numbers, records, optional scalars, objects and arrays, nullable objects, required arrays defaulted to `[]`, simple optional chaining, lazy coalescing, guarded reads, UTF-16 length, paired number and UTC formatting | Arbitrary unions, user-defined type guards and locale-aware formatting. Arrays are always non-nullable. Use strings for large IDs |
 | Boundaries | Native language opt-in via `*.go.ts` and `*.go.vue`, shared, client and server import checks, [local ClientOnly imports](README.md#client-only-components) with fallback slots and explicitly paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
 | Requests | [Shared typed queries](README.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | GET only, fixed local API paths, required string parameters and named record responses. No writes, shared cache or authentication forwarding |
-| Async | Synchronous rendering with independent HTTP requests | Routine, timers, cancellation across shared helpers, async setup, server prefetch, Suspense and streaming |
+| Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext` and `Routine.CTX().cancelled` | Same-module calls only. No parallel groups, timers, exception handling, async setup, server prefetch, Suspense or streaming |
 | Tooling | Production builds, type checks, generated-source consistency checks, local preview and benchmarks | Automatic module discovery, full source mapping, HMR and a development server |
 
 ## How we compare with Vue
@@ -126,29 +128,32 @@ TypeScript compilation are outside the project goal.
 
 ### Iteration 9 design
 
-Proposed for shared `*.go.ts` loaders. Rendering stays synchronous. The
+Sequential execution is implemented for shared `*.go.ts` loaders. Rendering stays synchronous. The
 [library comparison](tests/routine-comparison.md) covers Effect, Async.js,
 Go errgroup and singleflight. Use errgroup in Go and a small JS implementation
 that waits for every started callback, including on failure.
 
-#### Context and execution
+#### Implemented context and sequential execution
 
 - Hide the context in shared source. Inject a parameter into async functions
   and pass the active scope at each call site on both targets. Go receives
   `context.Context` and JS receives a per-invocation context backed by an
-  abort signal. Use the child context inside parallel and timeout callbacks.
-  Never store active context in module state. Test overlapping calls to the
+  abort signal. Never store active context in module state. Test overlapping calls to the
   same loader across an `await`, cancelling only one.
 - Keep the root explicit at the platform boundary. Go starts with `r.Context()`.
-  The proposed browser API creates a root with `Routine.createContext()` or
+  The browser API creates a root with `Routine.createContext()` or
   `Routine.createContext({ signal })`, then calls `await Routine.run(root, loader, params)`.
-  Only the owner can cancel the root. The proposed `Routine.CTX()` compiler
+  Only the owner can cancel the root. The `Routine.CTX()` compiler
   macro exposes a read-only view of the current scope for exceptional cases.
   Reject use outside a routine, escaping contexts and untransformed loader calls.
-- Immediately `await` every Promise-producing call, including concise task
-  callbacks. Require `return await load(...)` everywhere a Promise would be
+- Immediately `await` every Promise-producing call, including concise arrow
+  bodies. Require `return await load(...)` everywhere a Promise would be
   returned. Reject bare returns of promises, stored promises, raw Promise
   helpers and raw timers. Sequential awaits compile to Go calls and error checks.
+
+#### Planned parallel execution and deadlines
+
+- Pass the child context into parallel and timeout callbacks.
 - Use `Routine.sleep` for cancellable delays and `Routine.withTimeout` for a
   scoped child deadline. Always release the timer on exit.
 - Only `Routine.parallel` starts concurrent tasks. It accepts named callbacks
@@ -162,7 +167,7 @@ that waits for every started callback, including on failure.
   AbortController and wait for all started tasks in JS. Assemble the result
   in declaration order even when callbacks finish in reverse order.
 
-#### Errors and cleanup
+#### Planned errors and cleanup
 
 - Catch optional failures inside each task and return a typed fallback. A catch
   around the group runs after cancellation and cannot preserve sibling results.

@@ -77,7 +77,7 @@ func TestOneRequestPerLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	h, err := dashboard(func(ctx context.Context, q renderer.PortfolioQuery) (*renderer.Portfolio, error) {
-		return renderer.LoadPortfolio(ctx, client, q)
+		return renderer.LoadDashboard(ctx, client, &q)
 	})
 	if err != nil {
 		t.Fatal(err)

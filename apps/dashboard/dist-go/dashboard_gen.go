@@ -214,6 +214,23 @@ func LoadPortfolio(ctx context.Context, client *data.Client, params PortfolioQue
 	return data.Get[Portfolio](ctx, client, LoadPortfolioPath, url.Values{"page": {params.Page}, "range": {params.Range}})
 }
 
+func LoadDashboard(ctx context.Context, client *data.Client, argParams *PortfolioQuery) (*Portfolio, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	value0, err := LoadPortfolio(ctx, client, *argParams)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if ((value0.Page != argParams.Page) || (value0.Trend.Range != argParams.Range)) || (len(value0.Positions) == 0) {
+		return (*Portfolio)(nil), nil
+	}
+	return value0, nil
+}
+
 func RenderDashboard(out *ssr.Buffer, props *Portfolio) {
 	renderDashboardWith(out, props, nil, nil, ssr.Scope{})
 }
