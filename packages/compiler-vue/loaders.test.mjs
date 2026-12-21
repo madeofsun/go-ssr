@@ -30,18 +30,30 @@ test('generated Go forwards the request through sequential calls and stops on fa
   execFileSync('go', ['test', file, tests], { stdio: 'inherit' })
 })
 
-test('generated Go joins typed parallel tasks in the active request', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'vue-parallel-'))
+function testLoaderFixture(t, name, check) {
+  const dir = mkdtempSync(join(tmpdir(), 'vue-' + name + '-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const file = join(dir, 'parallel.go')
-  const tests = join(dir, 'parallel_test.go')
-  const parallel = readFileSync(new URL('../../tests/fixtures/parallel.go.ts', import.meta.url), 'utf8')
-  const code = compile({ packageName: 'example', modules: { 'parallel.go.ts': parallel } })
-  assert.match(code, /routine\.Parallel\(ctx,/)
+  const file = join(dir, name + '.go')
+  const tests = join(dir, name + '_test.go')
+  const module = readFileSync(new URL('../../tests/fixtures/' + name + '.go.ts', import.meta.url), 'utf8')
+  const code = compile({ packageName: 'example', modules: { [name + '.go.ts']: module } })
+  check(code)
   assert.doesNotMatch(code, /map\[string\]any|context\.Background/)
   writeFileSync(file, code.replaceAll('ssr.FormatUTC(', 'observe(ssr.FormatUTC, '))
-  writeFileSync(tests, readFileSync(new URL('./testdata/parallel_test.go', import.meta.url)))
+  writeFileSync(tests, readFileSync(new URL('./testdata/' + name + '_test.go', import.meta.url)))
   execFileSync('go', ['test', '-timeout=20s', file, tests], { stdio: 'inherit' })
+}
+
+test('generated Go joins typed parallel tasks in the active request', t => {
+  testLoaderFixture(t, 'parallel', code => assert.match(code, /routine\.Parallel\(ctx,/))
+})
+
+test('generated Go propagates deadlines through sleeps, queries and parallel groups', t => {
+  testLoaderFixture(t, 'timers', code => {
+    assert.match(code, /routine\.Sleep\(ctx,/)
+    assert.match(code, /routine\.WithTimeout\(ctx,/)
+    assert.doesNotMatch(code, /\bgo\s+\w+\(|time\.Sleep/)
+  })
 })
 
 test('shared loader functions stay outside component setup', () => {
@@ -55,6 +67,24 @@ for (const [body, failure] of [
   ['return await read(key, key)', /Context is supplied automatically/],
   ['return await read(1)', /Expected string/],
   ['return await Promise.all([read(key)])', /Raw Promise helpers/],
+  ['return await setTimeout(1)', /Raw timers/],
+  ['return Task.sleep(10)', /Immediately await Routine.sleep/],
+  ['await Task.sleep()', /Use Routine.sleep/],
+  ['await Task.sleep(1, 2)', /Use Routine.sleep/],
+  ['await Task.sleep(key)', /number of milliseconds/],
+  ['await Task.sleep(-1)', /integer milliseconds/],
+  ['await Task.sleep(0.5)', /integer milliseconds/],
+  ['const unused = await Task.sleep(1)', /typed local value/],
+  ['const pending = Task.withTimeout(1, async () => key)', /Immediately await Routine.withTimeout/],
+  ['await Task.withTimeout(10)', /Use Routine.withTimeout/],
+  ['await Task.withTimeout(2147483648, async () => key)', /integer milliseconds/],
+  ['await Task.withTimeout(10, read(key))', /callback with no parameters/],
+  ['await Task.withTimeout(10, async (ctx) => key)', /callback with no parameters/],
+  ['await Task.withTimeout(10, async () => read(key))', /Immediately await read/],
+  ['const ctx = Task.CTX(); await Task.withTimeout(5, async () => ctx.cancelled)', /Cannot capture a parent/],
+  ['const item = await read(key); await Task.withTimeout(10, async () => { item.name = key })', /Use const, await/],
+  ['try { return key } finally { await Task.sleep(1) }', /Cannot await in finally/],
+  ['const x: string = await Task.withTimeout(1, async () => 1)', /Expected string/],
   ['return await Task.parallel({})', /non-empty object/],
   ['return await Task.parallel(key)', /non-empty object/],
   ['return await Task.parallel({ ...key })', /static task names/],

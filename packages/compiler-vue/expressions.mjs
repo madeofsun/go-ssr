@@ -122,8 +122,8 @@ export function expression(node, scope, models, imports, asCondition = false, de
     case 'CallExpression': {
       const fn = node.callee
       if (fn.object?.type === 'Identifier' && scope.get(fn.object.name)?.type === 'routine') {
-        if (fn.property.name === 'parallel') {
-          throw new Error('Immediately await Routine.parallel({...}) inside a shared async loader')
+        if (['parallel', 'sleep', 'withTimeout'].includes(fn.property.name)) {
+          throw new Error(`Immediately await Routine.${fn.property.name}(...) inside a shared async loader`)
         }
         if (fn.property.name === 'CTX') {
           throw new Error('A routine context cannot escape. Read Routine.CTX().cancelled inside the loader')
@@ -141,7 +141,7 @@ export function expression(node, scope, models, imports, asCondition = false, de
         return { type: 'bool', code: `errors.Is(${error.code}, context.${kind})` }
       }
       if (fn.object?.name === 'Promise' || ['setTimeout', 'setInterval'].includes(fn.name)) {
-        throw new Error('Raw Promise helpers and timers are forbidden. Use await or Routine.parallel in a shared loader')
+        throw new Error('Raw Promise helpers and timers are forbidden. Use await, Routine.parallel, Routine.sleep or Routine.withTimeout')
       }
       if (fn.type === 'MemberExpression' && !fn.computed && fn.property.name === 'filter') {
         const list = sub(fn.object)

@@ -29,10 +29,10 @@ export function loaderEdits(source, filename) {
       js.appendLeft(first?.extra?.parenStart ?? first?.start ?? node.end - 1,
         `${ctx}, ${fn.name}${first ? ', ' : ''}`)
     },
-    parallel(call) {
-      const [tasks] = call.arguments
-      js.overwrite(call.callee.start, call.callee.end, routine + '.parallel')
-      js.appendLeft(tasks.extra?.parenStart ?? tasks.start, ctx + ', ')
+    operation(call) {
+      const [first] = call.arguments
+      js.overwrite(call.callee.start, call.callee.end, routine + '.' + call.callee.property.name)
+      js.appendLeft(first.extra?.parenStart ?? first.start, ctx + ', ')
     },
     task(fn) {
       js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async (${ctx}) => `)
@@ -74,10 +74,23 @@ function resultType(fn, resolve) {
   return types[0].type === 'TSVoidKeyword' ? 'void' : resolve(types[0])
 }
 
-function isParallel(call, scope) {
+function routineMethod(call, scope) {
   const fn = call.callee
-  return call.type === 'CallExpression' && fn.type === 'MemberExpression' && !fn.computed &&
-    fn.object.type === 'Identifier' && scope.get(fn.object.name)?.type === 'routine' && fn.property.name === 'parallel'
+  if (call.type === 'CallExpression' && fn.type === 'MemberExpression' && !fn.computed &&
+      fn.object.type === 'Identifier' && scope.get(fn.object.name)?.type === 'routine') return fn.property.name
+}
+
+function milliseconds(node, bindings, env) {
+  let literal
+  if (node.type === 'NumericLiteral') literal = node.value
+  if (node.type === 'UnaryExpression' && node.operator === '-' && node.argument.type === 'NumericLiteral') {
+    literal = -node.argument.value
+  }
+  requireNode(literal === undefined || (Number.isInteger(literal) && literal >= 0 && literal <= 2147483647),
+    node, 'Expected integer milliseconds from 0 to 2147483647')
+  const value = expression(node, bindings, env.models, env.imports, false, 'float64')
+  requireNode(value.type === 'int' || value.type === 'float64', node, 'Expected a number of milliseconds')
+  return expect(value, 'float64')
 }
 
 export function compileLoader(decl, fn, name, code, env, resolve) {
@@ -132,6 +145,40 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
   const checkCancelled = inner => `if err := ctx.Err(); err != nil { ${fail(inner)} }`
   lines.push(() => checkCancelled(false))
 
+  function callback(task, bindings, method, slot) {
+    requireNode(task.type === 'ArrowFunctionExpression' && task.async && !task.params.length && !task.typeParameters,
+      task, `Use an async () => await load(...) callback with no parameters in Routine.${method}`)
+    env.edits?.task(task)
+    const child = new Map(bindings)
+    for (const [id, binding] of child) {
+      if (binding.type === 'context') child.set(id, { type: 'outerContext' })
+    }
+    const { result, body } = compileBody(task, child, env, resolve, fresh, slot)
+    return { result, code: `func(ctx context.Context) error {\n${body}\n}` }
+  }
+
+  function timer(call, method, hint, bindings, inner, discard) {
+    const timeout = method === 'withTimeout'
+    requireNode(!call.typeParameters && call.arguments.length === (timeout ? 2 : 1), call,
+      timeout ? 'Use Routine.withTimeout(ms, async () => ...)' : 'Use Routine.sleep(ms)')
+    const [delay, task] = call.arguments
+    const ms = milliseconds(delay, bindings, env)
+    env.imports.add('vue-go-ssr/go/routine')
+    env.edits?.operation(call)
+    if (!timeout) {
+      lines.push(() => `if err := routine.Sleep(ctx, ${ms}); err != nil { ${fail(inner)} }`)
+      return { type: 'void' }
+    }
+    const slot = { code: discard ? '_' : 'value' + fresh(), type: hint }
+    const child = callback(task, bindings, method, slot)
+    const type = discard ? 'void' : hint ?? child.result
+    requireNode(discard || (type === 'void') === (child.result === 'void'), task,
+      'Expected the timeout callback to return a matching result')
+    if (type !== 'void') lines.push(`var ${slot.code} ${goType(type)}`)
+    lines.push(() => `if err := routine.WithTimeout(ctx, ${ms}, ${child.code}); err != nil { ${fail(inner)} }`)
+    return { type, code: slot.code }
+  }
+
   function parallel(call, hint, bindings, inner, discard) {
     const [tasks] = call.arguments
     requireNode(!call.typeParameters && call.arguments.length === 1 && tasks.type === 'ObjectExpression' &&
@@ -140,7 +187,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
     const fields = env.models.get(target)
     requireNode(!hint || fields, call, 'Routine.parallel returns a record. Use a named interface or infer the result')
     env.imports.add('vue-go-ssr/go/routine')
-    env.edits?.parallel(call)
+    env.edits?.operation(call)
     const group = 'group' + fresh()
     const shape = Object.create(null)
     const names = new Set()
@@ -154,21 +201,14 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
       names.add(name)
       requireNode(!fields || Object.hasOwn(fields, key), prop, 'Unknown parallel result ' + key)
       const task = prop.value
-      requireNode(task.type === 'ArrowFunctionExpression' && task.async && !task.params.length && !task.typeParameters,
-        task, 'Use an async () => await load(...) callback with no parameters in Routine.parallel')
-      env.edits?.task(task)
-      const child = new Map(bindings)
-      for (const [id, binding] of child) {
-        if (binding.type === 'context') child.set(id, { type: 'outerContext' })
-      }
       // Only this callback can write its slot. The group is invisible to
       // all source expressions until every callback has finished.
       const slot = { code: discard ? '_' : group + '.' + name, type: fields?.[key] }
-      const { result, body } = compileBody(task, child, env, resolve, fresh, slot)
+      const { result, code } = callback(task, bindings, 'parallel', slot)
       requireNode(discard || result !== 'void', task,
         'Use a standalone await Routine.parallel({...}) for tasks returning void')
       shape[key] = result
-      callbacks.push(`func(ctx context.Context) error {\n${body}\n}`)
+      callbacks.push(code)
     }
     for (const [key, type] of Object.entries(fields ?? {})) {
       requireNode(Object.hasOwn(shape, key) || allows(type, 'undefined'), call, 'Missing parallel result ' + key)
@@ -187,7 +227,11 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
     const call = node.argument
     requireNode(call.callee?.object?.name !== 'Promise', call,
       'Raw Promise helpers are unsupported. Use await or Routine.parallel with named callbacks')
-    if (isParallel(call, bindings)) return parallel(call, hint, bindings, inner, discard)
+    requireNode(!['setTimeout', 'setInterval'].includes(call.callee?.name), call,
+      'Raw timers are forbidden. Use await Routine.sleep(ms) or Routine.withTimeout(ms, async () => ...)')
+    const method = routineMethod(call, bindings)
+    if (method === 'parallel') return parallel(call, hint, bindings, inner, discard)
+    if (method === 'sleep' || method === 'withTimeout') return timer(call, method, hint, bindings, inner, discard)
     const target = call.callee?.type === 'Identifier' && bindings.get(call.callee.name)
     requireNode(call.type === 'CallExpression' && target?.type === 'async' &&
       !call.typeParameters && !call.callee.extra?.parenthesized, node,
@@ -301,7 +345,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
         requireNode(stmt.kind === 'const' && stmt.declarations.length === 1 &&
           item.init, stmt, 'Use one initialized const per loader statement')
         if (item.id.type === 'ObjectPattern') {
-          requireNode(item.init.type === 'AwaitExpression' && isParallel(item.init.argument, scope) && !item.id.typeAnnotation,
+          requireNode(item.init.type === 'AwaitExpression' && routineMethod(item.init.argument, scope) === 'parallel' && !item.id.typeAnnotation,
             item.id, 'Destructure only an awaited Routine.parallel group with inferred types')
           const value = evaluate(item.init, undefined, scope, inner)
           const fields = env.models.get(value.type)

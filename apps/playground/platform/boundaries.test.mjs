@@ -98,6 +98,7 @@ for (const [side, file, source, error] of [
 const sequential = readFileSync(new URL('../../../tests/fixtures/sequential.go.ts', import.meta.url), 'utf8')
 const cleanup = readFileSync(new URL('../../../tests/fixtures/cleanup.go.ts', import.meta.url), 'utf8')
 const parallel = readFileSync(new URL('../../../tests/fixtures/parallel.go.ts', import.meta.url), 'utf8')
+const timers = readFileSync(new URL('../../../tests/fixtures/timers.go.ts', import.meta.url), 'utf8')
 
 async function buildLoaders(t, side, module = sequential) {
   const source = await bundle(t, side, {
@@ -275,6 +276,63 @@ for (const side of ['client', 'server']) {
     assert.equal(await Routine.run(parent, afterFailure, 'fail'), 'backup')
     assert.equal(signals.get('backup').aborted, false)
     assert.equal(await Routine.run(parent, afterFailure, 'present'), 'ok')
+  })
+
+  test(`Vite ${side} propagates deadlines through sleeps, queries and parallel groups`, async t => {
+    const { Routine, delay, timedDelay, bounded, partial, groupDeadline } = await buildLoaders(t, side, timers)
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const root = Routine.createContext()
+    const failure = new Error('original failure')
+    const trace = []
+    const original = Date.prototype.toISOString
+    t.mock.method(Date.prototype, 'toISOString', function () {
+      trace.push(this.getTime())
+      return original.call(this)
+    })
+    t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+      const key = new URL(url, 'https://test.invalid').searchParams.get('key')
+      trace.push(key)
+      if (key === 'fail') throw failure
+      if (key === 'blocked') {
+        return new Promise((_, reject) => {
+          signal.throwIfAborted()
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+      }
+      return Response.json({ name: key })
+    })
+
+    await assert.rejects(Routine.run(root, delay, 0.5), RangeError)
+    const completed = Routine.run(root, timedDelay, 5)
+    t.mock.timers.tick(5)
+    assert.equal(await completed, undefined)
+    const expired = Routine.run(root, timedDelay, 100)
+    t.mock.timers.tick(20)
+    await assert.rejects(expired, { name: 'TimeoutError' })
+    const group = Routine.run(root, groupDeadline)
+    t.mock.timers.tick(10)
+    await assert.rejects(group, { name: 'TimeoutError' })
+    for (const [ms, expected] of [[10, 'main:fallback'], [75, 'main:extra']]) {
+      const pending = Routine.run(root, partial, ms)
+      const first = Math.min(ms, 50)
+      t.mock.timers.tick(first)
+      await new Promise(resolve => setImmediate(resolve))
+      t.mock.timers.tick(ms + 5 - first)
+      assert.equal(await pending, expected)
+    }
+
+    assert.equal(await Routine.run(root, bounded, 0, 'never'), null)
+    assert.deepEqual(trace, [])
+    const blocked = Routine.run(root, bounded, 10, 'blocked')
+    t.mock.timers.tick(10)
+    assert.equal(await blocked, null)
+    assert.deepEqual(trace, ['blocked', 7])
+    assert.deepEqual(await Routine.run(root, bounded, 10, 'ok'), { name: 'ok' })
+    await assert.rejects(Routine.run(root, bounded, 10, 'fail'), error => error === failure)
+    const cancelled = Routine.run(root, bounded, 10, 'blocked')
+    root.cancel()
+    await assert.rejects(cancelled, { name: 'AbortError' })
+    assert.deepEqual(trace, ['blocked', 7, 'ok', 'fail', 'blocked', 7])
   })
 
   test(`Vite ${side} rejects an unawaited call before bundling`, async t => {
