@@ -210,7 +210,7 @@ export async function resolveName(key: string): Promise<string> {
   Contexts cannot be passed as data, returned or used to cancel a parent.
 - Exported functions become Go functions with `ctx context.Context` and
   `client *data.Client` before their declared arguments. Record arguments use
-  pointers. Calls run in the current goroutine. Each await checks the error
+  pointers. Sequential calls run in the current goroutine. Each await checks the error
   and cancellation before continuing. `Promise<T>` becomes `(T, error)` and
   `Promise<void>` becomes `error`.
 - Use typed parameters and declare queries and helpers before use in the same
@@ -218,11 +218,63 @@ export async function resolveName(key: string): Promise<string> {
   Use `await` in a `const` initializer, standalone statement or `return await`.
   For a nested expression, await into a local first. Guards may return early.
   Stored promises, raw Promise helpers, timers and shared mutations are rejected.
-- Rendering stays synchronous. Parallel groups, deadlines and timers are
-  planned for later steps in iteration 9.
+- Rendering stays synchronous. Scoped deadlines and timers are planned for
+  later steps in iteration 9.
 
 The [shared fixture](tests/fixtures/sequential.go.ts) runs in
 [generated Go](packages/compiler-vue/loaders.test.mjs) and
+[both Vite builds](apps/playground/platform/boundaries.test.mjs).
+
+### Parallel loaders
+
+Use `await Routine.parallel(...)` when operations are independent. Using
+`read` and `Item` from the preceding example, the two lookups here can overlap.
+The loader needs the primary item. It can still render if the related lookup fails.
+
+```ts
+import { Routine } from '@vue-go/runtime/async'
+
+export interface Details { primary: Item, related: Item | null }
+
+export async function loadDetails(key: string): Promise<Details> {
+  return await Routine.parallel({
+    primary: async () => await read(key),
+    related: async () => {
+      try {
+        return await read(key + '-related')
+      } catch {
+        return null
+      }
+    },
+  })
+}
+```
+
+Each task receives the group's child context automatically. Catch an optional
+failure inside its task to provide a fallback. The first unhandled failure
+cancels the siblings. The caller receives that error after every started
+task exits, including its `finally` block. In comparison, `Promise.all` rejects
+on the first failure and leaves siblings running. Cancellation is cooperative.
+A task that ignores cancellation can hold the group open indefinitely.
+
+The [Go runtime](go/routine/parallel.go) uses `errgroup.WithContext`. Each
+generated callback writes one field of a typed Go struct. The
+[JS runtime](packages/runtime/async.mjs) uses a child abort signal and returns
+the keys in declaration order. Both close the child scope on success or
+failure. A group failure leaves its parent available for recovery. Cancelling
+the parent cancels nested groups and prevents a successful fallback.
+
+- Provide a non-empty object literal with distinct static names and zero-argument
+  async arrows. Await each operation inside the callback. Nested groups are allowed.
+- Read the result as a record or destructure it directly, for example
+  `const { primary, related: extra } = await Routine.parallel(...)`. Use a standalone
+  `await Routine.parallel(...)` if any callback returns `void`.
+- Tasks can read captured data. Writes to that data and captures of a parent
+  context are rejected. Use `Routine.CTX().cancelled` inside the task to check
+  its own scope.
+
+The [parallel fixture](tests/fixtures/parallel.go.ts) runs in
+[generated Go](packages/compiler-vue/testdata/parallel_test.go) and
 [both Vite builds](apps/playground/platform/boundaries.test.mjs).
 
 ### Recovering from loader errors
@@ -334,7 +386,8 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
   string formatting, arithmetic, ternaries and the record filter in
   [visibleBooks](apps/playground/src/reading.go.ts). Filter predicates must be
   single-parameter expression arrows. Shared modules can export interfaces and
-  pure functions, queries and [sequential loaders](#sequential-async-loaders).
+  pure functions, queries, [sequential loaders](#sequential-async-loaders)
+  and [parallel groups](#parallel-loaders).
   Transitive imports are unsupported.
 - Native expressions support a small selection of standard JS operations, including
   string and array `.length` and record-array `.filter()`. Calls such as
@@ -726,5 +779,6 @@ SSR and a JS implementation for browser requests. Serialize the initial result o
 so hydration doesn't repeat the request.
 
 Keep rendering synchronous. [Sequential loaders](#sequential-async-loaders)
-handle cancellable data loading outside rendering. See the [iteration 9
+and [parallel groups](#parallel-loaders) handle cancellable data loading
+outside rendering. See the [iteration 9
 design](ROADMAP.md#iteration-9-design) for the remaining concurrency work.
