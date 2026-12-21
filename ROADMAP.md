@@ -5,8 +5,8 @@ uses a [shared sequential loader](README.md#sequential-async-loaders) on Go
 and in the browser. The compiler forwards the request context automatically.
 Vue reuses the SSR snapshot and the browser refreshes on navigation.
 
-**Remaining in iteration 9** — Expanded concurrency safety checks, compiler
-diagnostics, dashboard integration of parallel queries and benchmarks.
+**Remaining in iteration 9** — Dashboard integration of parallel queries,
+end-to-end cancellation and hydration checks, and benchmarks.
 
 ## Direction
 
@@ -40,6 +40,7 @@ diagnostics, dashboard integration of parallel queries and benchmarks.
 | 9.3 · Error handling | Nested try/catch, typed cancellation and timeout checks, rethrows and synchronous finally | [Error handling](README.md#recovering-from-loader-errors), [cleanup fixture](tests/fixtures/cleanup.go.ts), [Go cleanup checks](packages/compiler-vue/testdata/loaders_test.go) |
 | 9.4 · Parallel groups | Named tasks, typed results, nested scopes, sibling cancellation and cleanup before error propagation | [Usage](README.md#parallel-loaders), [Go runtime](go/routine/parallel.go), [JS runtime](packages/runtime/async.mjs), [shared fixture](tests/fixtures/parallel.go.ts) |
 | 9.5 · Deadlines and delays | Cancellable sleep, typed timeout callbacks, inherited cancellation and recovery in a live parent | [Usage](README.md#deadlines-and-delays), [Go runtime](go/routine/time.go), [JS runtime](packages/runtime/async.mjs), [shared fixture](tests/fixtures/timers.go.ts) |
+| 9.6 · Concurrency safety and diagnostics | Reject shared writes and detached callbacks, highlight the offending source and suggest a fix | [Guide](README.md#concurrency-safety-and-diagnostics), [safety checks](packages/compiler-vue/safety.mjs), [diagnostics](packages/compiler-vue/diagnostics.mjs), [race fixture](packages/compiler-vue/testdata/parallel_test.go) |
 
 ## Support today
 
@@ -211,18 +212,22 @@ that waits for every started callback, including on failure.
   Enforce the allowlist in the compiler. Keep TypeScript's standard library
   declarations intact.
 - TypeScript permits [mutable aliases of readonly properties](https://www.typescriptlang.org/docs/handbook/2/objects.html#readonly-properties).
-  Include a negative test that passes a nested record to a mutating helper,
-  even when the TypeScript checker accepts the call. Also test direct nested
-  writes, array mutations and shallow copies that retain nested references.
+  The [alias test](apps/playground/platform/boundaries.test.mjs) verifies that
+  strict TypeScript accepts a nested record passed to a mutating helper.
+  Go generation and both Vite builds reject the write in the helper.
 
-#### Compiler and acceptance checks
+#### Implemented concurrency checks and diagnostics
 
-- Retain current mutation restrictions. Reject shared writes through captures,
-  aliases, nested fields, function arguments and helper calls. Reject operations
-  whose safety the compiler cannot establish. Run Go race tests as well.
-- Show file, line, column, source span, explanation and suggested fix. Use
-  terminal colors for severity, highlighted source and hints. Keep labels and
-  carets in plain text, honor `NO_COLOR` and avoid ANSI escapes in redirected output.
+- The [safety tests](packages/compiler-vue/safety.test.mjs) cover writes through
+  captures, aliases, nested fields, shallow copies, array methods and indirect
+  calls. The generated Go race test shares one input across concurrent loaders
+  and verifies that the original records and slice backing storage stay intact.
+- [Compiler diagnostics](packages/compiler-vue/diagnostics.test.mjs) include
+  source coordinates, carets and fixes for unsafe operations. The generators
+  color terminal output and honor `NO_COLOR` and redirection.
+
+#### Remaining dashboard acceptance checks
+
 - Exercise independent dashboard queries with reversed completion order, a
   failing sibling, optional fallback, parent cancellation, a child deadline
   and hydration without refetch.

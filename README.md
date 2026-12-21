@@ -320,6 +320,51 @@ The [timer fixture](tests/fixtures/timers.go.ts) exercises the same loaders
 with simulated time in [Go](packages/compiler-vue/testdata/timers_test.go)
 and [both Vite builds](apps/playground/platform/boundaries.test.mjs).
 
+### Concurrency safety and diagnostics
+
+Tasks can read the same records and arrays. Shared code cannot write to
+them, even through a local alias, helper parameter, or nested reference
+retained by a spread. This rule also applies to sequential code because
+the same helper can run in multiple tasks. TypeScript `readonly` is optional.
+The [source checks](packages/compiler-vue/safety.mjs) inspect every shared
+helper before code generation, including helpers unused by the current page.
+The compiler then checks calls against supported signatures.
+
+For example, assigning to `row.name` in a helper produces this diagnostic
+in the Go generator.
+
+```text
+error  src/items.go.ts:3:3: Shared data is read-only. This write can affect another task through an alias.
+3 |   row.name = 'new'
+  |   ^^^^^^^^^^^^^^^^
+help  Return a new value. When changing a nested field, copy each record along the path.
+```
+
+Return a replacement record from the helper. For a nested update, copy the
+changed record and its parent. Other tasks can keep reading the original.
+
+```ts
+interface Row { name: string }
+interface Selection { row: Row }
+
+function rename(selection: Selection, name: string): Selection {
+  return { ...selection, row: { ...selection.row, name } }
+}
+```
+
+The compiler checks native source. Callers in handwritten Go and browser
+code must keep inputs stable until the loader finishes. The runtime does
+not deep-copy or freeze them. Browser event handlers and client-only code
+can still update browser state. The [immediate watcher](#lazy-computed-values-and-immediate-watchers)
+exception allows one initialization of an empty setup ref.
+
+Go generation and Vite report the original file, line, column and a source
+excerpt. The command-line generators color errors, underlines and hints on
+interactive terminals. Set `NO_COLOR=1` for plain output. Redirected output
+and programmatic error messages are plain by default. A `CompilerDiagnostic`
+exposes `filename`, one-based `start` and exclusive `end` positions, `sourceLine`,
+`reason` and an optional `hint`.
+
 ### Recovering from loader errors
 
 Use `try/catch` around an awaited operation. A catch can return a fallback,
