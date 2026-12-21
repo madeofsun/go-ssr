@@ -18,7 +18,7 @@ export function checkSharedOperation(node, location, initializers) {
   if (type === 'AssignmentExpression' || type === 'UpdateExpression' ||
       (type === 'UnaryExpression' && operator === 'delete')) {
     if (initializers.has(node)) return
-    throw failure(location, `Shared data is read-only. The ${operator} operation can write through an alias.`,
+    throw failure(location, 'Shared data is read-only. This write can affect another task through an alias.',
       'Return a new value. When changing a nested field, copy each record along the path.')
   }
   if (type !== 'CallExpression' && type !== 'OptionalCallExpression') return

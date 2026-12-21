@@ -74,14 +74,31 @@ function ssrBody({ source, filename, original = source }) {
   if (body.length !== 1 || !identifier(body[0].declaration?.id, 'ssrRender')) {
     throw new Error('Unsupported Vue SSR module shape')
   }
+  // Vue's generated SSR code can map a call to just the first token of
+  // the original expression. Recover its full span from the SFC on error.
+  function expressionAt(node, offset) {
+    if (node.type !== NodeTypes.ROOT && (offset < node.loc.start.offset || offset >= node.loc.end.offset)) return
+    if (node.type === NodeTypes.INTERPOLATION) return node.content.loc
+    for (const prop of node.props ?? []) {
+      if (prop.exp && offset >= prop.exp.loc.start.offset && offset < prop.exp.loc.end.offset) return prop.exp.loc
+    }
+    for (const child of node.children ?? []) {
+      const loc = expressionAt(child, offset)
+      if (loc) return loc
+    }
+  }
   function location(pos) {
     const start = template.loc.start
-    if (!pos || !result.map) return start
+    if (!pos || !result.map) return { start }
     const map = new SourceMapConsumer(result.map)
     const next = map.originalPositionFor({ ...pos, bias: SourceMapConsumer.LEAST_UPPER_BOUND })
     const source = next.line ? next : map.originalPositionFor(pos)
-    if (!source.line) return start
-    return { line: start.line + source.line - 1, column: source.column + (source.line === 1 ? start.column - 1 : 0) }
+    if (!source.line) return { start }
+    const offset = template.content.split('\n', source.line - 1)
+      .reduce((offset, line) => offset + line.length + 1, start.offset + source.column)
+    return expressionAt(template.ast, offset) ?? {
+      start: { line: start.line + source.line - 1, column: source.column + (source.line === 1 ? start.column - 1 : 0) },
+    }
   }
   return { body: body[0].declaration.body.body, scopeID: scoped ? 'data-v-' + id : '', location }
 }
@@ -496,7 +513,7 @@ function component(name, spec, components, models, imports) {
   try {
     statements(body, scope)
   } catch (error) {
-    error.sourceLoc = { start: location(error.sourceLoc?.start ?? current?.loc?.start) }
+    error.sourceLoc = location(error.sourceLoc?.start ?? current?.loc?.start)
     throw error
   }
   emit('}')

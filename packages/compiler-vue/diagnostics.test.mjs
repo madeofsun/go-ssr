@@ -53,9 +53,31 @@ test('script, template and syntax errors use original file coordinates', () => {
   const template = capture(() => component('<template>\n  <div v-html="html"/>\n</template>'))
   assert.deepEqual(template.start, { line: 2, column: 8 })
   assert.match(template.message, /\^{13}/)
+  const call = capture(() => component('<template>\n  <p>{{ title.toUpperCase() }}</p>\n</template>'))
+  assert.equal(call.sourceLine.slice(call.start.column - 1, call.end.column - 1), 'title.toUpperCase()')
   const syntax = capture(() => compile({ packageName: 'demo', modules: { 'bad.go.ts': '\nconst = 4' } }))
   assert.match(syntax.message, /^bad\.go\.ts:2:7: .*\n2 \| const = 4/)
 })
+
+for (const [body, span, suggestion] of [
+  ['const pending = read(2)', 'read(2)', 'const value = await read(...)'],
+  ['return R.sleep(3)', 'R.sleep(3)', 'await R.sleep(...)'],
+  ['const outer = R.CTX(); await R.withTimeout(5, async () => outer.cancelled)', 'outer', 'inside the task'],
+  ['await R.parallel({ data: read(1) })', 'read(1)', 'async () => await load(...)'],
+  ['try { return 1 } finally { await R.sleep(5) }', 'await R.sleep(5)', 'synchronous cleanup'],
+]) {
+  test('async diagnostics identify the exact expression in ' + body, () => {
+    const source = `import { Routine as R } from '@vue-go/runtime/async'
+const read = async (n: number) => n
+export async function inspect() {
+  ${body}
+}`
+    const error = capture(() => compile({ packageName: 'demo', modules: { 'case.go.ts': source } }))
+    assert.equal(error.start.line, 4)
+    assert.equal(error.sourceLine.slice(error.start.column - 1, error.end.column - 1), span)
+    assert.ok(error.hint.includes(suggestion), error.message)
+  })
+}
 
 test('terminal colors preserve labels and respect NO_COLOR, TERM and redirection', t => {
   const { NO_COLOR, TERM } = process.env

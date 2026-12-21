@@ -1,7 +1,7 @@
 import { baseType, expect, field, goType, isArray, isLiteral, isOptional, isRecord, optionalScalar, union } from './types.mjs'
 import { branch, logical, member, predicate, presence } from './flow.mjs'
 import { arrayValue, objectValue } from './spread.mjs'
-import { located } from './diagnostics.mjs'
+import { failure, located } from './diagnostics.mjs'
 export { expect, field, goType } from './types.mjs'
 export const contextAccess = Symbol('routine context read')
 
@@ -52,12 +52,17 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         if (binding.type === 'caught') {
           throw new Error('Caught errors may only be rethrown or checked with Routine.isCancelled or Routine.isTimeout')
         }
-        if (binding.type === 'async') throw new Error(`Immediately await ${node.name}(...) inside a shared async loader`)
+        if (binding.type === 'async') {
+          throw failure(node, `Immediately await ${node.name}(...) inside a shared async loader.`,
+            'Call the loader directly. To run it in a group, use an async () => await load(...) callback.')
+        }
         if (binding.type === 'outerContext') {
-          throw new Error('Cannot capture a parent context. Read Routine.CTX().cancelled inside the task')
+          throw failure(node, 'Cannot capture a parent context. The child can be cancelled independently.',
+            'Read Routine.CTX().cancelled inside the task.')
         }
         if (binding.type === 'context' || binding.type === 'routine') {
-          throw new Error('A routine context cannot escape. Read Routine.CTX().cancelled inside the loader')
+          throw failure(node, 'A routine context cannot escape its loader.',
+            'Pass data to the next loader. The compiler forwards the active context automatically.')
         }
         binding.used = true
         if (binding.ref) throw new Error(`Read ${node.name}.value in setup`)
@@ -130,12 +135,19 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
     }
     case 'CallExpression': {
       const fn = node.callee
+      if (fn.type === 'Identifier' && scope.get(fn.name)?.type === 'async') {
+        throw failure(node, `Immediately await ${fn.name}(...). Pending calls cannot outlive their scope.`,
+          scope.get(fn.name).result === 'void' ? `Use await ${fn.name}(...) as a standalone statement.`
+            : `Use const value = await ${fn.name}(...) or return await ${fn.name}(...).`)
+      }
       if (fn.object?.type === 'Identifier' && scope.get(fn.object.name)?.type === 'routine') {
         if (['parallel', 'sleep', 'withTimeout'].includes(fn.property.name)) {
-          throw new Error(`Immediately await Routine.${fn.property.name}(...) inside a shared async loader`)
+          throw failure(node, `Immediately await Routine.${fn.property.name}(...). Pending calls cannot outlive their scope.`,
+            `Use await ${fn.object.name}.${fn.property.name}(...) inside a shared async loader.`)
         }
         if (fn.property.name === 'CTX') {
-          throw new Error('A routine context cannot escape. Read Routine.CTX().cancelled inside the loader')
+          throw failure(node, 'A routine context cannot escape its loader.',
+            `Read ${fn.object.name}.CTX().cancelled inside the loader.`)
         }
       }
       if (fn.type === 'MemberExpression' && !fn.computed && fn.object.type === 'Identifier' &&
@@ -166,7 +178,10 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         return { type: list.type, code: `ssr.Filter(${list.code}, ${keep})` }
       }
       if (fn.type !== 'Identifier' && !(fn.type === 'MemberExpression' &&
-          fn.object.name === '_ctx' && scope.get('_ctx')?.members?.get(fn.property.name)?.type === 'function')) break
+          fn.object.name === '_ctx' && scope.get('_ctx')?.members?.get(fn.property.name)?.type === 'function')) {
+        throw failure(node, 'Unsupported expression: CallExpression. The compiler cannot verify the effects of this call.',
+          'Use a named pure helper with a checked implementation or move this call into platform code.')
+      }
       const target = sub(fn)
       if (target.type !== 'function' || target.params.length !== node.arguments.length || node.typeParameters) {
         throw new Error(`Unsupported function or argument count for ${target.code}`)
@@ -177,7 +192,8 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
       return { type: target.result, code }
     }
     case 'AwaitExpression':
-      throw new Error('Use await as a separate const initializer, statement or return in a shared async loader')
+      throw failure(node, 'Nested await is unsupported in a shared expression.',
+        'Use a separate const initializer, then read the result in the expression.')
     case 'ConditionalExpression': {
       const guard = test(node.test)
       const yes = expression(node.consequent, branch(scope, guard.yes), models, imports, asCondition, declared)

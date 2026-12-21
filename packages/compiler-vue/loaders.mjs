@@ -145,7 +145,8 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
 
   function callback(task, bindings, method, slot) {
     requireNode(task.type === 'ArrowFunctionExpression' && task.async && !task.params.length && !task.typeParameters,
-      task, `Use an async () => await load(...) callback with no parameters in Routine.${method}`)
+      task, `Routine.${method} requires an async arrow callback with no parameters.`,
+      'Use async () => await load(...). The compiler injects the child context.')
     env.edits?.task(task)
     const child = new Map(bindings)
     for (const [id, binding] of child) {
@@ -331,9 +332,11 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
       current = stmt
       if (cleanup) {
         requireNode(stmt.type !== 'ReturnStatement' && stmt.type !== 'ThrowStatement', stmt,
-          'Do not return or throw from finally. Preserve the pending result or error')
+          'Do not return or throw from finally. This would replace the pending result or error.',
+          'Return in try or catch and keep finally for synchronous cleanup.')
         const value = stmt.type === 'VariableDeclaration' ? stmt.declarations[0].init : stmt.expression
-        requireNode(value?.type !== 'AwaitExpression', value, 'Cannot await in finally. Use synchronous cleanup')
+        requireNode(value?.type !== 'AwaitExpression', value, 'Cannot await in finally.',
+          'Await the operation in try or catch and keep finally for synchronous cleanup.')
       }
       if (stmt.type === 'VariableDeclaration') {
         const [item] = stmt.declarations
@@ -377,8 +380,8 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
       } else if (stmt.type === 'ExpressionStatement' && stmt.expression.type === 'CallExpression') {
         const callee = stmt.expression.callee
         requireNode(cleanup && callee.type === 'Identifier' && scope.get(callee.name)?.type === 'function', stmt.expression,
-          cleanup ? 'Only synchronous helper calls are allowed in finally' :
-            'Unawaited call. Use await for an async operation or bind a pure result with const')
+          cleanup ? 'Only synchronous helper calls are allowed in finally.' : 'Unawaited call in a shared loader.',
+          cleanup ? 'Move async work into try or catch.' : 'Await an async operation or bind a pure result with const.')
         lines.push(`_ = ${evaluate(stmt.expression, undefined, scope, inner).code}`)
       } else if (stmt.type === 'IfStatement') {
         const test = condition(stmt.test, scope, env.models, env.imports)
