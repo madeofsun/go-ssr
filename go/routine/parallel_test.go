@@ -55,3 +55,32 @@ func TestGroupLifetime(t *testing.T) {
 		t.Fatalf("expected early cancellation, got %v", err)
 	}
 }
+
+// Keep the dashboard's two deadline scopes but finish both tasks immediately.
+// This isolates group creation, scheduling and joining from HTTP and JSON.
+func BenchmarkDashboardScopes(b *testing.B) {
+	check := func(ctx context.Context) error { return ctx.Err() }
+	summary := func(ctx context.Context) error { return WithTimeout(ctx, 2000, check) }
+	chart := func(ctx context.Context) error { return WithTimeout(ctx, 500, check) }
+	b.Run("sequential", func(b *testing.B) {
+		ctx := b.Context()
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := summary(ctx); err != nil {
+				b.Fatal(err)
+			}
+			if err := chart(ctx); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("parallel", func(b *testing.B) {
+		ctx := b.Context()
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := Parallel(ctx, summary, chart); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
