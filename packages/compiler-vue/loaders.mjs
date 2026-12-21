@@ -2,7 +2,8 @@ import { MagicString } from 'vue/compiler-sfc'
 import { asyncModule } from './boundaries.mjs'
 import { condition, contextAccess, expression } from './expressions.mjs'
 import { branch } from './flow.mjs'
-import { expect, field, goType, isLiteral, union } from './types.mjs'
+import { inferredRecord } from './spread.mjs'
+import { allows, baseType, expect, field, goType, isLiteral, union } from './types.mjs'
 
 // Only edit nodes accepted by the same pass that generates the Go function.
 // Keep the original TS bodies and source offsets for Vite's TS transform.
@@ -27,6 +28,14 @@ export function loaderEdits(source, filename) {
       const first = node.arguments[0]
       js.appendLeft(first?.extra?.parenStart ?? first?.start ?? node.end - 1,
         `${ctx}, ${fn.name}${first ? ', ' : ''}`)
+    },
+    parallel(call) {
+      const [tasks] = call.arguments
+      js.overwrite(call.callee.start, call.callee.end, routine + '.parallel')
+      js.appendLeft(tasks.extra?.parenStart ?? tasks.start, ctx + ', ')
+    },
+    task(fn) {
+      js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async (${ctx}) => `)
     },
     context(node) { js.overwrite(node.start, node.end, ctx) },
     result() {
@@ -56,6 +65,21 @@ function contextRead(node, scope, env) {
   return true
 }
 
+function resultType(fn, resolve) {
+  const annotation = fn.returnType?.typeAnnotation
+  if (!annotation) return
+  const types = annotation.typeParameters?.params
+  requireNode(annotation.typeName?.name === 'Promise' && types?.length === 1,
+    annotation, 'Expected an async return type of Promise<T>')
+  return types[0].type === 'TSVoidKeyword' ? 'void' : resolve(types[0])
+}
+
+function isParallel(call, scope) {
+  const fn = call.callee
+  return call.type === 'CallExpression' && fn.type === 'MemberExpression' && !fn.computed &&
+    fn.object.type === 'Identifier' && scope.get(fn.object.name)?.type === 'routine' && fn.property.name === 'parallel'
+}
+
 export function compileLoader(decl, fn, name, code, env, resolve) {
   requireNode(!fn.generator && !fn.typeParameters, fn, 'Use a non-generic async function')
   const scope = new Map(env.scope)
@@ -72,25 +96,32 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
     params.push(type)
     args.push(`${arg} ${goType(type)}`)
   }
-  const annotation = fn.returnType?.typeAnnotation
-  let result
-  if (annotation) {
-    const types = annotation.typeParameters?.params
-    requireNode(annotation.typeName?.name === 'Promise' && types?.length === 1,
-      annotation, 'Expected an async return type of Promise<T>')
-    result = types[0].type === 'TSVoidKeyword' ? 'void' : resolve(types[0])
-  }
   env.imports.add('context')
   env.imports.add('vue-go-ssr/go/data')
   env.edits?.loader(decl, fn, name)
+  let next = 0
+  const { result, body } = compileBody(fn, scope, env, resolve, () => next++)
+  const output = result === 'void' ? 'error' : `(${goType(result)}, error)`
+  env.declarations.push(`func ${code}(${args.join(', ')}) ${output} {\n${body}\n}`)
+  return { type: 'async', code, params, result }
+}
+
+// Task bodies use the same control flow as loaders. Share the name supply
+// so nested tasks can capture outer locals without accidentally shadowing them.
+function compileBody(fn, scope, env, resolve, fresh, slot) {
   const lines = []
-  const declared = result
-  let current = fn, next = 0, hasTry = false
+  const declared = resultType(fn, resolve) ?? slot?.type
+  let result = declared, current = fn, hasTry = false
 
   // A protected block can fall through, return from the loader or propagate
   // an error. The extra boolean distinguishes fallthrough from returning a
   // zero value (including null). Emit the tuples after inferring the result.
   function completion(inner, value, err, returned) {
+    if (!inner && slot) {
+      if (!returned) return 'return ' + err
+      const rhs = slot.type ? expect({ type: result, code: value }, slot.type) : value
+      return `${slot.code} = ${rhs}\nreturn nil`
+    }
     const zero = { string: '""', float64: '0', bool: 'false' }[result] ?? 'nil'
     const fields = result === 'void' ? [] : [value ?? zero]
     if (inner) fields.push(String(returned))
@@ -101,14 +132,62 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
   const checkCancelled = inner => `if err := ctx.Err(); err != nil { ${fail(inner)} }`
   lines.push(() => checkCancelled(false))
 
-  function evaluate(node, hint, bindings, inner) {
+  function parallel(call, hint, bindings, inner, discard) {
+    const [tasks] = call.arguments
+    requireNode(!call.typeParameters && call.arguments.length === 1 && tasks.type === 'ObjectExpression' &&
+      tasks.properties.length, call, 'Pass a non-empty object of named async callbacks to Routine.parallel')
+    const target = hint && baseType(hint)
+    const fields = env.models.get(target)
+    requireNode(!hint || fields, call, 'Routine.parallel returns a record. Use a named interface or infer the result')
+    env.imports.add('vue-go-ssr/go/routine')
+    env.edits?.parallel(call)
+    const group = 'group' + fresh()
+    const shape = Object.create(null)
+    const names = new Set()
+    const callbacks = []
+    for (const prop of tasks.properties) {
+      requireNode(prop.type === 'ObjectProperty' && !prop.computed, prop,
+        'Use static task names in Routine.parallel without spreads or computed keys')
+      const key = prop.key.name ?? prop.key.value
+      const name = field(key)
+      requireNode(!names.has(name), prop, 'Duplicate parallel task or conflicting Go field ' + key)
+      names.add(name)
+      requireNode(!fields || Object.hasOwn(fields, key), prop, 'Unknown parallel result ' + key)
+      const task = prop.value
+      requireNode(task.type === 'ArrowFunctionExpression' && task.async && !task.params.length && !task.typeParameters,
+        task, 'Use an async () => await load(...) callback with no parameters in Routine.parallel')
+      env.edits?.task(task)
+      const child = new Map(bindings)
+      for (const [id, binding] of child) {
+        if (binding.type === 'context') child.set(id, { type: 'outerContext' })
+      }
+      // Only this callback can write its slot. The group is invisible to
+      // all source expressions until every callback has finished.
+      const slot = { code: discard ? '_' : group + '.' + name, type: fields?.[key] }
+      const { result, body } = compileBody(task, child, env, resolve, fresh, slot)
+      requireNode(discard || result !== 'void', task,
+        'Use a standalone await Routine.parallel({...}) for tasks returning void')
+      shape[key] = result
+      callbacks.push(`func(ctx context.Context) error {\n${body}\n}`)
+    }
+    for (const [key, type] of Object.entries(fields ?? {})) {
+      requireNode(Object.hasOwn(shape, key) || allows(type, 'undefined'), call, 'Missing parallel result ' + key)
+    }
+    const type = discard ? 'void' : target ?? inferredRecord(shape, env.models)
+    if (!discard) lines.push(`${group} := &${type.slice(1)}{}`)
+    lines.push(() => `if err := routine.Parallel(ctx,\n${callbacks.join(',\n')},\n); err != nil { ${fail(inner)} }`)
+    return { type, code: group }
+  }
+
+  function evaluate(node, hint, bindings, inner, discard = false) {
     current = node
     if (node.type !== 'AwaitExpression') {
       return expression(node, bindings, env.models, env.imports, false, hint)
     }
     const call = node.argument
     requireNode(call.callee?.object?.name !== 'Promise', call,
-      'Raw Promise helpers are unsupported. Await each operation separately')
+      'Raw Promise helpers are unsupported. Use await or Routine.parallel with named callbacks')
+    if (isParallel(call, bindings)) return parallel(call, hint, bindings, inner, discard)
     const target = call.callee?.type === 'Identifier' && bindings.get(call.callee.name)
     requireNode(call.type === 'CallExpression' && target?.type === 'async' &&
       !call.typeParameters && !call.callee.extra?.parenthesized, node,
@@ -125,7 +204,7 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
     if (hasTry && target.query) lines.push(() => checkCancelled(inner))
     const invoke = `${target.code}(${['ctx', 'client', ...inputs].join(', ')})`
     const type = target.result
-    const local = 'value' + next++
+    const local = 'value' + fresh()
     if (type === 'void') {
       lines.push(() => `if err := ${invoke}; err != nil { ${fail(inner)} }`)
     } else {
@@ -163,7 +242,7 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
 
   function attempt(stmt, bindings, inner, cleanup) {
     hasTry = true
-    const index = next++
+    const index = fresh()
     const value = 'result' + index, done = 'returned' + index, error = 'failure' + index
     let exits
     const assign = (block, locals, op) => {
@@ -220,7 +299,23 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
       if (stmt.type === 'VariableDeclaration') {
         const [item] = stmt.declarations
         requireNode(stmt.kind === 'const' && stmt.declarations.length === 1 &&
-          item.id.type === 'Identifier' && item.init, stmt, 'Use one initialized const per loader statement')
+          item.init, stmt, 'Use one initialized const per loader statement')
+        if (item.id.type === 'ObjectPattern') {
+          requireNode(item.init.type === 'AwaitExpression' && isParallel(item.init.argument, scope) && !item.id.typeAnnotation,
+            item.id, 'Destructure only an awaited Routine.parallel group with inferred types')
+          const value = evaluate(item.init, undefined, scope, inner)
+          const fields = env.models.get(value.type)
+          for (const prop of item.id.properties) {
+            requireNode(prop.type === 'ObjectProperty' && !prop.computed && prop.value.type === 'Identifier',
+              prop, 'Use named parallel results without rest or defaults')
+            const key = prop.key.name ?? prop.key.value
+            requireNode(Object.hasOwn(fields, key), prop, 'Unknown parallel result ' + key)
+            requireNode(!scope.has(prop.value.name), prop, 'Use a distinct local name in a loader')
+            scope.set(prop.value.name, { type: fields[key], code: value.code + '.' + field(key) })
+          }
+          continue
+        }
+        requireNode(item.id.type === 'Identifier', item.id, 'Use a named const in a loader')
         const id = item.id.name
         requireNode(!scope.has(id), item, 'Use a distinct local name in a loader')
         const hint = item.id.typeAnnotation && resolve(item.id.typeAnnotation.typeAnnotation)
@@ -234,11 +329,11 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
         requireNode(!isLiteral(type) && type !== 'function' && type !== 'void', item, 'Expected a typed local value')
         const rhs = expect(value, type)
         const awaited = item.init.type === 'AwaitExpression' && type === value.type
-        const local = { type, code: awaited ? rhs : 'local' + next++, yes: value.yes, no: value.no }
+        const local = { type, code: awaited ? rhs : 'local' + fresh(), yes: value.yes, no: value.no }
         scope.set(id, local)
         lines.push(() => local.used ? (awaited ? '' : `${local.code} := ${rhs}`) : `_ = ${rhs}`)
       } else if (stmt.type === 'ExpressionStatement' && stmt.expression.type === 'AwaitExpression') {
-        const value = evaluate(stmt.expression, undefined, scope, inner)
+        const value = evaluate(stmt.expression, undefined, scope, inner, true)
         if (value.type !== 'void') lines.push(`_ = ${value.code}`)
       } else if (stmt.type === 'ExpressionStatement' && stmt.expression.type === 'CallExpression') {
         const callee = stmt.expression.callee
@@ -272,7 +367,7 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
         lines.push(() => fail(inner, caught.code))
         exits = true
       } else {
-        requireNode(false, stmt, 'Use const, await, if, try, throw or return in a sequential loader')
+        requireNode(false, stmt, 'Use const, await, if, try, throw or return in a shared loader')
       }
     }
     return exits
@@ -290,8 +385,6 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
     error.loc ??= current.loc.start
     throw error
   }
-  const output = result === 'void' ? 'error' : `(${goType(result)}, error)`
   const body = lines.map(line => typeof line === 'function' ? line() : line).filter(Boolean).join('\n')
-  env.declarations.push(`func ${code}(${args.join(', ')}) ${output} {\n${body}\n}`)
-  return { type: 'async', code, params, result }
+  return { result, body }
 }

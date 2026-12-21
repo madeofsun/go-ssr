@@ -97,6 +97,7 @@ for (const [side, file, source, error] of [
 
 const sequential = readFileSync(new URL('../../../tests/fixtures/sequential.go.ts', import.meta.url), 'utf8')
 const cleanup = readFileSync(new URL('../../../tests/fixtures/cleanup.go.ts', import.meta.url), 'utf8')
+const parallel = readFileSync(new URL('../../../tests/fixtures/parallel.go.ts', import.meta.url), 'utf8')
 
 async function buildLoaders(t, side, module = sequential) {
   const source = await bundle(t, side, {
@@ -223,6 +224,57 @@ for (const side of ['client', 'server']) {
     assert.deepEqual(trace.splice(0), [5, 'ok', 5, 'last', 'fail', 5])
     await assert.rejects(Routine.run(root, nested, 'cancel'), { name: 'AbortError' })
     assert.deepEqual(trace, ['cancel', 1, 2, 4])
+  })
+
+  test(`Vite ${side} joins parallel loaders and scopes cancellation to the group`, { timeout: 10000 }, async t => {
+    const { Routine, pairFor, withFallback, afterFailure } = await buildLoaders(t, side, parallel)
+    const parent = Routine.createContext()
+    const other = Routine.createContext()
+    const failure = new Error('label failed')
+    const signals = new Map()
+    const cleanup = []
+    const original = Date.prototype.toISOString
+    t.mock.method(Date.prototype, 'toISOString', function () {
+      cleanup.push(this.getTime())
+      return original.call(this)
+    })
+    const both = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+      const key = new URL(url, 'https://test.invalid').searchParams.get('key')
+      signals.set(key, signal)
+      if (key === 'cancel-label') both.resolve()
+      if (key === 'cancel' || key === 'cancel-label' || key === 'slow') {
+        await new Promise((_, reject) => {
+          signal.throwIfAborted()
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+      }
+      if (key === 'slow-label' || key === 'missing-extra' || key === 'fail-label') throw failure
+      if (key === 'reverse') await release.promise
+      if (key === 'reverse-label') setImmediate(release.resolve)
+      return Response.json({ name: key })
+    })
+    const pending = Routine.run(other, pairFor, 'cancel')
+    await both.promise
+    const result = await Routine.run(parent, pairFor, 'reverse')
+    assert.deepEqual(result, { primary: { name: 'reverse' }, label: 'reverse-label' })
+    assert.deepEqual(Object.keys(result), ['primary', 'label'])
+    assert.equal(signals.get('reverse'), signals.get('reverse-label'))
+    assert.equal(signals.get('reverse').aborted, true)
+    assert.equal(signals.get('cancel').aborted, false)
+    other.cancel()
+    await assert.rejects(pending, { name: 'AbortError' })
+    assert.deepEqual(cleanup, [6])
+    await assert.rejects(Routine.run(parent, pairFor, 'slow'), error => error === failure)
+    assert.deepEqual(cleanup, [6, 6])
+    assert.equal(parent.cancelled, false)
+    assert.equal(await Routine.run(parent, withFallback, 'missing'), 'missing:fallback')
+    assert.notEqual(signals.get('missing'), signals.get('missing-extra'))
+    assert.equal(await Routine.run(parent, withFallback, 'present'), 'present:present-extra')
+    assert.equal(await Routine.run(parent, afterFailure, 'fail'), 'backup')
+    assert.equal(signals.get('backup').aborted, false)
+    assert.equal(await Routine.run(parent, afterFailure, 'present'), 'ok')
   })
 
   test(`Vite ${side} rejects an unawaited call before bundling`, async t => {

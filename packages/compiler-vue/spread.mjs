@@ -44,7 +44,7 @@ export function recordFields(models, type) {
 
 // Inferred combinations are local Go structs. They never cross a JSON
 // boundary and require neither reflection nor a runtime property map.
-function inferredRecord(fields, models) {
+export function inferredRecord(fields, models) {
   const shape = JSON.stringify(fields)
   for (const [type, existing] of models) {
     if (type.startsWith('*_spread') && JSON.stringify(existing) === shape) return type
