@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { before, after, test } from 'node:test'
 import { chromium } from 'playwright'
@@ -34,6 +35,56 @@ after(async () => {
   await browser?.close()
 })
 
+async function checkHTML(html) {
+  const state = JSON.parse(html.match(/id="portfolio">(.+?)<\/script>/)[1])
+  const expected = await render(state)
+  const actual = html.split('<div id="app">')[1].split('</div>\n</body>')[0]
+  if (actual !== expected) {
+    let i = 0
+    while (actual[i] === expected[i]) i++
+    const context = (s) => s.slice(Math.max(0, i - 25), i + 100)
+    assert.fail(`First HTML difference at ${i}\nGo   ${context(actual)}\nVue  ${context(expected)}`)
+  }
+  return state
+}
+
+// Keep failures outside the product. The real Go dashboard handles both
+// the initial HTML request and all subsequent browser queries.
+async function controlledDashboard(t, intercept) {
+  const { state, trends } = JSON.parse(readFileSync('apps/portfolio-service/dist/data.json', 'utf8'))
+  const requests = []
+  const service = createServer((req, res) => {
+    requests.push(req.url)
+    if (intercept(req, res)) return
+    const url = new URL(req.url, 'http://localhost')
+    res.setHeader('Content-Type', 'application/json')
+    if (url.pathname === '/api/portfolio/summary') {
+      res.end(JSON.stringify({ ...state, page: url.searchParams.get('page'), trend: undefined }))
+    } else if (url.pathname === '/api/portfolio/trend') {
+      res.end(JSON.stringify(trends[url.searchParams.get('range')]))
+    } else {
+      res.writeHead(404).end()
+    }
+  })
+  service.listen(0, '127.0.0.1')
+  await once(service, 'listening')
+  t.after(() => {
+    service.close()
+    service.closeAllConnections()
+  })
+  const url = await start('dashboard', ['-service', 'http://127.0.0.1:' + service.address().port])
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('console', m => {
+    if (/hydrat|mismatch/i.test(m.text())) errors.push(m.text())
+  })
+  const button = name => page.getByRole('button', { name, exact: true })
+  return { url, page, requests, errors, button }
+}
+
 test('embedded dashboard assets use the right encoding and cache policy', async () => {
   await checkEmbeddedAssets(origin + '/')
   await checkNotices(origin)
@@ -50,16 +101,7 @@ for (const path of [
   test('native dashboard matches Vue and Vuetify on ' + path, async () => {
     const res = await fetch(origin + path)
     assert.equal(res.status, 200)
-    const html = await res.text()
-    const state = JSON.parse(html.match(/id="portfolio">(.+?)<\/script>/)[1])
-    const expected = await render(state)
-    const actual = html.split('<div id="app">')[1].split('</div>\n</body>')[0]
-    if (actual !== expected) {
-      let i = 0
-      while (actual[i] === expected[i]) i++
-      const context = (s) => s.slice(Math.max(0, i - 25), i + 100)
-      assert.fail(`First HTML difference at ${i}\nGo   ${context(actual)}\nVue  ${context(expected)}`)
-    }
+    const state = await checkHTML(await res.text())
     const url = new URL(path, origin)
     assert.equal(
       state.page,
@@ -90,6 +132,114 @@ test('standalone client and native responses before JS', async (t) => {
   assert.equal((await fetch(origin + '/?range=nope')).status, 400)
   assert.equal((await fetch(origin + '/?filter=nope')).status, 400)
   assert.equal((await fetch(origin + '/missing')).status, 404)
+})
+
+test('partial SSR hydrates without refetch and retries only the missing chart', async t => {
+  let unavailable = true
+  const { url, page, requests, errors, button } = await controlledDashboard(t, (req, res) => {
+    if (unavailable && req.url.startsWith('/api/portfolio/trend?')) {
+      res.writeHead(503).end('private upstream error')
+      return true
+    }
+  })
+  const browserRequests = []
+  page.on('request', req => {
+    if (req.url().includes('/api/')) browserRequests.push(req.url())
+  })
+  await page.addInitScript(() => document.addEventListener('readystatechange', () => {
+    if (document.readyState === 'interactive') window.fallback = document.querySelector('.chart-missing')
+  }))
+  const response = await page.goto(url + '/?range=1Y&filter=Crypto')
+  assert.equal(response.status(), 200)
+  const html = await response.text()
+  assert.doesNotMatch(html, /private upstream error/)
+  const state = await checkHTML(html)
+  assert.equal(state.trend, null)
+  assert.equal(state.selectedRange, '1Y')
+  assert.ok(await page.evaluate(() => window.fallback && window.fallback === document.querySelector('.chart-missing')))
+  assert.deepEqual(browserRequests, [])
+  assert.deepEqual([...requests].sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=1Y'])
+  assert.equal(await button('1Y').getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('tbody tr').count(), 2)
+  await button('Hide balances').click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  unavailable = false
+  await button('Retry chart').click()
+  await page.locator('.plot svg').waitFor()
+  assert.deepEqual(browserRequests, [url + '/api/portfolio/trend?range=1Y'])
+  assert.equal(requests.length, 3)
+  assert.match(await page.locator('.returns').innerText(), /past year/)
+  assert.doesNotMatch(await page.locator('.balance-main').innerText(), /\$/)
+  assert.equal(await page.locator('tbody tr').count(), 2)
+  assert.deepEqual(errors, [])
+})
+
+test('changing ranges cancels a pending chart retry', { timeout: 10000 }, async t => {
+  let first = true
+  const started = Promise.withResolvers()
+  const stopped = Promise.withResolvers()
+  const { url, page, button, errors } = await controlledDashboard(t, (req, res) => {
+    if (req.url !== '/api/portfolio/trend?range=6M') return
+    if (first) {
+      first = false
+      res.writeHead(503).end()
+    } else {
+      res.once('close', stopped.resolve)
+      started.resolve()
+    }
+    return true
+  })
+  await page.goto(url)
+  await button('Retry chart').click()
+  await started.promise
+  await button('1Y').click()
+  await stopped.promise
+  await page.locator('.plot svg').waitFor()
+  assert.match(await page.locator('.returns').innerText(), /past year/)
+  assert.equal(await button('1Y').getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('.data-status').count(), 0)
+  assert.deepEqual(errors, [])
+})
+
+test('browser deadlines and required failures stop the pending chart at the service', { timeout: 15000 }, async t => {
+  let mode = 'ok'
+  const blocked = Promise.withResolvers()
+  const stopped = []
+  const { url, page, button, errors } = await controlledDashboard(t, (req, res) => {
+    if (mode === 'ok') return
+    if (req.url.startsWith('/api/portfolio/trend?')) {
+      // Do not reply. The abort must reach the upstream HTTP connection.
+      stopped.push(once(res, 'close').then(() => req.url))
+      if (mode === 'fail-summary') blocked.resolve()
+      return true
+    }
+    if (mode === 'fail-summary') {
+      blocked.promise.then(() => res.writeHead(503).end())
+      return true
+    }
+  })
+  await page.goto(url)
+  mode = 'slow-chart'
+  await button('1M').click()
+  await button('Retry chart').waitFor()
+  assert.equal(await button('1M').getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('tbody tr').count(), 8)
+  assert.equal(await page.locator('.returns').count(), 0)
+  mode = 'ok'
+  await button('Retry chart').click()
+  await page.locator('.plot svg').waitFor()
+  assert.match(await page.locator('.returns').innerText(), /past month/)
+  mode = 'fail-summary'
+  await button('3M').click()
+  await button('Retry').waitFor()
+  assert.match(await page.locator('.returns').innerText(), /past month/)
+  mode = 'ok'
+  await button('Retry').click()
+  await page.locator('.data-status').waitFor({ state: 'detached' })
+  assert.match(await page.locator('.returns').innerText(), /past 3 months/)
+  assert.deepEqual(await Promise.all(stopped), ['/api/portfolio/trend?range=1M', '/api/portfolio/trend?range=3M'])
+  assert.deepEqual(errors, [])
 })
 
 for (const path of ['/client', '/']) {
