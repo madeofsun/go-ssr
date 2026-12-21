@@ -1,6 +1,6 @@
 //go:build portfolio
 
-package main
+package api
 
 import (
 	"encoding/json"
@@ -12,7 +12,7 @@ import (
 )
 
 func TestIndependentQueries(t *testing.T) {
-	h, err := service()
+	h, err := Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestIndependentQueries(t *testing.T) {
 }
 
 func TestService(t *testing.T) {
-	h, err := service()
+	h, err := Handler()
 	if err != nil {
 		t.Fatal(err)
 	}

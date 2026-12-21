@@ -9,12 +9,14 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"vue-go-ssr/apps/portfolio-service/platform/api"
 )
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:4182", "HTTP listen address")
 	flag.Parse()
-	handler, err := service()
+	handler, err := api.Handler()
 	if err != nil {
 		log.Fatal(err)
 	}

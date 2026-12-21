@@ -1,6 +1,7 @@
 //go:build portfolio
 
-package main
+// Package api serves the sample portfolio over HTTP.
+package api
 
 import (
 	"encoding/json"
@@ -13,7 +14,8 @@ import (
 	portfolio "vue-go-ssr/apps/portfolio-service/src"
 )
 
-func service() (http.Handler, error) {
+// Handler loads the embedded dataset once and handles all portfolio queries.
+func Handler() (http.Handler, error) {
 	var demo portfolio.Dataset
 	if err := json.Unmarshal(assets.Dataset, &demo); err != nil {
 		return nil, err
