@@ -96,8 +96,9 @@ npm run preview:portfolio
 ```
 
 In a second terminal run `npm run preview:dashboard`. The SSR server listens on
-port 4181 and fetches the [sample portfolio](http://127.0.0.1:4182/api/portfolio?page=Overview&range=6M)
-from port 4182. Pass `-addr` to either binary to change its listener, and
+port 4181 and fetches the [summary](http://127.0.0.1:4182/api/portfolio/summary?page=Overview)
+and [chart](http://127.0.0.1:4182/api/portfolio/trend?range=6M) from port 4182.
+Pass `-addr` to either binary to change its listener, and
 `-service http://127.0.0.1:4182` to `./dist/dashboard` to select the upstream origin.
 Both run without Node. For the [Vite client preview](http://127.0.0.1:4180/),
 run `npm run preview:dashboard:client` with the service running on its default port.
@@ -112,28 +113,56 @@ run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 ### Unified data client
 
 Declare a query in a registered shared `.go.ts` module alongside the input
-and output interfaces. The dashboard's [contract](apps/dashboard/src/portfolio.go.ts)
-uses a `Portfolio` record for the response.
+and output interfaces. The [dashboard loader](apps/dashboard/src/portfolio.go.ts)
+runs the two Overview queries in parallel. Holdings, Transactions and
+Watchlist only request the summary.
+
+| Query | Deadline | If the query fails |
+| --- | --- | --- |
+| `/api/portfolio/summary?page=Overview` | 2 s | Cancel any pending chart request. SSR returns 502 for a service error or 504 on timeout. A browser refresh keeps the previous data and offers **Retry**. |
+| `/api/portfolio/trend?range=6M` | 500 ms | Show balances and holdings with `trend: null`. Keep the selected range and offer **Retry chart**, which requests only the chart. |
+
+The chart handles its own deadline outside the timeout callback. An aborted
+navigation or failed sibling cancels the enclosing task, so the catch block
+rethrows in that case.
 
 ```ts
 import { defineQuery } from '@vue-go/runtime/data'
+import { Routine } from '@vue-go/runtime/async'
 
-export interface PortfolioQuery {
-  page: string
-  range: string
+export const loadSummary = defineQuery<SummaryQuery, PortfolioSummary>('/api/portfolio/summary')
+export const loadTrend = defineQuery<TrendQuery, Trend>('/api/portfolio/trend')
+
+async function requiredSummary(page: string) {
+  return await Routine.withTimeout(2000, async () => await loadSummary({ page }))
 }
 
-export const loadPortfolio = defineQuery<PortfolioQuery, Portfolio>('/api/portfolio')
-
-export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio | null> {
-  const snapshot = await loadPortfolio(params)
-  if (snapshot.page !== params.page || snapshot.trend.range !== params.range || snapshot.positions.length === 0) {
+export async function loadPerformance(range: string): Promise<Trend | null> {
+  try {
+    const trend = await Routine.withTimeout(500, async () => await loadTrend({ range }))
+    if (trend.range !== range || trend.samples.length === 0 || trend.path === '') return null
+    return trend
+  } catch (error) {
+    if (Routine.CTX().cancelled) throw error
     return null
   }
-  return snapshot
+}
+
+export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio | null> {
+  if (params.page !== 'Overview') {
+    const data = await requiredSummary(params.page)
+    return snapshot(data, params, null)
+  }
+  const { summary, chart } = await Routine.parallel({
+    summary: async () => await requiredSummary(params.page),
+    chart: async () => await loadPerformance(params.range),
+  })
+  return snapshot(summary, params, chart)
 }
 ```
 
+The `snapshot` helper checks the page, positions and assets, then combines
+the summary, `selectedRange` and nullable chart into a `Portfolio`.
 The [compiler](packages/compiler-vue/setup.mjs) generates a typed Go query,
 a path constant and a [native loader](apps/dashboard/dist-go/dashboard_gen.go).
 The [HTTP handler](apps/dashboard/platform/http.go) loads once before rendering
@@ -147,12 +176,14 @@ state, err := renderer.LoadDashboard(r.Context(), client, &renderer.PortfolioQue
 
 The [Go client](go/data/client.go) sends only declared parameters. It decodes
 the response into fresh generated structs, with a 2 MiB limit, no redirects and
-a three-second dashboard timeout. The SSR server applies the URL filter and
+a three-second transport timeout. The shorter loader deadlines apply to
+each query. The SSR server applies the URL filter and
 visibility, renders HTML and embeds that same public state as escaped JSON.
-Keep secrets out of the response type. Failures return 502 or 504.
+Keep secrets out of the response type.
 
-[Browser startup](apps/dashboard/platform/entry-client.ts) reuses the embedded state. The
-client-only route has no state and loads once. On page or range changes and
+[Browser startup](apps/dashboard/platform/entry-client.ts) reuses the embedded
+state even when the chart is missing. Hydration issues no queries. The
+client-only route runs the loader on startup. On page or range changes and
 history navigation, [Root.vue](apps/dashboard/src/Root.vue) calls the
 [JS client](packages/runtime/data.mjs) and aborts superseded requests.
 
@@ -163,10 +194,11 @@ const root = Routine.createContext()
 const state = await Routine.run(root, loadDashboard, { page: 'Watchlist', range: '1M' })
 ```
 
-Browser requests go to the same-origin `/api/portfolio` route. The Go server
-validates parameters and returns the typed public data. Vite preview proxies
-the route to the sample service. A failed refresh keeps previous data visible
-and offers a retry. The [sample data](apps/portfolio-service/src/fixture.mjs) is
+The [same-origin Go routes](apps/dashboard/platform/queries.go) validate each
+browser query and forward only that query to the service. Vite preview proxies
+the same paths to the service. The combined `/api/portfolio?page=Overview&range=6M`
+endpoint remains available to callers that need the full snapshot.
+The [sample data](apps/portfolio-service/src/fixture.mjs) is
 fictional and read-only. Each browser session applies its own simulated edits.
 
 Use GET queries with a literal local `/api/...` path, required

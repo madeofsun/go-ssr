@@ -1,12 +1,12 @@
 # Native Vue SSR roadmap
 
 **Current stage · Iteration 9 in progress** — The [Vuetify dashboard](README.md#vuetify-dashboard)
-uses a [shared sequential loader](README.md#sequential-async-loaders) on Go
-and in the browser. The compiler forwards the request context automatically.
-Vue reuses the SSR snapshot and the browser refreshes on navigation.
+uses a [shared loader](README.md#unified-data-client) to fetch the summary and
+chart in parallel on Go and in the browser. Each query has its own deadline.
+Vue reuses complete and partial SSR snapshots and refreshes on navigation.
 
-**Remaining in iteration 9** — Dashboard integration of parallel queries,
-end-to-end cancellation and hydration checks, and benchmarks.
+**Remaining in iteration 9** — Benchmark the async loader separately from
+the [rendering benchmark](tests/rps/dashboard.mjs), which uses in-memory data.
 
 ## Direction
 
@@ -41,6 +41,7 @@ end-to-end cancellation and hydration checks, and benchmarks.
 | 9.4 · Parallel groups | Named tasks, typed results, nested scopes, sibling cancellation and cleanup before error propagation | [Usage](README.md#parallel-loaders), [Go runtime](go/routine/parallel.go), [JS runtime](packages/runtime/async.mjs), [shared fixture](tests/fixtures/parallel.go.ts) |
 | 9.5 · Deadlines and delays | Cancellable sleep, typed timeout callbacks, inherited cancellation and recovery in a live parent | [Usage](README.md#deadlines-and-delays), [Go runtime](go/routine/time.go), [JS runtime](packages/runtime/async.mjs), [shared fixture](tests/fixtures/timers.go.ts) |
 | 9.6 · Concurrency safety and diagnostics | Reject shared writes and detached callbacks, highlight the offending source and suggest a fix | [Guide](README.md#concurrency-safety-and-diagnostics), [safety checks](packages/compiler-vue/safety.mjs), [diagnostics](packages/compiler-vue/diagnostics.mjs), [race fixture](packages/compiler-vue/testdata/parallel_test.go) |
+| 9.7 · Dashboard integration | Parallel Overview queries, per-query deadlines, partial SSR, hydration and chart-only retry | [Shared loader](apps/dashboard/src/portfolio.go.ts), [Go tests](apps/dashboard/platform/parallel_test.go), [browser tests](apps/dashboard/platform/dashboard.test.mjs) |
 
 ## Support today
 
@@ -226,11 +227,19 @@ that waits for every started callback, including on failure.
   source coordinates, carets and fixes for unsafe operations. The generators
   color terminal output and honor `NO_COLOR` and redirection.
 
-#### Remaining dashboard acceptance checks
+#### Implemented dashboard integration
 
-- Exercise independent dashboard queries with reversed completion order, a
-  failing sibling, optional fallback, parent cancellation, a child deadline
-  and hydration without refetch.
+- Overview runs a required summary (2 s) and an optional chart (500 ms)
+  concurrently. Other pages request only the summary. A chart error or
+  timeout preserves the summary and selected range. A summary request
+  failure cancels any pending chart request.
+- [Go handler tests](apps/dashboard/platform/parallel_test.go) use simulated
+  time to check reversed completion order, both deadlines, sibling cancellation
+  and suppression of the response when the parent request is cancelled.
+- [Chromium tests](apps/dashboard/platform/dashboard.test.mjs) compare partial
+  HTML with Vue, verify hydration without a refetch and exercise chart-only
+  retry. They also check that a timeout, failed sibling or superseding range
+  change closes the upstream chart request.
 
 ## Backlog
 
