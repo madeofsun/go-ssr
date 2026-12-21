@@ -16,6 +16,8 @@ export declare const Routine: {
   parallel<T extends Record<string, () => Promise<unknown>>>(
     tasks: T
   ): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }>
+  sleep(ms: number): Promise<void>
+  withTimeout<T>(ms: number, task: () => Promise<T>): Promise<T>
   CTX(): RoutineContext
   isCancelled(error: unknown): boolean
   isTimeout(error: unknown): boolean

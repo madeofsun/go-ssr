@@ -11,13 +11,62 @@ export function bindLoader(body, entry = async () => {
 }
 
 function createContext({ signal: parent } = {}) {
-  const owner = new AbortController()
+  return makeContext(parent, new AbortController())
+}
+
+function makeContext(parent, owner) {
   const active = parent ? AbortSignal.any([parent, owner.signal]) : owner.signal
   return Object.freeze({
     [signal]: active,
     get cancelled() { return active.aborted },
     cancel() { owner.abort() },
   })
+}
+
+function timerSignal(ctx, ms) {
+  const active = ctx?.[signal]
+  if (!active) throw new TypeError('Routine timers require a compiled shared loader')
+  active.throwIfAborted()
+  if (!Number.isInteger(ms) || ms < 0 || ms > 2147483647) {
+    throw new RangeError('Expected integer milliseconds from 0 to 2147483647')
+  }
+  return active
+}
+
+async function sleep(ctx, ms) {
+  const active = timerSignal(ctx, ms)
+  if (ms === 0) return
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      active.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    function abort() {
+      clearTimeout(timer)
+      reject(active.reason)
+    }
+    active.addEventListener('abort', abort, { once: true })
+  })
+  active.throwIfAborted()
+}
+
+async function withTimeout(parent, ms, task) {
+  const active = timerSignal(parent, ms)
+  const timeout = () => new DOMException('Routine deadline exceeded', 'TimeoutError')
+  if (ms === 0) throw timeout()
+  const owner = new AbortController()
+  const child = makeContext(active, owner)
+  const timer = setTimeout(() => owner.abort(timeout()), ms)
+  child[signal].addEventListener('abort', () => clearTimeout(timer), { once: true })
+  try {
+    // Keep ownership until the callback has finished, even if it ignores
+    // the signal. A late value or transport error cannot hide cancellation.
+    return await task(child)
+  } finally {
+    const reason = child[signal].reason
+    child.cancel()
+    if (reason !== undefined) throw reason
+  }
 }
 
 async function run(ctx, loader, ...args) {
@@ -73,6 +122,8 @@ export const Routine = Object.freeze({
   createContext,
   run,
   parallel,
+  sleep,
+  withTimeout,
   isCancelled(error) { return error?.name === 'AbortError' },
   isTimeout(error) { return error?.name === 'TimeoutError' },
   CTX() { throw new Error('Routine.CTX() is only available in a compiled shared loader') },
