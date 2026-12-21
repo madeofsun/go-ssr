@@ -36,8 +36,9 @@ remain in the workspace `go/` and `packages/`.
 
 ## Run
 
-The repo selects Go 1.27.5 through `go.mod` and Node 26.15.1 through
-`.nvmrc`. With nvm installed, run `nvm use` in the workspace root before
+The module requires Go 1.26.0 or later and selects Go 1.27.5 as the
+preferred toolchain. `.nvmrc` selects Node 26.15.1.
+With nvm installed, run `nvm use` in the workspace root before
 running npm scripts. Check the active versions with `go version` and
 `node --version`. Use a POSIX shell and install dependencies from the lockfile once.
 
@@ -208,6 +209,10 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
 - Use `<script setup lang="ts">` with `defineProps<T>()`. The type can be an
   inline record, a local interface or a named import. Declare types and helpers
   before use. The project registers each shared module explicitly.
+- Model data with plain interfaces and arrays. The native compiler enforces
+  mutation restrictions regardless of TypeScript's optional `readonly` annotations.
+  Class declarations, class expressions and constructor calls are forbidden.
+  Put behavior in separate functions.
 - Use a standalone type-only `defineEmits<T>()` declaration with `$emit`
   in template event handlers. Browser handlers are omitted from native HTML.
 - Supported values include strings, booleans, numbers, records, arrays of records or scalars
@@ -540,7 +545,6 @@ and raw HTML fail generation.
   against the pinned Vue renderer before accepting them.
 - [Go tests](apps/playground/platform/render/render_test.go) and [Vue tests](tests/reference.test.mjs)
   compare output with those files. Run `npm run test:go` independently of Vite.
-  The npm scripts include a local linker workaround for Go 1.21 on Apple Silicon.
 - [Browser tests](tests/hydration.test.mjs) compare both HTTP responses to live Vue
   output. They check that only the client-only fallback is replaced after hydration,
   then exercise the filter, form controls, print action and scoped styles. They also check that script-like text remains
@@ -588,7 +592,7 @@ Go execution slots.
 
 ### Rendering only
 
-Run `sh scripts/go.sh test -run '^$' -bench BenchmarkPublicStateJSON ./apps/playground/platform/render`
+Run `go test -run '^$' -bench BenchmarkPublicStateJSON ./apps/playground/platform/render`
 to measure decoding and encoding the three-book fixture separately from rendering.
 
 Run `npm run bench` to compare [Go](apps/playground/platform/render/render_test.go) and
@@ -613,7 +617,6 @@ in separate modules. Use one typed client contract with a Go implementation duri
 SSR and a JS implementation for browser requests. Serialize the initial result once
 so hydration doesn't repeat the request.
 
-Keep rendering synchronous. Plan explicit PromiseRoutine operations for asynchronous
-work and timers outside rendering, with Go request context propagation. Shared code
-should avoid raw Promise helpers and timers. Cancellation and error semantics are
-still open.
+Keep rendering synchronous. The [iteration 9 proposal](ROADMAP.md#iteration-9-design)
+introduces `Routine` for concurrent data loading, cancellation and timers outside
+rendering. Shared async functions are still unsupported.

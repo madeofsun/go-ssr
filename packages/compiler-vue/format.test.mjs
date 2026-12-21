@@ -34,7 +34,7 @@ test('paired Go and JS formatters agree on ties, decimal thresholds and UTC limi
       }
       if err := json.NewEncoder(os.Stdout).Encode(results); err != nil { panic(err) }
     }`)
-  const results = JSON.parse(execFileSync('sh', ['scripts/go.sh', 'run', file], {
+  const results = JSON.parse(execFileSync('go', ['run', file], {
     input: JSON.stringify(values.map(n => Object.is(n, -0) ? '-0' : String(n))),
     env: { ...process.env, TZ: 'Pacific/Honolulu' }, encoding: 'utf8',
   }))

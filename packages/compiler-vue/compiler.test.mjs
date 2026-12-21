@@ -64,7 +64,7 @@ test('a different template compiles to executable Go matching Vue SSR', async t 
       fmt.Print(out.String())
     }
   `)
-  const html = execFileSync('sh', ['scripts/go.sh', 'run', file, generated], { encoding: 'utf8' })
+  const html = execFileSync('go', ['run', file, generated], { encoding: 'utf8' })
   assert.equal(html, expected)
 })
 

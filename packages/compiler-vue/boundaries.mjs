@@ -58,6 +58,8 @@ export function checkSource(filename, source, requiredExtension) {
   if (filename.endsWith('.vue')) {
     const { descriptor, errors } = parse(source, { filename })
     if (errors.length) throw errors[0]
+    // Vue removes event handlers from SSR output. Check their original expressions too.
+    if (native && descriptor.template?.ast) visitTemplate(descriptor.template.ast)
     for (const block of [descriptor.script, descriptor.scriptSetup]) {
       if (!block) continue
       if (block.src) checkEdge(filename, block.src, block.loc.start.line + ':1')
@@ -67,9 +69,27 @@ export function checkSource(filename, source, requiredExtension) {
     }
   } else blocks.push({ code: source })
 
-  function visit(node) {
+  function visitTemplate(node) {
+    for (const prop of node.props ?? []) {
+      for (const exp of [prop.arg, prop.exp, ...Object.values(prop.forParseResult ?? {})]) {
+        if (exp?.ast) visit(exp.ast, exp.loc.start)
+      }
+    }
+    if (node.content?.ast) visit(node.content.ast, node.content.loc.start)
+    for (const child of node.children ?? []) visitTemplate(child)
+  }
+
+  function visit(node, templateLocation) {
     if (!node?.type || projection.imports.has(node)) return
-    const location = () => `${node.loc.start.line}:${node.loc.start.column + 1}`
+    const location = () => templateLocation
+      ? `${templateLocation.line}:${templateLocation.column}`
+      : `${node.loc.start.line}:${node.loc.start.column + 1}`
+    if (native && (node.type === 'ClassDeclaration' || node.type === 'ClassExpression')) {
+      throw new Error(`${filename}:${location()}: Classes are forbidden in shared Go code. Use an interface and separate functions.`)
+    }
+    if (native && node.type === 'NewExpression') {
+      throw new Error(`${filename}:${location()}: Constructor calls are unsupported in shared Go code. Use a record literal or a paired helper.`)
+    }
     let specifier
     if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)) {
       specifier = node.source
@@ -89,8 +109,9 @@ export function checkSource(filename, source, requiredExtension) {
       throw new Error(`${filename}:${location()}: Expected a literal module path`)
     }
     for (const child of Object.values(node)) {
-      if (Array.isArray(child)) child.forEach(visit)
-      else if (child?.type) visit(child)
+      if (Array.isArray(child)) {
+        for (const item of child) visit(item, templateLocation)
+      } else if (child?.type) visit(child, templateLocation)
     }
   }
   for (const { code, lang, template, ...position } of blocks) {

@@ -61,12 +61,14 @@ test('SSR drops the local widget before resolving its import and keeps the fallb
 test('ordinary shared TS can use JS libraries and Vite syntax without a Go pairing', async t => {
   const code = await bundle(t, 'client', { ...files,
     'common.ts': "import type { Data } from 'js-library'; console.log(import.meta.glob('./plain.ts'))",
-    'plain.ts': "export const title = 'ordinary'.toUpperCase()",
+    'plain.ts': "export class Title { value = 'ordinary'.toUpperCase() }; export const title = new Title()",
   })
   assert.ok(code.includes('plain.ts'))
 })
 
 for (const [source, error] of [
+  ['export class User {}', /shared\.go\.ts:1:8: Classes are forbidden/],
+  ['export const user = class {}', /Classes are forbidden/],
   ["import type { Data } from 'js-library'", /paired Go implementation/],
   ["import type { Data } from './common'", /must use a \*\.go\.ts/],
   ["import './private.server'", /shared code cannot import server-only/],

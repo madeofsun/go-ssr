@@ -394,7 +394,7 @@ before(async () => {
         }
         if err := json.NewEncoder(os.Stdout).Encode(output); err != nil { panic(err) }
       }`)
-    results = JSON.parse(execFileSync('sh', ['scripts/go.sh', 'run', file, views], {
+    results = JSON.parse(execFileSync('go', ['run', file, views], {
       input: JSON.stringify(states), encoding: 'utf8',
     }))
   } finally {

@@ -58,7 +58,7 @@ Others still need explicit diagnostics.
 | Data | Strings, booleans, binary64 numbers, records, optional scalars, objects and arrays, nullable objects, required arrays defaulted to `[]`, simple optional chaining, lazy coalescing, guarded reads, UTF-16 length, paired number and UTC formatting | Arbitrary unions, user-defined type guards and locale-aware formatting. Arrays are always non-nullable. Use strings for large IDs |
 | Boundaries | Native language opt-in via `*.go.ts` and `*.go.vue`, shared, client and server import checks, [local ClientOnly imports](README.md#client-only-components) with fallback slots and explicitly paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
 | Requests | [Shared typed queries](README.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | GET only, fixed local API paths, required string parameters and named record responses. No writes, shared cache or authentication forwarding |
-| Async | Synchronous rendering with independent HTTP requests | PromiseRoutine, timers, cancellation across shared helpers, async setup, server prefetch, Suspense and streaming |
+| Async | Synchronous rendering with independent HTTP requests | Routine, timers, cancellation across shared helpers, async setup, server prefetch, Suspense and streaming |
 | Tooling | Production builds, type checks, generated-source consistency checks, local preview and benchmarks | Automatic module discovery, full source mapping, HMR and a development server |
 
 ## How we compare with Vue
@@ -117,15 +117,115 @@ The sequence below is a proposal. Each milestone has a concrete completion check
 
 | Iteration | Goal | Completion check |
 | --- | --- | --- |
-| 9 · Structured async | Explicit PromiseRoutine operations and timer helpers with deadlines and cancellation | Parallel work preserves result order, propagates cancellation and passes race tests. Shared mutations and raw Promise helpers fail compilation |
+| 9 · Structured async | [Routine and shared async loaders](#iteration-9-design) | Parallel work preserves result order, propagates cancellation and passes race tests. Shared mutations and raw Promise helpers fail compilation |
 | 10 · Developer workflow | Node SSR development mode, HMR and Go build diagnostics | A source edit refreshes the browser and the same page passes the production Go comparison in CI |
 
 Streaming, Suspense, Teleport, advanced transitions and custom directives remain
 unprioritized. Arbitrary JavaScript execution in production and general-purpose
 TypeScript compilation are outside the project goal.
 
+### Iteration 9 design
+
+Proposed for shared `*.go.ts` loaders. Rendering stays synchronous. The
+[library comparison](tests/routine-comparison.md) covers Effect, Async.js,
+Go errgroup and singleflight. Use errgroup in Go and a small JS implementation
+that waits for every started callback, including on failure.
+
+#### Context and execution
+
+- Hide the context in shared source. Inject a parameter into async functions
+  and pass the active scope at each call site on both targets. Go receives
+  `context.Context` and JS receives a per-invocation context backed by an
+  abort signal. Use the child context inside parallel and timeout callbacks.
+  Never store active context in module state. Test overlapping calls to the
+  same loader across an `await`, cancelling only one.
+- Keep the root explicit at the platform boundary. Go starts with `r.Context()`.
+  The proposed browser API creates a root with `Routine.createContext()` or
+  `Routine.createContext({ signal })`, then calls `await Routine.run(root, loader, params)`.
+  Only the owner can cancel the root. The proposed `Routine.CTX()` compiler
+  macro exposes a read-only view of the current scope for exceptional cases.
+  Reject use outside a routine, escaping contexts and untransformed loader calls.
+- Immediately `await` every Promise-producing call, including concise task
+  callbacks. Require `return await load(...)` everywhere a Promise would be
+  returned. Reject bare returns of promises, stored promises, raw Promise
+  helpers and raw timers. Sequential awaits compile to Go calls and error checks.
+- Use `Routine.sleep` for cancellable delays and `Routine.withTimeout` for a
+  scoped child deadline. Always release the timer on exit.
+- Only `Routine.parallel` starts concurrent tasks. It accepts named callbacks
+  and returns results by declared key. [Promise.all](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all)
+  rejects on the first failure without cancelling siblings. Our group cancels
+  siblings on the first unhandled failure, waits for all started tasks to exit
+  and reports that failure. Cancellation requires cooperative operations.
+- Generate [errgroup.WithContext](https://pkg.go.dev/golang.org/x/sync/errgroup#WithContext)
+  in Go. Check the original parent context before publishing successful results.
+  The group context is cancelled even on successful completion. Use a derived
+  AbortController and wait for all started tasks in JS. Assemble the result
+  in declaration order even when callbacks finish in reverse order.
+
+#### Errors and cleanup
+
+- Catch optional failures inside each task and return a typed fallback. A catch
+  around the group runs after cancellation and cannot preserve sibling results.
+  There is no `Routine.allSettled` API planned.
+- Allow `catch` to observe cancellation and rethrow errors. At scope exit a
+  cancelled routine must never publish a successful fallback. A caller whose
+  own context is active can recover from a child's timeout.
+- Run synchronous `finally` exactly once on each exit, before subsequent code.
+  Scope Go cleanup to the protected block. Initially reject `return`, explicit
+  `throw` and `await` inside `finally`. Test cleanup order on both targets.
+
+#### Shared data rules
+
+- Keep plain interfaces, inline Vue props and arrays. The native compiler
+  enforces immutability throughout nested records and arrays. TypeScript
+  `readonly` annotations are optional. No `Struct<T>` or `Readonly<T>` wrapper
+  is required. Preserve optional fields, nullable records, array defaults
+  and the generated Go and JSON representations.
+- Reject class declarations, class expressions and constructor calls in
+  `*.go.ts` and `*.go.vue`. Keep ordinary browser code unrestricted.
+- Keep browser-owned editing state separate. Copy any nested values before
+  editing them, including the dashboard assets updated during reload.
+- Store timestamps as Unix milliseconds and use the paired `formatUTC` helper.
+  Date-only fields can use calendar strings. Keep class instances, methods,
+  function values and contexts out of data records. Use named functions and
+  explicit routine callbacks for behavior. Allow standard library operations
+  in shared code only with a known receiver, signature and tested Go equivalent.
+  Enforce the allowlist in the compiler. Keep TypeScript's standard library
+  declarations intact.
+- TypeScript permits [mutable aliases of readonly properties](https://www.typescriptlang.org/docs/handbook/2/objects.html#readonly-properties).
+  Include a negative test that passes a nested record to a mutating helper,
+  even when the TypeScript checker accepts the call. Also test direct nested
+  writes, array mutations and shallow copies that retain nested references.
+
+#### Compiler and acceptance checks
+
+- Retain current mutation restrictions. Reject shared writes through captures,
+  aliases, nested fields, function arguments and helper calls. Reject operations
+  whose safety the compiler cannot establish. Run Go race tests as well.
+- Show file, line, column, source span, explanation and suggested fix. Use
+  terminal colors for severity, highlighted source and hints. Keep labels and
+  carets in plain text, honor `NO_COLOR` and avoid ANSI escapes in redirected output.
+- Exercise independent dashboard queries with reversed completion order, a
+  failing sibling, optional fallback, parent cancellation, a child deadline
+  and hydration without refetch.
+
 ## Backlog
 
+- **Cancellation and cleanup (revisit after iteration 9).** Review cancellation
+  recovery at scope boundaries, asynchronous cleanup and restrictions on
+  control flow inside `finally` using real loaders.
+- **Race and first success (probably unnecessary).** Scoped deadlines cover
+  timeout races. Leave replica selection to the future service client unless
+  a presentation use case requires it.
+- **Task-local mutation (after iteration 9).** Consider local accumulators and
+  private mutable collections once the compiler can prove exclusive ownership.
+  Test aliases, captured values and calls that could leak references.
+- **Service client integration (later).** Revisit upstream connection limits,
+  overload handling and retries when integrating the server-side microservice client.
+- **Request deduplication (later).** Integrate Go `singleflight` in the service
+  client. Define request scope, ownership of shared results and cancellation
+  rules for independent waiters. Test that cancelling one waiter leaves the
+  others able to finish. See the [comparison](tests/routine-comparison.md).
 - **Standard JavaScript operations.** Extend the native allowlist with deterministic
   methods as Go implementations pass Vue comparisons. Keep JavaScript binary64
   semantics for arithmetic, including constant expressions. Require explicit

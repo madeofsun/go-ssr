@@ -26,7 +26,7 @@ function render(t, go, calls, extraImports = '') {
       ${calls}
       fmt.Print(out.String())
     }`)
-  return execFileSync('sh', ['scripts/go.sh', 'run', file, generated], { encoding: 'utf8' })
+  return execFileSync('go', ['run', file, generated], { encoding: 'utf8' })
 }
 
 test('setup values are per render, refs unwrap in templates and computed values can depend on each other', t => {
@@ -396,6 +396,26 @@ test('native input requires an explicit .go suffix for each kind of source', () 
   }
   assert.throws(() => generate("import type { Book } from './reading'"), /must use a \*\.go\.ts/)
   assert.throws(() => generate("import Row from './Row.vue'"), /must use a \*\.go\.ts/)
+})
+
+test('shared records need no wrappers and cannot be mutated through aliases', () => {
+  const props = `interface User { name: string; scores: number[] }
+    const props = defineProps<{ user: User }>()
+    const alias = props.user`
+  assert.match(generate(props, '<p>{{ alias.name }}</p>'), /type ListUser struct/)
+  assert.throws(() => generate(props + '\nalias.name = "changed"'), /Only const/)
+  assert.throws(() => generate(props + '\nconst size = alias.scores.push(1)'), /Unsupported expression/)
+})
+
+test('native modules, setup and template handlers reject classes before code generation', () => {
+  assert.throws(() => generate('', '<div/>', { 'user.go.ts': 'export class User {}' }),
+    /user\.go\.ts:1:8: Classes are forbidden.*interface/)
+  assert.throws(() => generate('const model = class {}'),
+    /List\.go\.vue:2:15: Classes are forbidden/)
+  assert.throws(() => generate('', '<button @click="() => { class User {} }"/>'),
+    /List\.go\.vue:3:\d+: Classes are forbidden/)
+  assert.throws(() => generate('const created = new Date(0)'),
+    /List\.go\.vue:2:17: Constructor calls are unsupported/)
 })
 
 test('native generation rejects side-only registration and indirect imports with source locations', () => {
