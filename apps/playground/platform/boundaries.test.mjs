@@ -97,18 +97,22 @@ for (const [side, file, source, error] of [
 
 const sequential = readFileSync(new URL('../../../tests/fixtures/sequential.go.ts', import.meta.url), 'utf8')
 
+async function buildLoaders(t, side) {
+  const source = await bundle(t, side, {
+    [`entry-${side}.ts`]: `export { Routine } from '@vue-go/runtime/async'
+      export * from './load.go'`,
+    'load.go.ts': sequential,
+  })
+  const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
+  t.after(() => rmSync(dir, { force: true, recursive: true }))
+  const entry = join(dir, 'index.mjs')
+  writeFileSync(entry, source)
+  return import(pathToFileURL(entry))
+}
+
 for (const side of ['client', 'server']) {
   test(`Vite ${side} injects independent contexts into nested and sequential loaders`, async t => {
-    const source = await bundle(t, side, {
-      [`entry-${side}.ts`]: `export { Routine } from '@vue-go/runtime/async'
-        export { resolveName, warm, check } from './load.go'`,
-      'load.go.ts': sequential,
-    })
-    const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
-    t.after(() => rmSync(dir, { force: true, recursive: true }))
-    const entry = join(dir, 'index.mjs')
-    writeFileSync(entry, source)
-    const { Routine, resolveName, warm, check } = await import(pathToFileURL(entry))
+    const { Routine, resolveName, warm, check } = await buildLoaders(t, side)
     const blocked = Promise.withResolvers()
     const started = Promise.withResolvers()
     const calls = []
@@ -147,6 +151,40 @@ for (const side of ['client', 'server']) {
     await assert.rejects(Routine.run(a, async () => true), /compiled/)
     assert.throws(() => Routine.CTX(), /compiled shared loader/)
     assert.deepEqual(calls.map(c => c.key), ['slow', 'fast', 'fast+', 'warm', 'fail'])
+  })
+
+  test(`Vite ${side} preserves recovery, rethrow and cancellation at the loader boundary`, async t => {
+    const { Routine, optional, recover, retry, resume, recoverVoid } = await buildLoaders(t, side)
+    const root = Routine.createContext()
+    const failed = new Error('original')
+    const calls = []
+    let backupFails = false
+    t.mock.method(globalThis, 'fetch', async url => {
+      const key = new URL(url, 'https://test.invalid').searchParams.get('key')
+      calls.push(key)
+      if (key === 'fail') throw failed
+      if (key === 'backup' && backupFails) throw new Error('backup failed')
+      if (key === 'timeout') throw new DOMException('late', 'TimeoutError')
+      if (key === 'aborted') throw new DOMException('child cancelled', 'AbortError')
+      if (key === 'cancel') root.cancel()
+      return Response.json({ name: key + '+' })
+    })
+    assert.equal(await Routine.run(root, optional, 'fail'), null)
+    assert.deepEqual(await Routine.run(root, optional, 'x'), { name: 'x+' })
+    assert.equal(await Routine.run(root, recover, 'timeout'), 'late')
+    assert.equal(await Routine.run(root, recover, 'aborted'), 'aborted')
+    await assert.rejects(Routine.run(root, recover, 'fail'), e => e === failed)
+    assert.equal(await Routine.run(root, retry, 'fail'), 'backup+:backup++')
+    backupFails = true
+    await assert.rejects(Routine.run(root, retry, 'fail'), e => e === failed)
+    assert.equal(await Routine.run(root, resume, 'zero'), 0)
+    assert.equal(await Routine.run(root, resume, 'fail'), 42)
+    assert.equal(calls.at(-1), 'resumed')
+    await Routine.run(root, recoverVoid, 'fail')
+    assert.equal(calls.at(-1), 'fail')
+    await Routine.run(root, recoverVoid, 'ok')
+    assert.equal(calls.at(-1), 'warm')
+    await assert.rejects(Routine.run(root, recover, 'cancel'), { name: 'AbortError' })
   })
 
   test(`Vite ${side} rejects an unawaited call before bundling`, async t => {

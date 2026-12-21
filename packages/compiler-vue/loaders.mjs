@@ -2,7 +2,7 @@ import { MagicString } from 'vue/compiler-sfc'
 import { asyncModule } from './boundaries.mjs'
 import { condition, contextAccess, expression } from './expressions.mjs'
 import { branch } from './flow.mjs'
-import { expect, field, goType, isLiteral } from './types.mjs'
+import { expect, field, goType, isLiteral, union } from './types.mjs'
 
 // Only edit nodes accepted by the same pass that generates the Go function.
 // Keep the original TS bodies and source offsets for Vite's TS transform.
@@ -59,7 +59,7 @@ function contextRead(node, scope, env) {
 
 export function compileLoader(decl, fn, name, code, env, resolve) {
   requireNode(!fn.generator && !fn.typeParameters, fn, 'Use a non-generic async function')
-  let scope = new Map(env.scope)
+  const scope = new Map(env.scope)
   if (env.routine) scope.set(env.routine, { type: 'routine' })
   const params = []
   const args = ['ctx context.Context', 'client *data.Client']
@@ -85,17 +85,24 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
   env.imports.add('vue-go-ssr/go/data')
   env.edits?.loader(decl, fn, name)
   const lines = []
-  let current = fn, next = 0
-  // Delay error returns until the last return has established any inferred type.
-  const fail = () => {
-    if (result === 'void') return 'return err'
-    const zero = { string: '""', float64: '0', bool: 'false' }[result] ?? 'nil'
-    return `return ${zero}, err`
-  }
-  const checkCancelled = () => `if err := ctx.Err(); err != nil { ${fail()} }`
-  lines.push(checkCancelled)
+  const declared = result
+  let current = fn, next = 0, hasTry = false
 
-  function evaluate(node, hint, bindings = scope) {
+  // A protected block can fall through, return from the loader or propagate
+  // an error. The extra boolean distinguishes fallthrough from returning a
+  // zero value (including null). Emit the tuples after inferring the result.
+  function completion(inner, value, err, returned) {
+    const zero = { string: '""', float64: '0', bool: 'false' }[result] ?? 'nil'
+    const fields = result === 'void' ? [] : [value ?? zero]
+    if (inner) fields.push(String(returned))
+    fields.push(err)
+    return 'return ' + fields.join(', ')
+  }
+  const fail = (inner, error = 'err') => completion(inner, null, error, false)
+  const checkCancelled = inner => `if err := ctx.Err(); err != nil { ${fail(inner)} }`
+  lines.push(() => checkCancelled(false))
+
+  function evaluate(node, hint, bindings, inner) {
     current = node
     if (node.type !== 'AwaitExpression') {
       return expression(node, bindings, env.models, env.imports, false, hint)
@@ -116,36 +123,88 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
       return target.query ? `*${input}` : input
     })
     env.edits?.call(call)
+    if (hasTry && target.query) lines.push(() => checkCancelled(inner))
     const invoke = `${target.code}(${['ctx', 'client', ...inputs].join(', ')})`
     const type = target.result
     const local = 'value' + next++
     if (type === 'void') {
-      lines.push(() => `if err := ${invoke}; err != nil { ${fail()} }`)
+      lines.push(() => `if err := ${invoke}; err != nil { ${fail(inner)} }`)
     } else {
-      lines.push(() => `${local}, err := ${invoke}\nif err != nil { ${fail()} }`)
+      lines.push(() => `${local}, err := ${invoke}\nif err != nil { ${fail(inner)} }`)
     }
-    lines.push(checkCancelled)
+    lines.push(() => checkCancelled(inner))
     return { type, code: local }
   }
 
-  function finish(node, bindings = scope) {
-    const value = node ? evaluate(node, result, bindings) : { type: 'void' }
-    result ??= value.type === 'int' ? 'float64' : value.type
-    requireNode(!isLiteral(result) && result !== 'function', current, 'Expected a typed async data result')
-    if (result === 'void' || value.type === 'void') {
-      requireNode(value.type === result, current, 'Expected a matching Promise<void> result')
-      lines.push('return ctx.Err()')
-    } else {
-      lines.push(`return ${expect(value, result)}, nil`)
-    }
+  function finish(node, bindings, inner) {
+    const value = node ? evaluate(node, declared, bindings, inner) : { type: 'void' }
+    const type = value.type === 'int' ? 'float64' : value.type
+    requireNode(type !== 'function', current, 'Expected a typed async data result')
+    result ??= type
+    requireNode((result === 'void') === (type === 'void'), current, 'Expected a matching Promise<void> result')
+    if (!declared && type !== result) result = union([result, type])
+    const location = current.loc.start
+    lines.push(() => {
+      let code
+      try {
+        if (result !== 'void') code = expect(value, result)
+      } catch (error) {
+        error.loc = location
+        throw error
+      }
+      return success(inner, code)
+    })
   }
 
-  try {
-    // Limit context reads to the active async scope, including in conditions.
+  function success(inner, code) {
+    if (!inner && result === 'void') return 'return ctx.Err()'
+    const guard = !inner && hasTry ? checkCancelled(false) + '\n' : ''
+    return guard + completion(inner, code, 'nil', true)
+  }
+
+  function attempt(stmt, bindings, inner) {
+    hasTry = true
+    requireNode(!stmt.finalizer, stmt, 'Finally is not supported yet')
+    const index = next++
+    const value = 'result' + index, done = 'returned' + index, error = 'failure' + index
+    let exits
+    const assign = (block, locals, op) => {
+      lines.push(() => {
+        const names = [result === 'void' ? null : value, exits ? '_' : done, error].filter(Boolean)
+        const output = result === 'void' ? '' : goType(result) + ', '
+        return `${names.join(', ')} ${op} func() (${output}bool, error) {`
+      })
+      const terminal = statements(block.body, locals, true)
+      if (!terminal) lines.push(() => completion(true, null, 'nil', false))
+      lines.push('}()')
+      return terminal
+    }
+    const alwaysReturns = assign(stmt.block, bindings, ':=')
+    exits = alwaysReturns
+    if (stmt.handler) {
+      const { param, body } = stmt.handler
+      const caught = new Map(bindings)
+      if (param) {
+        requireNode(param.type === 'Identifier' && (!param.typeAnnotation ||
+          param.typeAnnotation.typeAnnotation.type === 'TSUnknownKeyword'), param, 'Use catch, catch (error) or catch (error: unknown)')
+        caught.set(param.name, { type: 'caught', code: error })
+      }
+      lines.push(`if ${error} != nil {`)
+      const handled = assign(body, caught, '=')
+      exits = alwaysReturns && handled
+      lines.push('}')
+    }
+    lines.push(() => `if ${error} != nil { ${fail(inner, error)} }`)
+    lines.push(() => exits ? success(inner, value) : `if ${done} { ${success(inner, value)} }`)
+    return exits
+  }
+
+  function statements(body, outer, inner) {
+    let scope = new Map(outer)
     scope.set(contextAccess, node => contextRead(node, scope, env))
-    const statements = fn.body.type === 'BlockStatement' ? fn.body.body : []
-    if (fn.body.type !== 'BlockStatement') finish(fn.body)
-    for (const stmt of statements) {
+    let exits = false
+    for (const stmt of body) {
+      requireNode(!exits, stmt, 'Unreachable statement after return or throw')
       current = stmt
       if (stmt.type === 'VariableDeclaration') {
         const [item] = stmt.declarations
@@ -159,7 +218,7 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
           scope.set(id, { type: 'context' })
           continue
         }
-        const value = evaluate(item.init, hint)
+        const value = evaluate(item.init, hint, scope, inner)
         const type = hint ?? value.type
         requireNode(!isLiteral(type) && type !== 'function' && type !== 'void', item, 'Expected a typed local value')
         const rhs = expect(value, type)
@@ -168,27 +227,50 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
         scope.set(id, local)
         lines.push(() => local.used ? (awaited ? '' : `${local.code} := ${rhs}`) : `_ = ${rhs}`)
       } else if (stmt.type === 'ExpressionStatement' && stmt.expression.type === 'AwaitExpression') {
-        const value = evaluate(stmt.expression)
+        const value = evaluate(stmt.expression, undefined, scope, inner)
         if (value.type !== 'void') lines.push(`_ = ${value.code}`)
       } else if (stmt.type === 'ExpressionStatement' && stmt.expression.type === 'CallExpression') {
         requireNode(false, stmt, 'Unawaited call. Use await for an async operation or bind a pure result with const')
-      } else if (stmt.type === 'IfStatement' && !stmt.alternate) {
-        const yes = stmt.consequent
-        const ret = yes.type === 'BlockStatement' && yes.body.length === 1 ? yes.body[0] : yes
-        requireNode(ret.type === 'ReturnStatement', stmt, 'Expected a single early return in a loader guard')
+      } else if (stmt.type === 'IfStatement') {
         const test = condition(stmt.test, scope, env.models, env.imports)
+        const arm = (node, facts) => statements(node.type === 'BlockStatement' ? node.body : [node],
+          branch(scope, facts), inner)
         lines.push(`if ${test.code} {`)
-        finish(ret.argument, branch(scope, test.yes))
+        const yes = arm(stmt.consequent, test.yes)
+        let no = false
+        if (stmt.alternate) {
+          lines.push('} else {')
+          no = arm(stmt.alternate, test.no)
+        }
         lines.push('}')
-        scope = branch(scope, test.no)
+        exits = yes && no
+        if (yes) scope = branch(scope, test.no)
+        else if (no) scope = branch(scope, test.yes)
+      } else if (stmt.type === 'TryStatement') {
+        exits = attempt(stmt, scope, inner)
       } else if (stmt.type === 'ReturnStatement') {
-        requireNode(stmt === statements.at(-1), stmt, 'Expected the final loader return')
-        finish(stmt.argument)
+        finish(stmt.argument, scope, inner)
+        exits = true
+      } else if (stmt.type === 'ThrowStatement') {
+        const caught = stmt.argument.type === 'Identifier' && scope.get(stmt.argument.name)
+        requireNode(caught?.type === 'caught', stmt, 'Only rethrow a caught error with throw error')
+        lines.push(() => fail(inner, caught.code))
+        exits = true
       } else {
-        requireNode(false, stmt, 'Use const, await, an early return or a final return in a sequential loader')
+        requireNode(false, stmt, 'Use const, await, if, try, throw or return in a sequential loader')
       }
     }
-    if (fn.body.type === 'BlockStatement' && statements.at(-1)?.type !== 'ReturnStatement') finish()
+    return exits
+  }
+
+  try {
+    if (fn.body.type === 'BlockStatement') {
+      if (!statements(fn.body.body, scope, false)) finish(null, scope, false)
+    } else {
+      scope.set(contextAccess, node => contextRead(node, scope, env))
+      finish(fn.body, scope, false)
+    }
+    requireNode(result && !isLiteral(result), fn, 'Declare the loader result with Promise<T>')
   } catch (error) {
     error.loc ??= current.loc.start
     throw error

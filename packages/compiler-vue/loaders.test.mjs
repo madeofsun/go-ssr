@@ -47,12 +47,16 @@ func TestLoader(t *testing.T) {
   old := http.DefaultTransport
   defer func(){ http.DefaultTransport = old }()
   var calls []string
+  var backupFails bool
   failed := errors.New("stop")
   http.DefaultTransport = transport(func(r *http.Request) (*http.Response, error) {
     if r.Context().Value(requestKey{}) != "request" { t.Fatal("lost request context") }
     key := r.URL.Query().Get("key")
     calls = append(calls, key)
     if key == "fail" { return nil, failed }
+    if key == "backup" && backupFails { return nil, errors.New("secondary error") }
+    if key == "timeout" { return nil, context.DeadlineExceeded }
+    if key == "aborted" { return nil, context.Canceled }
     if key == "cancel" { cancel() }
     body := "{\\"name\\":\\"" + key + "+\\"}"
     return &http.Response{StatusCode:200, Header:http.Header{"Content-Type":{"application/json"}},
@@ -63,9 +67,23 @@ func TestLoader(t *testing.T) {
   }
   if err := Warm(ctx, client); err != nil { t.Fatal(err) }
   if _, err := ResolveName(ctx, client, "fail"); !errors.Is(err, failed) { t.Fatal(err) }
-  if _, err := ResolveName(ctx, client, "cancel"); !errors.Is(err, context.Canceled) { t.Fatal(err) }
+  if got := strings.Join(calls, ","); got != "a,a+,warm,fail" { t.Fatal(got) }
+  if got, err := Optional(ctx, client, "fail"); got != nil || err != nil { t.Fatal(got, err) }
+  if got, err := Optional(ctx, client, "x"); err != nil || got.Name != "x+" { t.Fatal(got, err) }
+  if got, err := Recover(ctx, client, "timeout"); err != nil || got != "late" { t.Fatal(got, err) }
+  if got, err := Recover(ctx, client, "aborted"); err != nil || got != "aborted" { t.Fatal(got, err) }
+  if _, err := Recover(ctx, client, "fail"); !errors.Is(err, failed) { t.Fatal(err) }
+  if got, err := Retry(ctx, client, "fail"); err != nil || got != "backup+:backup++" { t.Fatal(got, err) }
+  backupFails = true
+  if _, err := Retry(ctx, client, "fail"); !errors.Is(err, failed) { t.Fatal(err) }
+  calls = nil
+  if got, err := Resume(ctx, client, "zero"); err != nil || got != 0 { t.Fatal(got, err) }
+  if got, err := Resume(ctx, client, "fail"); err != nil || got != 42 { t.Fatal(got, err) }
+  if err := RecoverVoid(ctx, client, "fail"); err != nil { t.Fatal(err) }
+  if err := RecoverVoid(ctx, client, "ok"); err != nil { t.Fatal(err) }
+  if got, err := Recover(ctx, client, "cancel"); got != "" || !errors.Is(err, context.Canceled) { t.Fatal(got, err) }
   if _, err := ResolveName(ctx, client, "never"); !errors.Is(err, context.Canceled) { t.Fatal(err) }
-  if got := strings.Join(calls, ","); got != "a,a+,warm,fail,cancel" { t.Fatal(got) }
+  if got := strings.Join(calls, ","); got != "zero,fail,resumed,fail,ok,warm,cancel" { t.Fatal(got) }
 }`)
   execFileSync('go', ['test', file, tests], { stdio: 'inherit' })
 })
@@ -88,6 +106,13 @@ for (const [body, failure] of [
   ['return Task.CTX().signal', /read-only context/],
   ['const item = await read(key); item.name = key; return item', /Use const, await/],
   ['return await lookup({ wrong: key })', /Missing record field/],
+  ['try { return read(key) } catch { return null }', /Immediately await read/],
+  ['try { await read(key) } catch (err) { return err }', /Caught errors/],
+  ['try { await read(key) } catch ({message}) { return }', /Use catch/],
+  ['try { await read(key) } catch { throw key }', /Only rethrow/],
+  ['try { await read(key) } catch (e) {} throw e', /Only rethrow/],
+  ['try { const item = await read(key) } catch { return item }', /Unknown identifier item/],
+  ['return Task.isTimeout(key)', /requires one caught error/],
 ]) {
   test('reject loader: ' + body, () => {
     assert.throws(() => generate(source + `\nexport async function invalid(key: string) {\n  ${body}\n}`), error => {

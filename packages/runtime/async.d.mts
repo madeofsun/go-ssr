@@ -14,4 +14,6 @@ export declare const Routine: {
     ...args: Args
   ): Promise<T>
   CTX(): RoutineContext
+  isCancelled(error: unknown): boolean
+  isTimeout(error: unknown): boolean
 }

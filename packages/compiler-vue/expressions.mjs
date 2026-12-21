@@ -40,6 +40,9 @@ export function expression(node, scope, models, imports, asCondition = false, de
     case 'Identifier':
       if (scope.has(node.name)) {
         const binding = scope.get(node.name)
+        if (binding.type === 'caught') {
+          throw new Error('Caught errors may only be rethrown or checked with Routine.isCancelled or Routine.isTimeout')
+        }
         if (binding.type === 'async') throw new Error(`Immediately await ${node.name}(...) inside a shared async loader`)
         if (binding.type === 'context' || binding.type === 'routine') {
           throw new Error('A routine context cannot escape. Read Routine.CTX().cancelled inside the loader')
@@ -115,6 +118,17 @@ export function expression(node, scope, models, imports, asCondition = false, de
     }
     case 'CallExpression': {
       const fn = node.callee
+      if (fn.type === 'MemberExpression' && !fn.computed && fn.object.type === 'Identifier' &&
+          scope.get(fn.object.name)?.type === 'routine' && ['isCancelled', 'isTimeout'].includes(fn.property.name)) {
+        const [arg] = node.arguments
+        const error = arg?.type === 'Identifier' && scope.get(arg.name)
+        if (error?.type !== 'caught' || node.arguments.length !== 1 || node.typeParameters) {
+          throw new Error(`Routine.${fn.property.name} requires one caught error`)
+        }
+        imports.add('errors')
+        const kind = fn.property.name === 'isCancelled' ? 'Canceled' : 'DeadlineExceeded'
+        return { type: 'bool', code: `errors.Is(${error.code}, context.${kind})` }
+      }
       if (fn.object?.name === 'Promise' || ['setTimeout', 'setInterval'].includes(fn.name)) {
         throw new Error('Raw Promise helpers and timers are forbidden. Use sequential await in a shared loader')
       }

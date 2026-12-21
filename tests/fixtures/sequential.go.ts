@@ -28,3 +28,53 @@ export async function warm(): Promise<void> {
   await ping()
   await lookup({ key: 'warm' })
 }
+
+export async function optional(key: string) {
+  try {
+    return await read(key)
+  } catch {
+    return null
+  }
+}
+
+export async function recover(key: string): Promise<string> {
+  try {
+    const item = await read(key)
+    return item.name
+  } catch (error: unknown) {
+    if (Task.isCancelled(error)) return 'aborted'
+    if (Task.isTimeout(error)) return 'late'
+    throw error
+  }
+}
+
+export async function retry(key: string): Promise<string> {
+  try {
+    return await recover(key)
+  } catch (error) {
+    try {
+      return await resolveName('backup')
+    } catch (other) {
+      throw error
+    }
+  }
+}
+
+export async function resume(key: string): Promise<number> {
+  try {
+    await read(key)
+    if (key === 'zero') return 0
+  } catch {
+    await read('resumed')
+  }
+  return 42
+}
+
+export async function recoverVoid(key: string): Promise<void> {
+  try {
+    await read(key)
+  } catch {
+    return
+  }
+  await warm()
+}

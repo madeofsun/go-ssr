@@ -219,11 +219,37 @@ export async function resolveName(key: string): Promise<string> {
   For a nested expression, await into a local first. Guards may return early.
   Stored promises, raw Promise helpers, timers and shared mutations are rejected.
 - Rendering stays synchronous. Parallel groups, deadlines, timers and
-  `try/catch/finally` are planned for later steps in iteration 9.
+  `finally` are planned for later steps in iteration 9.
 
 The [shared fixture](tests/fixtures/sequential.go.ts) runs in
 [generated Go](packages/compiler-vue/loaders.test.mjs) and
 [both Vite builds](apps/playground/platform/boundaries.test.mjs).
+
+### Recovering from loader errors
+
+Use `try/catch` around an awaited operation. A catch can return a fallback,
+await another loader or rethrow the original error. For example, an optional
+lookup can recover from a timeout and propagate other failures.
+
+```ts
+import { Routine } from '@vue-go/runtime/async'
+
+export async function optionalItem(key: string): Promise<Item | null> {
+  try {
+    return await read(key)
+  } catch (error) {
+    if (Routine.isTimeout(error)) return null
+    throw error
+  }
+}
+```
+
+Use `catch { ... }` when the error is irrelevant. A named error is opaque.
+Only `throw error`, `Routine.isCancelled(error)` and `Routine.isTimeout(error)`
+can consume it. Go checks wrapped context errors with `errors.Is`. JS checks
+the error names `AbortError` and `TimeoutError`. A cancelled root always
+rejects a successful fallback, even when the catch handled cancellation.
+An active parent can still recover from a failed child operation.
 
 ### Native Vuetify subset
 

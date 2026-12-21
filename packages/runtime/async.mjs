@@ -42,5 +42,7 @@ export function bindQuery(load) {
 export const Routine = Object.freeze({
   createContext,
   run,
+  isCancelled(error) { return error?.name === 'AbortError' },
+  isTimeout(error) { return error?.name === 'TimeoutError' },
   CTX() { throw new Error('Routine.CTX() is only available in a compiled shared loader') },
 })
