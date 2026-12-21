@@ -21,70 +21,12 @@ test('generated Go forwards the request through sequential calls and stops on fa
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'load.go')
   const tests = join(dir, 'load_test.go')
-  const code = compile({ packageName: 'example', modules: { 'load.go.ts': source } })
+  const cleanup = readFileSync(new URL('../../tests/fixtures/cleanup.go.ts', import.meta.url), 'utf8')
+  const code = compile({ packageName: 'example', modules: { 'load.go.ts': source, 'cleanup.go.ts': cleanup } })
   assert.doesNotMatch(code, /\bgo\s+\w+\(|context.Background|goroutine|\bchan\b/)
-  writeFileSync(file, code)
-  writeFileSync(tests, `package example
-import (
-  "context"
-  "errors"
-  "io"
-  "net/http"
-  "strings"
-  "testing"
-  "time"
-  "vue-go-ssr/go/data"
-)
-type transport func(*http.Request) (*http.Response, error)
-func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func TestLoader(t *testing.T) {
-  client, err := data.NewClient("https://example.test", time.Second)
-  if err != nil { t.Fatal(err) }
-  type requestKey struct{}
-  ctx, cancel := context.WithCancel(context.WithValue(context.Background(), requestKey{}, "request"))
-  defer cancel()
-  old := http.DefaultTransport
-  defer func(){ http.DefaultTransport = old }()
-  var calls []string
-  var backupFails bool
-  failed := errors.New("stop")
-  http.DefaultTransport = transport(func(r *http.Request) (*http.Response, error) {
-    if r.Context().Value(requestKey{}) != "request" { t.Fatal("lost request context") }
-    key := r.URL.Query().Get("key")
-    calls = append(calls, key)
-    if key == "fail" { return nil, failed }
-    if key == "backup" && backupFails { return nil, errors.New("secondary error") }
-    if key == "timeout" { return nil, context.DeadlineExceeded }
-    if key == "aborted" { return nil, context.Canceled }
-    if key == "cancel" { cancel() }
-    body := "{\\"name\\":\\"" + key + "+\\"}"
-    return &http.Response{StatusCode:200, Header:http.Header{"Content-Type":{"application/json"}},
-      Body:io.NopCloser(strings.NewReader(body))}, nil
-  })
-  if value, err := ResolveName(ctx, client, "a"); err != nil || value != "a+:a++" {
-    t.Fatal(value, err)
-  }
-  if err := Warm(ctx, client); err != nil { t.Fatal(err) }
-  if _, err := ResolveName(ctx, client, "fail"); !errors.Is(err, failed) { t.Fatal(err) }
-  if got := strings.Join(calls, ","); got != "a,a+,warm,fail" { t.Fatal(got) }
-  if got, err := Optional(ctx, client, "fail"); got != nil || err != nil { t.Fatal(got, err) }
-  if got, err := Optional(ctx, client, "x"); err != nil || got.Name != "x+" { t.Fatal(got, err) }
-  if got, err := Recover(ctx, client, "timeout"); err != nil || got != "late" { t.Fatal(got, err) }
-  if got, err := Recover(ctx, client, "aborted"); err != nil || got != "aborted" { t.Fatal(got, err) }
-  if _, err := Recover(ctx, client, "fail"); !errors.Is(err, failed) { t.Fatal(err) }
-  if got, err := Retry(ctx, client, "fail"); err != nil || got != "backup+:backup++" { t.Fatal(got, err) }
-  backupFails = true
-  if _, err := Retry(ctx, client, "fail"); !errors.Is(err, failed) { t.Fatal(err) }
-  calls = nil
-  if got, err := Resume(ctx, client, "zero"); err != nil || got != 0 { t.Fatal(got, err) }
-  if got, err := Resume(ctx, client, "fail"); err != nil || got != 42 { t.Fatal(got, err) }
-  if err := RecoverVoid(ctx, client, "fail"); err != nil { t.Fatal(err) }
-  if err := RecoverVoid(ctx, client, "ok"); err != nil { t.Fatal(err) }
-  if got, err := Recover(ctx, client, "cancel"); got != "" || !errors.Is(err, context.Canceled) { t.Fatal(got, err) }
-  if _, err := ResolveName(ctx, client, "never"); !errors.Is(err, context.Canceled) { t.Fatal(err) }
-  if got := strings.Join(calls, ","); got != "zero,fail,resumed,fail,ok,warm,cancel" { t.Fatal(got) }
-}`)
+  // Observe the paired formatUTC call without introducing a mutable shared API.
+  writeFileSync(file, code.replaceAll('ssr.FormatUTC(', 'observe(ssr.FormatUTC, '))
+  writeFileSync(tests, readFileSync(new URL('./testdata/loaders_test.go', import.meta.url)))
   execFileSync('go', ['test', file, tests], { stdio: 'inherit' })
 })
 
@@ -113,6 +55,12 @@ for (const [body, failure] of [
   ['try { await read(key) } catch (e) {} throw e', /Only rethrow/],
   ['try { const item = await read(key) } catch { return item }', /Unknown identifier item/],
   ['return Task.isTimeout(key)', /requires one caught error/],
+  ['try { return key } finally { return key }', /return or throw from finally/],
+  ['try { return key } finally { if (key === "x") throw key }', /return or throw from finally/],
+  ['try { await read(key) } finally { await read(key) }', /Cannot await in finally/],
+  ['try { await read(key) } finally { const x = await read(key) }', /Cannot await in finally/],
+  ['try { return key } finally { read(key) }', /synchronous helper calls/],
+  ['try { await read(key) } catch (e) {} finally { const kind = Task.isTimeout(e) }', /requires one caught error/],
 ]) {
   test('reject loader: ' + body, () => {
     assert.throws(() => generate(source + `\nexport async function invalid(key: string) {\n  ${body}\n}`), error => {

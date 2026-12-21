@@ -96,12 +96,13 @@ for (const [side, file, source, error] of [
 }
 
 const sequential = readFileSync(new URL('../../../tests/fixtures/sequential.go.ts', import.meta.url), 'utf8')
+const cleanup = readFileSync(new URL('../../../tests/fixtures/cleanup.go.ts', import.meta.url), 'utf8')
 
-async function buildLoaders(t, side) {
+async function buildLoaders(t, side, module = sequential) {
   const source = await bundle(t, side, {
     [`entry-${side}.ts`]: `export { Routine } from '@vue-go/runtime/async'
       export * from './load.go'`,
-    'load.go.ts': sequential,
+    'load.go.ts': module,
   })
   const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
   t.after(() => rmSync(dir, { force: true, recursive: true }))
@@ -185,6 +186,43 @@ for (const side of ['client', 'server']) {
     await Routine.run(root, recoverVoid, 'ok')
     assert.equal(calls.at(-1), 'warm')
     await assert.rejects(Routine.run(root, recover, 'cancel'), { name: 'AbortError' })
+  })
+
+  test(`Vite ${side} runs synchronous finalizers once in lexical order`, async t => {
+    const { Routine, nested, cleanupVoid } = await buildLoaders(t, side, cleanup)
+    const root = Routine.createContext()
+    const failed = new Error('original')
+    const trace = []
+    // formatUTC is the fixture's synchronous cleanup probe.
+    const original = Date.prototype.toISOString
+    t.mock.method(Date.prototype, 'toISOString', function () {
+      trace.push(this.getTime())
+      return original.call(this)
+    })
+    t.mock.method(globalThis, 'fetch', async url => {
+      const key = new URL(url, 'https://test.invalid').searchParams.get('key')
+      trace.push(key)
+      if (key === 'fail') throw failed
+      if (key === 'fallback' || key === 'retry') throw new Error('temporary')
+      if (key === 'cancel') root.cancel()
+      return Response.json({ value: key })
+    })
+    assert.equal(await Routine.run(root, nested, 'early'), 'early')
+    assert.deepEqual(trace.splice(0), ['early', 1, 3])
+    assert.equal(await Routine.run(root, nested, 'ok'), 'next')
+    assert.deepEqual(trace.splice(0), ['ok', 1, 'next', 3])
+    assert.equal(await Routine.run(root, nested, 'fallback'), '1970-01-01T00:00:00.002Z')
+    assert.deepEqual(trace.splice(0), ['fallback', 1, 2, 3])
+    await assert.rejects(Routine.run(root, nested, 'fail'), e => e === failed)
+    assert.deepEqual(trace.splice(0), ['fail', 1, 3])
+    await assert.rejects(Routine.run(root, nested, 'retry'), e => e === failed)
+    assert.deepEqual(trace.splice(0), ['retry', 1, 'fail', 3])
+    await Routine.run(root, cleanupVoid, 'early')
+    await Routine.run(root, cleanupVoid, 'ok')
+    await assert.rejects(Routine.run(root, cleanupVoid, 'fail'), e => e === failed)
+    assert.deepEqual(trace.splice(0), [5, 'ok', 5, 'last', 'fail', 5])
+    await assert.rejects(Routine.run(root, nested, 'cancel'), { name: 'AbortError' })
+    assert.deepEqual(trace, ['cancel', 1, 2, 4])
   })
 
   test(`Vite ${side} rejects an unawaited call before bundling`, async t => {

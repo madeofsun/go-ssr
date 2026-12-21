@@ -43,7 +43,8 @@ export async function recover(key: string): Promise<string> {
     return item.name
   } catch (error: unknown) {
     if (Task.isCancelled(error)) return 'aborted'
-    if (Task.isTimeout(error)) return 'late'
+    const timedOut = Task.isTimeout(error)
+    if (timedOut) return 'late'
     throw error
   }
 }

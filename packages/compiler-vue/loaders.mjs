@@ -50,9 +50,8 @@ function requireNode(ok, node, message) {
 function contextRead(node, scope, env) {
   if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return false
   const { object, property, computed } = node.callee
-  if (object.type !== 'Identifier' || scope.get(object.name)?.type !== 'routine') return false
-  requireNode(!computed && property.name === 'CTX' && !node.arguments.length && !node.typeParameters,
-    node, 'Only Routine.CTX() is supported in sequential loaders')
+  if (object.type !== 'Identifier' || scope.get(object.name)?.type !== 'routine' || property.name !== 'CTX') return false
+  requireNode(!computed && !node.arguments.length && !node.typeParameters, node, 'Use Routine.CTX() without arguments')
   env.edits?.context(node)
   return true
 }
@@ -162,9 +161,8 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
     return guard + completion(inner, code, 'nil', true)
   }
 
-  function attempt(stmt, bindings, inner) {
+  function attempt(stmt, bindings, inner, cleanup) {
     hasTry = true
-    requireNode(!stmt.finalizer, stmt, 'Finally is not supported yet')
     const index = next++
     const value = 'result' + index, done = 'returned' + index, error = 'failure' + index
     let exits
@@ -174,7 +172,7 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
         const output = result === 'void' ? '' : goType(result) + ', '
         return `${names.join(', ')} ${op} func() (${output}bool, error) {`
       })
-      const terminal = statements(block.body, locals, true)
+      const terminal = statements(block.body, locals, true, cleanup)
       if (!terminal) lines.push(() => completion(true, null, 'nil', false))
       lines.push('}()')
       return terminal
@@ -194,18 +192,31 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
       exits = alwaysReturns && handled
       lines.push('}')
     }
+    // Both closures have finished, but their outcome is still pending.
+    // Run cleanup once here, including when execution continues after try.
+    if (stmt.finalizer) {
+      lines.push('{')
+      statements(stmt.finalizer.body, bindings, inner, true)
+      lines.push('}')
+    }
     lines.push(() => `if ${error} != nil { ${fail(inner, error)} }`)
     lines.push(() => exits ? success(inner, value) : `if ${done} { ${success(inner, value)} }`)
     return exits
   }
 
-  function statements(body, outer, inner) {
+  function statements(body, outer, inner, cleanup = false) {
     let scope = new Map(outer)
     scope.set(contextAccess, node => contextRead(node, scope, env))
     let exits = false
     for (const stmt of body) {
       requireNode(!exits, stmt, 'Unreachable statement after return or throw')
       current = stmt
+      if (cleanup) {
+        requireNode(stmt.type !== 'ReturnStatement' && stmt.type !== 'ThrowStatement', stmt,
+          'Do not return or throw from finally. Preserve the pending result or error')
+        const value = stmt.type === 'VariableDeclaration' ? stmt.declarations[0].init : stmt.expression
+        requireNode(value?.type !== 'AwaitExpression', value, 'Cannot await in finally. Use synchronous cleanup')
+      }
       if (stmt.type === 'VariableDeclaration') {
         const [item] = stmt.declarations
         requireNode(stmt.kind === 'const' && stmt.declarations.length === 1 &&
@@ -230,11 +241,15 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
         const value = evaluate(stmt.expression, undefined, scope, inner)
         if (value.type !== 'void') lines.push(`_ = ${value.code}`)
       } else if (stmt.type === 'ExpressionStatement' && stmt.expression.type === 'CallExpression') {
-        requireNode(false, stmt, 'Unawaited call. Use await for an async operation or bind a pure result with const')
+        const callee = stmt.expression.callee
+        requireNode(cleanup && callee.type === 'Identifier' && scope.get(callee.name)?.type === 'function', stmt,
+          cleanup ? 'Only synchronous helper calls are allowed in finally' :
+            'Unawaited call. Use await for an async operation or bind a pure result with const')
+        lines.push(`_ = ${evaluate(stmt.expression, undefined, scope, inner).code}`)
       } else if (stmt.type === 'IfStatement') {
         const test = condition(stmt.test, scope, env.models, env.imports)
         const arm = (node, facts) => statements(node.type === 'BlockStatement' ? node.body : [node],
-          branch(scope, facts), inner)
+          branch(scope, facts), inner, cleanup)
         lines.push(`if ${test.code} {`)
         const yes = arm(stmt.consequent, test.yes)
         let no = false
@@ -247,7 +262,7 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
         if (yes) scope = branch(scope, test.no)
         else if (no) scope = branch(scope, test.yes)
       } else if (stmt.type === 'TryStatement') {
-        exits = attempt(stmt, scope, inner)
+        exits = attempt(stmt, scope, inner, cleanup)
       } else if (stmt.type === 'ReturnStatement') {
         finish(stmt.argument, scope, inner)
         exits = true

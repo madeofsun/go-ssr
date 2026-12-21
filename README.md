@@ -218,8 +218,8 @@ export async function resolveName(key: string): Promise<string> {
   Use `await` in a `const` initializer, standalone statement or `return await`.
   For a nested expression, await into a local first. Guards may return early.
   Stored promises, raw Promise helpers, timers and shared mutations are rejected.
-- Rendering stays synchronous. Parallel groups, deadlines, timers and
-  `finally` are planned for later steps in iteration 9.
+- Rendering stays synchronous. Parallel groups, deadlines and timers are
+  planned for later steps in iteration 9.
 
 The [shared fixture](tests/fixtures/sequential.go.ts) runs in
 [generated Go](packages/compiler-vue/loaders.test.mjs) and
@@ -250,6 +250,26 @@ can consume it. Go checks wrapped context errors with `errors.Is`. JS checks
 the error names `AbortError` and `TimeoutError`. A cancelled root always
 rejects a successful fallback, even when the catch handled cancellation.
 An active parent can still recover from a failed child operation.
+
+### Synchronous cleanup
+
+A `finally` block runs once after the protected body and any matching catch.
+It runs before execution continues past the block, before a pending return
+reaches the caller and before an error reaches an outer catch. Nested finalizers
+run from the innermost scope outward. The return expression is evaluated before
+cleanup. A loader that is already cancelled at entry never enters its body.
+
+Keep cleanup synchronous. The compiler accepts local constants, conditionals
+and calls to supported synchronous helpers. It rejects `return`, `throw`,
+`await`, unawaited async calls and shared mutation inside `finally`. The usual
+restrictions on shared library calls still apply.
+
+Vite keeps JavaScript's native exception handling. In Go, a protected block
+returns a typed result, a flag distinguishing return from fallthrough, and an
+error. The generated code runs cleanup before forwarding that outcome.
+Only returned errors participate in recovery. Go panics are outside this model.
+The [cleanup fixture](tests/fixtures/cleanup.go.ts) uses a paired helper to
+trace the order in generated Go and both Vite targets.
 
 ### Native Vuetify subset
 
