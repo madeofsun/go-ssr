@@ -13,6 +13,9 @@ export declare const Routine: {
     loader: (...args: Args) => Promise<T>,
     ...args: Args
   ): Promise<T>
+  parallel<T extends Record<string, () => Promise<unknown>>>(
+    tasks: T
+  ): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }>
   CTX(): RoutineContext
   isCancelled(error: unknown): boolean
   isTimeout(error: unknown): boolean
