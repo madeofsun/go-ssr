@@ -834,6 +834,25 @@ and raw HTML fail generation.
 
 ## Benchmarks
 
+### Sequential and parallel data loading
+
+Run `npm run bench:loaders` from the repository root. Allow about three minutes.
+The [loader benchmark](tests/loaders/README.md) measures the generated Go
+loaders for Overview. Both use the same two HTTP queries, deadlines, recovery
+and snapshot code. The comparison covers two cases on the sample service,
+one with no added latency and one with waits of 20 ms for the summary and
+10 ms for the chart.
+
+- Each load includes both upstream calls and JSON processing. The runner
+  compares the state and rendered HTML before timing. A timeout, partial
+  snapshot or unexpected query count fails the run.
+- Compare complete loads per second, p50, p95 and p99 latency and peak
+  concurrent service requests at 1, 4, 16 and 64 workers. The service and
+  workers share one Go process with `GOMAXPROCS=4`.
+- A separate [Go benchmark](go/routine/parallel_test.go) runs the same two
+  deadline scopes with immediate tasks. It reports elapsed time, allocated
+  bytes and allocations per pair, isolating the cost of parallel execution.
+
 ### HTTP requests per second
 
 Run `npm run bench:dashboard` for the [dashboard benchmark](tests/rps/dashboard.mjs).
@@ -901,4 +920,4 @@ so hydration doesn't repeat the request.
 Keep rendering synchronous. [Sequential loaders](#sequential-async-loaders)
 and [parallel groups](#parallel-loaders) handle cancellable data loading
 outside rendering. See the [iteration 9
-design](ROADMAP.md#iteration-9-design) for the remaining concurrency work.
+design](ROADMAP.md#iteration-9-design) for the concurrency contract.

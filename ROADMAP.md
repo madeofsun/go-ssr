@@ -1,12 +1,12 @@
 # Native Vue SSR roadmap
 
-**Current stage · Iteration 9 in progress** — The [Vuetify dashboard](README.md#vuetify-dashboard)
+**Current stage · Iteration 9 complete** — The [Vuetify dashboard](README.md#vuetify-dashboard)
 uses a [shared loader](README.md#unified-data-client) to fetch the summary and
 chart in parallel on Go and in the browser. Each query has its own deadline.
 Vue reuses complete and partial SSR snapshots and refreshes on navigation.
 
-**Remaining in iteration 9** — Benchmark the async loader separately from
-the [rendering benchmark](tests/rps/dashboard.mjs), which uses in-memory data.
+**Next proposed milestone · Iteration 10** — Node SSR development mode,
+hot module replacement and Go build diagnostics.
 
 ## Direction
 
@@ -42,6 +42,7 @@ the [rendering benchmark](tests/rps/dashboard.mjs), which uses in-memory data.
 | 9.5 · Deadlines and delays | Cancellable sleep, typed timeout callbacks, inherited cancellation and recovery in a live parent | [Usage](README.md#deadlines-and-delays), [Go runtime](go/routine/time.go), [JS runtime](packages/runtime/async.mjs), [shared fixture](tests/fixtures/timers.go.ts) |
 | 9.6 · Concurrency safety and diagnostics | Reject shared writes and detached callbacks, highlight the offending source and suggest a fix | [Guide](README.md#concurrency-safety-and-diagnostics), [safety checks](packages/compiler-vue/safety.mjs), [diagnostics](packages/compiler-vue/diagnostics.mjs), [race fixture](packages/compiler-vue/testdata/parallel_test.go) |
 | 9.7 · Dashboard integration | Parallel Overview queries, per-query deadlines, partial SSR, hydration and chart-only retry | [Shared loader](apps/dashboard/src/portfolio.go.ts), [Go tests](apps/dashboard/platform/parallel_test.go), [browser tests](apps/dashboard/platform/dashboard.test.mjs) |
+| 9.8 · Loader benchmarks | Sequential and parallel throughput, latency, peak service concurrency and scheduling costs | [Results and methodology](tests/loaders/README.md), [HTTP benchmark](tests/loaders/measure.go), [runtime overhead](go/routine/parallel_test.go) |
 
 ## Support today
 
@@ -118,13 +119,10 @@ hydration on three fixtures from both servers.
    `Review`. Reclassify them, verify the upstream checkout again and run
    `npm test`. Keep the edited matrix in version control.
 
-## Proposed milestones
-
-The sequence below is a proposal. Each milestone has a concrete completion check.
+## Proposed milestone
 
 | Iteration | Goal | Completion check |
 | --- | --- | --- |
-| 9 · Structured async | [Routine and shared async loaders](#iteration-9-design) | Parallel work preserves result order, propagates cancellation and passes race tests. Shared mutations and raw Promise helpers fail compilation |
 | 10 · Developer workflow | Node SSR development mode, HMR and Go build diagnostics | A source edit refreshes the browser and the same page passes the production Go comparison in CI |
 
 Streaming, Suspense, Teleport, advanced transitions and custom directives remain
@@ -277,6 +275,8 @@ Include browser hydration for changes that affect DOM structure or interactions.
 
 - `npm test` runs the compiler, Go, HTML and browser checks.
 - `npm run bench` measures rendering time and Go allocations.
+- `npm run bench:loaders` compares generated Go loaders and measures the
+  cost of scheduling two tasks under separate deadlines.
 - `npm run bench:rps` measures HTTP throughput and latency with Go capped at four
   concurrent execution slots. Compare repeated runs on the same host.
 - When upgrading Vue, review the upstream test changes and rerun the matrix.
