@@ -1,4 +1,5 @@
 import { defineQuery } from '@vue-go/runtime/data'
+import { Routine } from '@vue-go/runtime/async'
 
 export interface Position {
   symbol: string
@@ -56,7 +57,8 @@ export interface Portfolio {
   trades: Trade[]
   segments: Segment[]
   donut: string
-  trend: Trend
+  selectedRange: string
+  trend: Trend | null
   ranges: string[]
   page: string
   filter: string
@@ -89,11 +91,38 @@ export const loadSummary = defineQuery<SummaryQuery, PortfolioSummary>('/api/por
 export const loadTrend = defineQuery<TrendQuery, Trend>('/api/portfolio/trend')
 export const loadPortfolio = defineQuery<PortfolioQuery, Portfolio>('/api/portfolio')
 
-// Both SSR and browser navigation must receive a snapshot of the requested view.
-export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio | null> {
-  const snapshot = await loadPortfolio(params)
-  if (snapshot.page !== params.page || snapshot.trend.range !== params.range || snapshot.positions.length === 0) {
+async function requiredSummary(page: string) {
+  return await Routine.withTimeout(2000, async () => await loadSummary({ page }))
+}
+
+// Recover outside the child deadline. A cancelled navigation or failed
+// sibling still owns this task and must stop it.
+export async function loadPerformance(range: string): Promise<Trend | null> {
+  try {
+    const trend = await Routine.withTimeout(500, async () => await loadTrend({ range }))
+    if (trend.range !== range || trend.samples.length === 0 || trend.path === '') return null
+    return trend
+  } catch (error) {
+    if (Routine.CTX().cancelled) throw error
     return null
   }
-  return snapshot
+}
+
+function snapshot(summary: PortfolioSummary, params: PortfolioQuery, trend: Trend | null): Portfolio | null {
+  if (summary.page !== params.page || summary.positions.length === 0 || summary.assets.length !== summary.positions.length) {
+    return null
+  }
+  return { ...summary, selectedRange: params.range, trend, filter: 'All', hidden: false, drawer: false }
+}
+
+export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio | null> {
+  if (params.page !== 'Overview') {
+    const data = await requiredSummary(params.page)
+    return snapshot(data, params, null)
+  }
+  const { summary, chart } = await Routine.parallel({
+    summary: async () => await requiredSummary(params.page),
+    chart: async () => await loadPerformance(params.range),
+  })
+  return snapshot(summary, params, chart)
 }

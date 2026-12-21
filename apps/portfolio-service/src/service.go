@@ -51,6 +51,7 @@ func (d *Dataset) Load(query renderer.PortfolioQuery) (*renderer.Portfolio, erro
 	}
 	state := d.State
 	state.Page = query.Page
+	state.SelectedRange = query.Range
 	state.Trend = trend
 	return &state, nil
 }

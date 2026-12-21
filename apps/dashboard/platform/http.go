@@ -65,8 +65,8 @@ func dashboard(load loader) (*http.ServeMux, error) {
 		if r.Context().Err() != nil {
 			return
 		}
-		if err != nil || state == nil || state.Page != page || state.Trend == nil || state.Trend.Range != period ||
-			len(state.Positions) == 0 || len(state.Assets) != len(state.Positions) || len(state.Trend.Samples) == 0 {
+		if err != nil || state == nil || state.Page != page || state.SelectedRange != period ||
+			len(state.Positions) == 0 || len(state.Assets) != len(state.Positions) {
 			unavailable(w, err)
 			return
 		}

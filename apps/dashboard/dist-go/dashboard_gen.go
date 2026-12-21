@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"vue-go-ssr/go/data"
+	"vue-go-ssr/go/routine"
 	"vue-go-ssr/go/ssr"
 	"vue-go-ssr/go/vuetify"
 )
@@ -116,20 +117,21 @@ func (v Trend) MarshalJSON() ([]byte, error) {
 }
 
 type Portfolio struct {
-	Positions []Position `json:"positions"`
-	Cash      float64    `json:"cash"`
-	Balance   string     `json:"balance"`
-	Assets    []Asset    `json:"assets"`
-	Trades    []Trade    `json:"trades"`
-	Segments  []Segment  `json:"segments"`
-	Donut     string     `json:"donut"`
-	Trend     *Trend     `json:"trend"`
-	Ranges    []string   `json:"ranges"`
-	Page      string     `json:"page"`
-	Filter    string     `json:"filter"`
-	Hidden    bool       `json:"hidden"`
-	Drawer    bool       `json:"drawer"`
-	Unread    bool       `json:"unread"`
+	Positions     []Position `json:"positions"`
+	Cash          float64    `json:"cash"`
+	Balance       string     `json:"balance"`
+	Assets        []Asset    `json:"assets"`
+	Trades        []Trade    `json:"trades"`
+	Segments      []Segment  `json:"segments"`
+	Donut         string     `json:"donut"`
+	SelectedRange string     `json:"selectedRange"`
+	Trend         *Trend     `json:"trend"`
+	Ranges        []string   `json:"ranges"`
+	Page          string     `json:"page"`
+	Filter        string     `json:"filter"`
+	Hidden        bool       `json:"hidden"`
+	Drawer        bool       `json:"drawer"`
+	Unread        bool       `json:"unread"`
 }
 
 func (v *Portfolio) UnmarshalJSON(data []byte) error {
@@ -169,9 +171,6 @@ func (v *Portfolio) UnmarshalFreshJSON(data []byte) error {
 	if next.Segments == nil {
 		next.Segments = []Segment{}
 	}
-	if next.Trend == nil {
-		return fmt.Errorf("missing required object trend")
-	}
 	next.Ranges = in.Ranges
 	if next.Ranges == nil {
 		next.Ranges = []string{}
@@ -192,9 +191,6 @@ func (v Portfolio) MarshalJSON() ([]byte, error) {
 	}
 	if v.Segments == nil {
 		v.Segments = []Segment{}
-	}
-	if v.Trend == nil {
-		return nil, fmt.Errorf("missing required object trend")
 	}
 	if v.Ranges == nil {
 		v.Ranges = []string{}
@@ -312,21 +308,163 @@ func LoadPortfolio(ctx context.Context, client *data.Client, params PortfolioQue
 	return data.Get[Portfolio](ctx, client, LoadPortfolioPath, url.Values{"page": {params.Page}, "range": {params.Range}})
 }
 
+func sharedRequiredSummary(ctx context.Context, client *data.Client, argPage string) (*PortfolioSummary, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var value0 *PortfolioSummary
+	if err := routine.WithTimeout(ctx, float64(2000), func(ctx context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		value1, err := LoadSummary(ctx, client, *func() *SummaryQuery {
+			var result SummaryQuery
+			result.Page = argPage
+			return &result
+		}())
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		value0 = value1
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return value0, nil
+}
+
+func LoadPerformance(ctx context.Context, client *data.Client, argRange string) (*Trend, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	result0, _, failure0 := func() (*Trend, bool, error) {
+		var value1 *Trend
+		if err := routine.WithTimeout(ctx, float64(500), func(ctx context.Context) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			value2, err := LoadTrend(ctx, client, *func() *TrendQuery {
+				var result TrendQuery
+				result.Range = argRange
+				return &result
+			}())
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			value1 = value2
+			return nil
+		}); err != nil {
+			return nil, false, err
+		}
+		if ((value1.Range != argRange) || (len(value1.Samples) == 0)) || (value1.Path == "") {
+			return (*Trend)(nil), true, nil
+		}
+		return value1, true, nil
+	}()
+	if failure0 != nil {
+		result0, _, failure0 = func() (*Trend, bool, error) {
+			if ctx.Err() != nil {
+				return nil, false, failure0
+			}
+			return (*Trend)(nil), true, nil
+		}()
+	}
+	if failure0 != nil {
+		return nil, failure0
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return result0, nil
+}
+
+func sharedSnapshot(argSummary *PortfolioSummary, argParams *PortfolioQuery, argTrend *Trend) *Portfolio {
+	if ((argSummary.Page != argParams.Page) || (len(argSummary.Positions) == 0)) || (len(argSummary.Assets) != len(argSummary.Positions)) {
+		return (*Portfolio)(nil)
+	}
+	return func() *Portfolio {
+		var result Portfolio
+		{
+			part := argSummary
+			result.Positions = part.Positions
+			result.Cash = part.Cash
+			result.Balance = part.Balance
+			result.Assets = part.Assets
+			result.Trades = part.Trades
+			result.Segments = part.Segments
+			result.Donut = part.Donut
+			result.Ranges = part.Ranges
+			result.Page = part.Page
+			result.Unread = part.Unread
+		}
+		result.SelectedRange = argParams.Range
+		result.Trend = argTrend
+		result.Filter = "All"
+		result.Hidden = false
+		result.Drawer = false
+		return &result
+	}()
+}
+
 func LoadDashboard(ctx context.Context, client *data.Client, argParams *PortfolioQuery) (*Portfolio, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	value0, err := LoadPortfolio(ctx, client, *argParams)
-	if err != nil {
+	if argParams.Page != "Overview" {
+		value0, err := sharedRequiredSummary(ctx, client, argParams.Page)
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return sharedSnapshot(value0, argParams, (*Trend)(nil)), nil
+	}
+	group1 := &_spread10{}
+	if err := routine.Parallel(ctx,
+		func(ctx context.Context) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			value2, err := sharedRequiredSummary(ctx, client, argParams.Page)
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			group1.Summary = value2
+			return nil
+		},
+		func(ctx context.Context) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			value3, err := LoadPerformance(ctx, client, argParams.Range)
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			group1.Chart = value3
+			return nil
+		},
+	); err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if ((value0.Page != argParams.Page) || (value0.Trend.Range != argParams.Range)) || (len(value0.Positions) == 0) {
-		return (*Portfolio)(nil), nil
-	}
-	return value0, nil
+	return sharedSnapshot(group1.Summary, argParams, group1.Chart), nil
+}
+
+type _spread10 struct {
+	Summary *PortfolioSummary
+	Chart   *Trend
 }
 
 func RenderDashboard(out *ssr.Buffer, props *Portfolio) {
@@ -489,98 +627,115 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 				}
 				return props.Balance
 			}())
-			out.WriteString("</h2></div><div class=\"returns\"")
-			out.WriteString(slotScope)
-			var slot6 func(string)
-			out.WriteString(">")
-			slot6 = func(slotScope string) {
-				out.SlotContent()
-				out.WriteString("<i class=\"ico up\"")
+			out.WriteString("</h2></div>")
+			if props.Trend != nil {
+				out.WriteString("<div class=\"returns\"")
 				out.WriteString(slotScope)
-				out.WriteString("></i>")
-				out.Text(props.Trend.Percent)
-			}
-			vuetify.VChip(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("change positive")}}, ssr.Slots{
-				{Name: "default", Render: slot6},
-			})
-			if !(props.Hidden) {
-				out.WriteString("<strong")
+				var slot6 func(string)
+				out.WriteString(">")
+				slot6 = func(slotScope string) {
+					out.SlotContent()
+					out.WriteString("<i class=\"ico up\"")
+					out.WriteString(slotScope)
+					out.WriteString("></i>")
+					out.Text(props.Trend.Percent)
+				}
+				vuetify.VChip(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("change positive")}}, ssr.Slots{
+					{Name: "default", Render: slot6},
+				})
+				if !(props.Hidden) {
+					out.WriteString("<strong")
+					out.WriteString(slotScope)
+					out.WriteString(">")
+					out.Text(props.Trend.Gain)
+					out.WriteString("</strong>")
+				} else {
+					out.WriteString("<!---->")
+				}
+				out.WriteString("<span")
 				out.WriteString(slotScope)
 				out.WriteString(">")
-				out.Text(props.Trend.Gain)
-				out.WriteString("</strong>")
+				out.Text(props.Trend.Period)
+				out.WriteString("</span></div>")
 			} else {
 				out.WriteString("<!---->")
 			}
-			out.WriteString("<span")
-			out.WriteString(slotScope)
-			out.WriteString(">")
-			out.Text(props.Trend.Period)
-			out.WriteString("</span></div><div class=\"periods\" aria-label=\"Performance period\"")
+			out.WriteString("<div class=\"periods\" aria-label=\"Performance period\"")
 			out.WriteString(slotScope)
 			out.WriteString("><!--[-->")
 			for i1 := range props.Ranges {
 				out.WriteString("<button")
-				out.Attr("aria-pressed", strconv.FormatBool((props.Trend.Range == props.Ranges[i1])))
+				out.Attr("aria-pressed", strconv.FormatBool((props.SelectedRange == props.Ranges[i1])))
 				out.WriteString(slotScope)
 				out.WriteString(">")
 				out.Text(props.Ranges[i1])
 				out.WriteString("</button>")
 			}
-			out.WriteString("<!--]--></div><div class=\"chart\"")
-			out.WriteString(slotScope)
-			out.WriteString("><div class=\"axis\"")
-			out.WriteString(slotScope)
-			out.WriteString("><!--[-->")
-			for i2 := range props.Trend.Ticks {
-				out.WriteString("<div")
+			out.WriteString("<!--]--></div>")
+			if props.Trend != nil {
+				out.WriteString("<div class=\"chart\"")
 				out.WriteString(slotScope)
-				out.WriteString("><span")
+				out.WriteString("><div class=\"axis\"")
 				out.WriteString(slotScope)
-				out.WriteString(">")
-				out.Text(func() string {
-					if props.Hidden {
-						return "•••"
-					}
-					return props.Trend.Ticks[i2]
-				}())
-				out.WriteString("</span></div>")
+				out.WriteString("><!--[-->")
+				for i2 := range props.Trend.Ticks {
+					out.WriteString("<div")
+					out.WriteString(slotScope)
+					out.WriteString("><span")
+					out.WriteString(slotScope)
+					out.WriteString(">")
+					out.Text(func() string {
+						if props.Hidden {
+							return "•••"
+						}
+						return props.Trend.Ticks[i2]
+					}())
+					out.WriteString("</span></div>")
+				}
+				out.WriteString("<!--]--></div><div class=\"plot\"")
+				out.WriteString(slotScope)
+				out.WriteString("><svg viewBox=\"0 0 640 200\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"Portfolio value over time\"")
+				out.WriteString(slotScope)
+				out.WriteString("><defs")
+				out.WriteString(slotScope)
+				out.WriteString("><linearGradient id=\"wash\" x1=\"0\" x2=\"0\" y1=\"0\" y2=\"1\"")
+				out.WriteString(slotScope)
+				out.WriteString("><stop offset=\"0%\" stop-color=\"#16af83\" stop-opacity=\".27\"")
+				out.WriteString(slotScope)
+				out.WriteString("></stop><stop offset=\"100%\" stop-color=\"#16af83\" stop-opacity=\".015\"")
+				out.WriteString(slotScope)
+				out.WriteString("></stop></linearGradient></defs><path")
+				out.Attr("d", props.Trend.Fill)
+				out.WriteString(" fill=\"url(#wash)\"")
+				out.WriteString(slotScope)
+				out.WriteString("></path><path")
+				out.Attr("d", props.Trend.Path)
+				out.WriteString(" fill=\"none\" stroke=\"#069870\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" vector-effect=\"non-scaling-stroke\"")
+				out.WriteString(slotScope)
+				out.WriteString("></path></svg><span class=\"endpoint\" style=\"")
+				out.Text(ssr.Style{{Name: "top", Value: props.Trend.End}}.String())
+				out.WriteString("\"")
+				out.WriteString(slotScope)
+				out.WriteString("></span><div class=\"dates\"")
+				out.WriteString(slotScope)
+				out.WriteString("><!--[-->")
+				for i3 := range props.Trend.Dates {
+					out.WriteString("<span")
+					out.WriteString(slotScope)
+					out.WriteString(">")
+					out.Text(props.Trend.Dates[i3])
+					out.WriteString("</span>")
+				}
+				out.WriteString("<!--]--></div></div></div>")
+			} else {
+				out.WriteString("<div class=\"chart chart-missing\"")
+				out.WriteString(slotScope)
+				out.WriteString("><p role=\"status\"")
+				out.WriteString(slotScope)
+				out.WriteString(">Performance chart unavailable for this period.</p><button type=\"button\"")
+				out.WriteString(slotScope)
+				out.WriteString(">Retry chart</button></div>")
 			}
-			out.WriteString("<!--]--></div><div class=\"plot\"")
-			out.WriteString(slotScope)
-			out.WriteString("><svg viewBox=\"0 0 640 200\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"Portfolio value over time\"")
-			out.WriteString(slotScope)
-			out.WriteString("><defs")
-			out.WriteString(slotScope)
-			out.WriteString("><linearGradient id=\"wash\" x1=\"0\" x2=\"0\" y1=\"0\" y2=\"1\"")
-			out.WriteString(slotScope)
-			out.WriteString("><stop offset=\"0%\" stop-color=\"#16af83\" stop-opacity=\".27\"")
-			out.WriteString(slotScope)
-			out.WriteString("></stop><stop offset=\"100%\" stop-color=\"#16af83\" stop-opacity=\".015\"")
-			out.WriteString(slotScope)
-			out.WriteString("></stop></linearGradient></defs><path")
-			out.Attr("d", props.Trend.Fill)
-			out.WriteString(" fill=\"url(#wash)\"")
-			out.WriteString(slotScope)
-			out.WriteString("></path><path")
-			out.Attr("d", props.Trend.Path)
-			out.WriteString(" fill=\"none\" stroke=\"#069870\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" vector-effect=\"non-scaling-stroke\"")
-			out.WriteString(slotScope)
-			out.WriteString("></path></svg><span class=\"endpoint\" style=\"")
-			out.Text(ssr.Style{{Name: "top", Value: props.Trend.End}}.String())
-			out.WriteString("\"")
-			out.WriteString(slotScope)
-			out.WriteString("></span><div class=\"dates\"")
-			out.WriteString(slotScope)
-			out.WriteString("><!--[-->")
-			for i3 := range props.Trend.Dates {
-				out.WriteString("<span")
-				out.WriteString(slotScope)
-				out.WriteString(">")
-				out.Text(props.Trend.Dates[i3])
-				out.WriteString("</span>")
-			}
-			out.WriteString("<!--]--></div></div></div>")
 		}
 		vuetify.VCard(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel balance")}}, ssr.Slots{
 			{Name: "default", Render: slot5},

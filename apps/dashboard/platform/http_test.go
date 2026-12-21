@@ -33,6 +33,7 @@ func TestIsolatedDashboardRequests(t *testing.T) {
 	handler, err := dashboard(func(ctx context.Context, q renderer.PortfolioQuery) (*renderer.Portfolio, error) {
 		state := demo.State
 		state.Trend = demo.Trends[q.Range]
+		state.SelectedRange = q.Range
 		state.Page = q.Page
 		return &state, nil
 	})
@@ -51,7 +52,7 @@ func TestIsolatedDashboardRequests(t *testing.T) {
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, httptest.NewRequest("GET", test.path, nil))
 			body := response.Body.String()
-			for _, part := range []string{"<h1>" + test.page + "</h1>", `"range":"` + test.period + `"`, `"filter":"` + test.filter + `"`} {
+			for _, part := range []string{"<h1>" + test.page + "</h1>", `"selectedRange":"` + test.period + `"`, `"filter":"` + test.filter + `"`} {
 				if !strings.Contains(body, part) {
 					t.Errorf("missing %s on %s", part, test.path)
 				}
@@ -60,11 +61,11 @@ func TestIsolatedDashboardRequests(t *testing.T) {
 	}
 }
 
-func TestOneRequestPerLoad(t *testing.T) {
+func TestSummaryOnlyAndLegacySnapshot(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.URL.Path != "/api/portfolio" || r.URL.RawQuery != "page=Holdings&range=1M" ||
+		if (r.URL.RequestURI() != "/api/portfolio/summary?page=Holdings" && r.URL.RequestURI() != "/api/portfolio?page=Holdings&range=1M") ||
 			r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 			t.Errorf("unexpected forwarded request %v", r)
 		}

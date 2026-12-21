@@ -4,7 +4,7 @@ import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
 import Dashboard from './Dashboard.go.vue'
 import { portfolio, money } from './data'
 import { Routine, type RoutineController } from '@vue-go/runtime/async'
-import { loadDashboard, type Portfolio, type Position, type Trade } from './portfolio.go'
+import { loadDashboard, loadPerformance, type Portfolio, type Position, type Trade } from './portfolio.go'
 
 const props = defineProps<{ initialState: Portfolio; syncURL?: boolean }>()
 const model = ref({ ...props.initialState })
@@ -15,7 +15,7 @@ const quantities = new Map<string, number>()
 const trades: Trade[] = []
 let cashDelta = 0
 let pending: RoutineController | undefined
-const status = ref<'loading' | 'failed' | ''>('')
+const status = ref<'loading' | 'chart' | 'failed' | ''>('')
 const dialog = ref('')
 const query = ref('')
 const ticker = ref(holdings.value[0]!.symbol)
@@ -37,16 +37,34 @@ const title: Record<string, string> = {
   profile: 'Personal account',
   search: 'Search assets',
 }
-let requestedRange = props.initialState.trend.range
+let requestedRange = props.initialState.selectedRange
 function refresh() {
   const m = model.value
+  const updated = portfolio(holdings.value, funds.value, m.trades, m.selectedRange)
   model.value = {
-    ...portfolio(holdings.value, funds.value, m.trades, m.trend.range),
+    ...updated,
+    trend: m.trend ? updated.trend : null,
     page: m.page,
     filter: m.filter,
     hidden: m.hidden,
     drawer: m.drawer,
     unread: m.unread,
+  }
+}
+async function retryChart() {
+  if (status.value) return
+  const controller = Routine.createContext()
+  pending = controller
+  status.value = 'chart'
+  try {
+    const chart = await Routine.run(controller, loadPerformance, model.value.selectedRange)
+    if (controller.cancelled) return
+    model.value.trend = chart
+    if (chart && trades.length) refresh()
+  } catch (error) {
+    if (!controller.cancelled) throw error
+  } finally {
+    if (!controller.cancelled) status.value = ''
   }
 }
 // The first render already has its data. Only navigation or a retry runs this loader.
@@ -92,6 +110,9 @@ function action(kind: string, value = '') {
   m.drawer = false
   dialog.value = ''
   switch (kind) {
+    case 'retryChart':
+      void retryChart()
+      break
     case 'page':
       m.page = value
       m.filter = 'All'
@@ -244,6 +265,7 @@ function hover(event: PointerEvent) {
   const rect = chart.getBoundingClientRect()
   const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
   const data = model.value.trend
+  if (!data) return
   const price = data.samples[Math.round(fraction * (data.samples.length - 1))]!
   chart.style.setProperty('--cursor', fraction * 100 + '%')
   chart.style.setProperty(
@@ -270,6 +292,7 @@ onUnmounted(() => {
       <template v-if="status === 'failed'">
         Refresh failed. Showing previous data. <button @click="reload">Retry</button>
       </template>
+      <template v-else-if="status === 'chart'">Refreshing chart…</template>
       <template v-else>Refreshing portfolio…</template>
     </div>
     <VDialog v-if="dialog" :model-value="true" max-width="420" @update:model-value="dialog = ''">

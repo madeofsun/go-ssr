@@ -106,7 +106,7 @@ const visible = computed(() =>
           <div class="balance-main">
             <h2>{{ hidden ? '••••••' : balance }}</h2>
           </div>
-          <div class="returns">
+          <div v-if="trend" class="returns">
             <VChip class="change positive" variant="flat"><i class="ico up"></i>{{ trend.percent }}</VChip>
             <strong v-if="!hidden">{{ trend.gain }}</strong
             ><span>{{ trend.period }}</span>
@@ -115,13 +115,13 @@ const visible = computed(() =>
             <button
               v-for="range in ranges"
               :key="range"
-              :aria-pressed="trend.range === range"
+              :aria-pressed="selectedRange === range"
               @click="$emit('action', 'range', range)"
             >
               {{ range }}
             </button>
           </div>
-          <div class="chart">
+          <div v-if="trend" class="chart">
             <div class="axis">
               <div v-for="tick in trend.ticks" :key="tick">
                 <span>{{ hidden ? '•••' : tick }}</span>
@@ -156,6 +156,10 @@ const visible = computed(() =>
                 <span v-for="label in trend.dates" :key="label">{{ label }}</span>
               </div>
             </div>
+          </div>
+          <div v-else class="chart chart-missing">
+            <p role="status">Performance chart unavailable for this period.</p>
+            <button type="button" @click="$emit('action', 'retryChart')">Retry chart</button>
           </div>
         </VCard>
         <VCard variant="flat" class="panel allocation">

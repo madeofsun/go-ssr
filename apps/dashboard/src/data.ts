@@ -118,6 +118,7 @@ export function portfolio(items: Position[], balance: number, trades: Trade[], r
     trades,
     segments,
     donut: 'conic-gradient(' + stops.join(',') + ')',
+    selectedRange: range,
     trend: trend(total, range),
     ranges,
     page: 'Overview',

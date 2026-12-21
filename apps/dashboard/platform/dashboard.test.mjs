@@ -71,7 +71,9 @@ for (const path of [
       }[url.pathname],
     )
     assert.equal(state.filter, url.searchParams.get('filter') ?? 'All')
-    assert.equal(state.trend.range, url.searchParams.get('range') ?? '6M')
+    assert.equal(state.selectedRange, url.searchParams.get('range') ?? '6M')
+    if (state.page === 'Overview') assert.equal(state.trend.range, state.selectedRange)
+    else assert.equal(state.trend, null)
     assert.equal(state.hidden, url.searchParams.has('hidden'))
   })
 }
@@ -121,8 +123,11 @@ for (const path of ['/client', '/']) {
       )
     const button = (name) => page.getByRole('button', { name, exact: true })
     const close = () => button('Close').click()
-    assert.deepEqual(requests, path === '/' ? [] : [origin + '/api/portfolio?page=Overview&range=6M'])
-    const changed = page.waitForResponse(origin + '/api/portfolio?page=Overview&range=1M')
+    assert.deepEqual([...requests].sort(), path === '/' ? [] : [
+      origin + '/api/portfolio/summary?page=Overview',
+      origin + '/api/portfolio/trend?range=6M',
+    ])
+    const changed = page.waitForResponse(origin + '/api/portfolio/trend?range=1M')
     await button('1M').click()
     assert.equal((await changed).status(), 200)
     await page.locator('.data-status').waitFor({ state: 'detached' })
@@ -158,7 +163,7 @@ for (const path of ['/client', '/']) {
     await close()
     await button('Watchlist').click()
     await page.locator('.data-status').waitFor({ state: 'detached' })
-    assert.equal(requests.at(-1), origin + '/api/portfolio?page=Watchlist&range=1M')
+    assert.equal(requests.at(-1), origin + '/api/portfolio/summary?page=Watchlist')
     assert.doesNotMatch(await page.locator('tbody').innerText(), /NVDA/)
     await button('Add transaction').click()
     await page.getByLabel('Quantity').fill('10000000')
@@ -188,7 +193,7 @@ test('navigation displays new service data, cancels stale loads and recovers aft
     release = resolve
   })
   t.after(() => release())
-  await page.route('**/api/portfolio?*', async (route) => {
+  await page.route('**/api/portfolio/summary?*', async (route) => {
     const url = new URL(route.request().url())
     const response = await route.fetch()
     const json = await response.json()
@@ -201,7 +206,7 @@ test('navigation displays new service data, cancels stale loads and recovers aft
     await route.fulfill({ response, json })
   })
   await page.goto(origin)
-  const slow = page.waitForRequest('**/api/portfolio?page=Holdings&range=6M')
+  const slow = page.waitForRequest('**/api/portfolio/summary?page=Holdings')
   await button('Holdings').click()
   const request = await slow
   const canceled = page.waitForEvent('requestfailed', { predicate: (r) => r === request })
