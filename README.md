@@ -95,6 +95,15 @@ npm run build:dashboard
 npm run preview:portfolio
 ```
 
+On first startup the [sample service](apps/portfolio-service/platform/api/store.go)
+creates `apps/portfolio-service/var/portfolio.db` with bbolt, an embedded
+key-value database. It seeds the portfolio and one document per chart range
+from the built fixture in a single transaction. Restarting or rebuilding
+preserves the database. For a fresh dataset, supply a new path with
+`npm run preview:portfolio -- -db /tmp/another-portfolio.db`. Only the sample
+service opens the file. Browser tests use an isolated temporary database.
+The HTTP API is read-only and browser edits are still simulated.
+
 In a second terminal run `npm run preview:dashboard`. The SSR server listens on
 port 4181 and fetches the [summary](http://127.0.0.1:4182/api/portfolio/summary?page=Overview)
 and [chart](http://127.0.0.1:4182/api/portfolio/trend?range=6M) from port 4182.
@@ -124,8 +133,9 @@ hydration, use the **Price change** slider to model a move between −20% and
   range model, a computed factor and a typed presentation function. Both
   targets start at +5%. The slider stays local to the mounted component.
 - [Root.vue](apps/dashboard/src/Root.vue) manages browser history and
-  simulated trades. Changing the selection, filters or masking needs no
-  network requests. The SSR route stores up to three distinct symbols in
+  simulated trades. On Holdings, opening the comparison also loads the
+  weekly portfolio change. Filters, masking and moving the slider stay local.
+  The SSR route stores up to three distinct symbols in
   the URL, so avoid putting private selections in links. The client-only
   demo keeps selection in memory.
 
@@ -226,6 +236,50 @@ status, JSON content type and the top-level record. Field types are checked at
 build time and decoded in Go. Data loading stays outside template expressions
 and shared synchronous functions. Use `npm run test:dashboard` to run the two
 servers on ephemeral ports and exercise the complete flow.
+
+### Async component setup
+
+[WeeklyContext.go.vue](apps/dashboard/src/WeeklyContext.go.vue) shows how to
+load data owned by a component. Import a typed loader from `*.go.ts` and
+await it directly in a top-level `const`.
+
+```vue
+<script setup lang="ts">
+import { loadWeekPercent } from './portfolio.go'
+
+const percent = await loadWeekPercent()
+</script>
+
+<template>
+  <p>{{ percent === '' ? 'Weekly performance unavailable' : percent }}</p>
+</template>
+```
+
+Place the component under `<Suspense>`. During buffered SSR, Go waits for the
+default branch in render order. On a new browser mount Vue can display
+`#fallback` while waiting. A failed operation needs explicit recovery inside
+the loader. The dashboard reuses the 500 ms chart deadline and displays an
+unavailable message on failure. An uncaught server error aborts page delivery.
+Use `Routine.parallel` inside a loader to overlap independent work.
+
+**Every awaited setup result is public hydration data.** Return only the
+fields needed in the browser. Supported values are JSON scalars, named records,
+arrays and nullable records. Keep private intermediate requests inside a
+loader. A setup result cannot be `undefined` or an unnamed object spread.
+
+- On the Go side, create a fresh `ssr.Buffer`, call `SetRequest(ctx, client)`
+  and check `Err()` before writing any response. Encode `SetupData()` with
+  `encoding/json` in a separate JSON script. See the [render wrapper](apps/dashboard/platform/render/render.go)
+  and [HTTP handler](apps/dashboard/platform/http.go).
+- In [browser startup](apps/dashboard/platform/entry-client.ts), use
+  `provideSetup(app, initial)` from `@vue-go/runtime/setup` before mounting.
+  Call `useSetupBoundary()` from the host root to catch cancellation of
+  an unmounted child. An async instance claims its own values once. A later
+  mount runs the JS loader and unmounting cancels its request.
+- Keep filenames relative to the Vite root and use the same initial component
+  tree on both sides. The loader keys include the filename, binding and
+  instance path. The Vite plugin preserves Vue's top-level `await` transform.
+  The dashboard reference renderer accepts the same public setup snapshot.
 
 ### Sequential async loaders
 
@@ -541,7 +595,8 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
   string and array `.length` and record-array `.filter()`. Calls such as
   `.toUpperCase()`, `.toFixed()` and `Date.now()` fail native compilation.
   Use the paired helpers below for formatting.
-- General mutation, async setup and arbitrary library calls fail compilation.
+- General mutation and arbitrary library calls fail compilation. For top-level
+  `await`, follow the [async setup rules](#async-component-setup).
   An immediate watcher may initialize an empty ref as described below.
   Run `npm run typecheck` for Vue's full type checks and `npm run test:compiler`
   for [executable setup tests and rejection cases](packages/compiler-vue/setup.test.mjs).
@@ -808,8 +863,8 @@ and raw HTML fail generation.
 - Vue handles `v-once` and `v-memo="[name, other]"` in the browser. The initial
   render supports plain cache hints with a list of binding names.
 - Vue lowers `Transition`, `KeepAlive` and `TransitionGroup` with a static
-  tag or fragment to their initial markup. Animated slot outlets and dynamic
-  group tags remain outside this subset.
+  tag or fragment to their initial markup. Slots inside transitions use
+  Vue's inner markers. Dynamic group tags remain unsupported.
 - `v-show` accepts a condition and merges `display:none` into the existing style
   when hidden. The browser keeps the element in the DOM.
 - Use `<style scoped>` and `:slotted(...)` as in [ReadingCard.go.vue](apps/playground/src/ReadingCard.go.vue).
@@ -820,6 +875,18 @@ and raw HTML fail generation.
 
 ### Composing components
 
+- Select an imported component with `<component :is="weekly ? WeeklyContext : ScenarioNote" />`.
+  A `const` or `computed(() => props.weekly ? WeeklyContext : ScenarioNote)`
+  can also name the choice. The compiler checks both branches and emits Go
+  calls for each. Inline conditions also accept `null` and a small set of
+  literal native tags such as `button` and `section` in unscoped SFCs.
+  Arbitrary strings, runtime registries and prebuilt VNodes are unsupported.
+- `<Teleport to="#comparison-status">` leaves markers in the main page and
+  writes ordered fragments into `out.Teleports()`. Disabled Teleports render
+  inline and still need target anchors. Provide a dedicated container outside
+  `#app` in the HTML shell for each allowed selector. The dashboard rejects
+  unknown destinations before sending the page.
+
 - [ReadingCard.go.vue](apps/playground/src/ReadingCard.go.vue) renders the default slot
   and two named slots. [App.go.vue](apps/playground/src/App.go.vue) supplies the list,
   heading and filter button. Slot expressions use the parent's bindings. Use
@@ -829,8 +896,12 @@ and raw HTML fail generation.
 - Pass data from a child with `<slot name="row" :asset="asset" :index="i"/>`.
   The parent can read `#row="props"` or destructure `#row="{ asset: item, index }"`.
   The [compiler](packages/compiler-vue/slots.mjs) infers a typed Go callback
-  per scoped slot. Use static names, explicit fields in a consistent order
-  and a single shape per slot. Nested patterns, defaults and rest are unsupported.
+  per scoped slot. `<slot v-bind="record" />` also works for a known record.
+  `<template v-for="item in items" #[item.symbol]="{ amount }">` can provide
+  a callback for each symbol to `<slot :name="item.symbol" :amount="amount" />`.
+  Computed names require one common field order and type signature. Keep
+  dynamic scoped outlets separate from static outlets. Nested patterns,
+  defaults and rest are unsupported.
   A string array can test selection with `selected.includes(item.symbol)` using
   the one-argument form.
 - The [slot runtime](go/ssr/slots.go) preserves Vue's fragment comments. Missing
@@ -858,7 +929,7 @@ and raw HTML fail generation.
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
-  Go HTML with Vue 3.5.26 for 240 templates across four input states.
+  Go HTML and Teleport targets with Vue 3.5.26 for 281 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify
   the inventory against a Vue checkout or update it for a new release.
@@ -959,7 +1030,7 @@ in separate modules. Use one typed client contract with a Go implementation duri
 SSR and a JS implementation for browser requests. Serialize the initial result once
 so hydration doesn't repeat the request.
 
-Keep rendering synchronous. [Sequential loaders](#sequential-async-loaders)
-and [parallel groups](#parallel-loaders) handle cancellable data loading
-outside rendering. See the [iteration 9
+Use [sequential loaders](#sequential-async-loaders)
+and [parallel groups](#parallel-loaders) for cancellable data loading before
+rendering or during [async setup](#async-component-setup). See the [iteration 9
 design](ROADMAP.md#iteration-9-design) for the concurrency contract.

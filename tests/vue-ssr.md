@@ -20,13 +20,13 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | --- | --- | --- | --- |
 | [L4](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L4) | `ssr: components › basic` | Passing | `InheritanceComponent` |
 | [L21](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L21) | `ssr: components › event listeners` | Unsupported | Passing listeners to server code |
-| [L34](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L34) | `ssr: components › dynamic component` | Unsupported | Dynamic components |
+| [L34](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L34) | `ssr: components › dynamic component` | Passing | `DynamicChoice` |
 | [L57](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L57) | `ssr: components › slots › implicit default slot` | Passing | `SlotsImplicit` |
 | [L82](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L82) | `ssr: components › slots › explicit default slot` | Passing | `SlotsProps` |
 | [L107](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L107) | `ssr: components › slots › empty attribute should not produce syntax error` | Passing | `SlotsEmptyAttribute` |
 | [L112](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L112) | `ssr: components › slots › named slots` | Passing | `SlotsNamed` |
 | [L150](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L150) | `ssr: components › slots › v-if slot` | Passing | `SlotsConditional` |
-| [L183](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L183) | `ssr: components › slots › v-for slot` | Unsupported | Dynamic scoped slots from a loop |
+| [L183](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L183) | `ssr: components › slots › v-for slot` | Passing | `SlotRepeat` |
 | [L218](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L218) | `ssr: components › slots › nested transform scoping in vnode branch` | Excluded | VNode branch code generation |
 | [L293](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L293) | `ssr: components › slots › slot content with v-once` | Passing | `SlotsOnce` |
 | [L321](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L321) | `ssr: components › slots › slot content with v-memo` | Passing | `SlotsMemo` |
@@ -106,8 +106,8 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 
 | Vue | Suite and case | Status | Local test or reason |
 | --- | --- | --- | --- |
-| [L4](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrPortal.spec.ts#L4) | `ssr compile: teleport › should work` | Unsupported | Teleport rendering |
-| [L17](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrPortal.spec.ts#L17) | `ssr compile: teleport › disabled prop handling` | Unsupported | Teleport rendering |
+| [L4](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrPortal.spec.ts#L4) | `ssr compile: teleport › should work` | Passing | `TeleportTarget` |
+| [L17](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrPortal.spec.ts#L17) | `ssr compile: teleport › disabled prop handling` | Passing | `TeleportDisabled` |
 
 ## compiler-ssr/ssrScopeId.spec.ts
 
@@ -135,9 +135,9 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L62](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L62) | `ssr: <slot> › with scopeId` | Passing | `ScopeOutlet` |
 | [L76](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L76) | `ssr: <slot> › with scopeId + slotted:false` | Passing | `ScopePlain` |
 | [L91](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L91) | `ssr: <slot> › with forwarded scopeId` | Passing | `ScopeOutletChain` |
-| [L119](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L119) | `ssr: <slot> › inside transition` | Unsupported | Transitions around slots |
-| [L131](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L131) | `ssr: <slot> › inside transition-group` | Unsupported | Transitions around slots |
-| [L147](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L147) | `ssr: <slot> › with v-if inside transition` | Unsupported | Transitions around slots |
+| [L119](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L119) | `ssr: <slot> › inside transition` | Passing | `SlotInsideTransition` |
+| [L131](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L131) | `ssr: <slot> › inside transition-group` | Passing | `SlotInsideGroup` |
+| [L147](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L147) | `ssr: <slot> › with v-if inside transition` | Passing | `SlotIfTransition` |
 
 ## compiler-ssr/ssrSuspense.spec.ts
 
@@ -145,8 +145,8 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 
 | Vue | Suite and case | Status | Local test or reason |
 | --- | --- | --- | --- |
-| [L4](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSuspense.spec.ts#L4) | `ssr compile: suspense › implicit default` | Unsupported | Suspense rendering |
-| [L22](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSuspense.spec.ts#L22) | `ssr compile: suspense › explicit slots` | Unsupported | Suspense rendering |
+| [L4](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSuspense.spec.ts#L4) | `ssr compile: suspense › implicit default` | Passing | `SuspenseImplicit` |
+| [L22](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSuspense.spec.ts#L22) | `ssr compile: suspense › explicit slots` | Passing | `SuspenseExplicit` |
 
 ## compiler-ssr/ssrText.spec.ts
 
@@ -266,7 +266,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L246](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L246) | `renderToString › components › template components with dynamic class attribute after static` | Passing | `MergeAfter` |
 | [L255](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L255) | `renderToString › components › template components with dynamic class attribute before static` | Passing | `MergeBefore` |
 | [L264](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L264) | `renderToString › components › mixing optimized / vnode / template components` | Excluded | JavaScript render functions and VNodes |
-| [L322](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L322) | `renderToString › components › async components` | Unsupported | Async components |
+| [L322](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L322) | `renderToString › components › async components` | Passing | `AsyncSetup` |
 | [L348](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L348) | `renderToString › components › parallel async components` | Unsupported | Parallel asynchronous components |
 | [L403](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L403) | `renderToString › slots › nested components with optimized slots` | Excluded | Handwritten JavaScript slot functions |
 | [L468](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L468) | `renderToString › slots › nested components with vnode slots` | Excluded | JavaScript render functions and VNodes |
@@ -493,11 +493,11 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 
 | Vue | Suite and case | Status | Local test or reason |
 | --- | --- | --- | --- |
-| [L5](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L5) | `ssr: dynamic component › resolved to component` | Unsupported | Dynamic component resolution |
-| [L20](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L20) | `ssr: dynamic component › resolved to component with v-show` | Unsupported | Dynamic component resolution |
-| [L37](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L37) | `ssr: dynamic component › resolve to element` | Unsupported | Dynamic component resolution |
-| [L47](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L47) | `ssr: dynamic component › resolve to component vnode` | Unsupported | Dynamic component resolution |
-| [L66](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L66) | `ssr: dynamic component › resolve to element vnode` | Unsupported | Dynamic component resolution |
+| [L5](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L5) | `ssr: dynamic component › resolved to component` | Passing | `DynamicImported` |
+| [L20](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L20) | `ssr: dynamic component › resolved to component with v-show` | Passing | `DynamicShow` |
+| [L37](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L37) | `ssr: dynamic component › resolve to element` | Passing | `DynamicTag` |
+| [L47](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L47) | `ssr: dynamic component › resolve to component vnode` | Unsupported | A prebuilt VNode as the component selector |
+| [L66](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDynamicComponent.spec.ts#L66) | `ssr: dynamic component › resolve to element vnode` | Unsupported | A prebuilt VNode as the component selector |
 
 ## server-renderer/ssrInterpolate.spec.ts
 
@@ -576,10 +576,10 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L78](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L78) | `ssr: slot › multiple elements` | Passing | `SlotsSiblings` |
 | [L89](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L89) | `ssr: slot › fragment slot (template v-if)` | Passing | `SlotsFragmentText` |
 | [L100](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L100) | `ssr: slot › fragment slot (template v-if + multiple elements)` | Passing | `SlotsFragmentPair` |
-| [L113](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L113) | `ssr: slot › transition slot` | Unsupported | Transition slot |
-| [L222](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L222) | `ssr: slot › transition-group slot` | Unsupported | TransitionGroup slot |
-| [L238](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L238) | `ssr: slot › async component slot with v-if true` | Unsupported | Async component in slot |
-| [L270](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L270) | `ssr: slot › dynamic component slot` | Unsupported | Dynamic component in slot |
+| [L113](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L113) | `ssr: slot › transition slot` | Passing | `SlotTransition` |
+| [L222](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L222) | `ssr: slot › transition-group slot` | Passing | `SlotTransitionGroup` |
+| [L238](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L238) | `ssr: slot › async component slot with v-if true` | Unsupported | Lazy component wrapper forwarding a conditional slot through a render function |
+| [L270](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSlot.spec.ts#L270) | `ssr: slot › dynamic component slot` | Passing | `DynamicSlot` |
 
 ## server-renderer/ssrSuspense.spec.ts
 
@@ -587,12 +587,12 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 
 | Vue | Suite and case | Status | Local test or reason |
 | --- | --- | --- | --- |
-| [L17](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L17) | `SSR Suspense › content` | Unsupported | Suspense rendering |
-| [L30](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L30) | `SSR Suspense › reject` | Unsupported | Suspense rendering |
-| [L47](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L47) | `SSR Suspense › 2 components` | Unsupported | Suspense rendering |
-| [L62](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L62) | `SSR Suspense › resolving component + rejecting component` | Unsupported | Suspense rendering |
-| [L81](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L81) | `SSR Suspense › failing suspense in passing suspense` | Unsupported | Suspense rendering |
-| [L106](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L106) | `SSR Suspense › passing suspense in failing suspense` | Unsupported | Suspense rendering |
+| [L17](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L17) | `SSR Suspense › content` | Passing | `AsyncSuspense` |
+| [L30](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L30) | `SSR Suspense › reject` | Unsupported | Capturing a rejected setup in the Vue component tree |
+| [L47](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L47) | `SSR Suspense › 2 components` | Passing | `AsyncPair` |
+| [L62](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L62) | `SSR Suspense › resolving component + rejecting component` | Unsupported | Capturing a rejected setup in the Vue component tree |
+| [L81](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L81) | `SSR Suspense › failing suspense in passing suspense` | Unsupported | Capturing a rejected setup in the Vue component tree |
+| [L106](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L106) | `SSR Suspense › passing suspense in failing suspense` | Unsupported | Capturing a rejected setup in the Vue component tree |
 
 ## server-renderer/ssrTeleport.spec.ts
 
@@ -600,13 +600,13 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 
 | Vue | Suite and case | Status | Local test or reason |
 | --- | --- | --- | --- |
-| [L8](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L8) | `ssrRenderTeleport › teleport rendering (compiled)` | Unsupported | Teleport rendering |
-| [L35](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L35) | `ssrRenderTeleport › teleport rendering (compiled + disabled)` | Unsupported | Teleport rendering |
-| [L64](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L64) | `ssrRenderTeleport › teleport rendering (vnode)` | Unsupported | Teleport rendering |
-| [L82](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L82) | `ssrRenderTeleport › teleport rendering (vnode + disabled)` | Unsupported | Teleport rendering |
-| [L103](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L103) | `ssrRenderTeleport › multiple teleports with same target` | Unsupported | Teleport rendering |
-| [L127](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L127) | `ssrRenderTeleport › teleport inside async component` | Unsupported | Teleport rendering |
-| [L146](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L146) | `ssrRenderTeleport › teleport inside async component (stream)` | Unsupported | Teleport rendering |
+| [L8](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L8) | `ssrRenderTeleport › teleport rendering (compiled)` | Passing | `TeleportContent` |
+| [L35](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L35) | `ssrRenderTeleport › teleport rendering (compiled + disabled)` | Passing | `TeleportInline` |
+| [L64](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L64) | `ssrRenderTeleport › teleport rendering (vnode)` | Unsupported | Teleport passed as a raw VNode |
+| [L82](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L82) | `ssrRenderTeleport › teleport rendering (vnode + disabled)` | Unsupported | Teleport passed as a raw VNode |
+| [L103](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L103) | `ssrRenderTeleport › multiple teleports with same target` | Passing | `TeleportMultiple` |
+| [L127](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L127) | `ssrRenderTeleport › teleport inside async component` | Passing | `AsyncPortal` |
+| [L146](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrTeleport.spec.ts#L146) | `ssrRenderTeleport › teleport inside async component (stream)` | Unsupported | Streamed async Teleport buffers |
 
 ## server-renderer/ssrVModelHelpers.spec.ts
 
