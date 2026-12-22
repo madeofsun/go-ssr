@@ -5,6 +5,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
@@ -14,12 +15,22 @@ import (
 	portfolio "vue-go-ssr/apps/portfolio-service/src"
 )
 
-// Handler loads the embedded dataset once and handles all portfolio queries.
+type queries interface {
+	Load(renderer.PortfolioQuery) (*renderer.Portfolio, error)
+	Summary(renderer.SummaryQuery) (*renderer.PortfolioSummary, error)
+	Trend(renderer.TrendQuery) (*renderer.Trend, error)
+}
+
+// Handler keeps the in-memory fixture for isolated loader benchmarks.
 func Handler() (http.Handler, error) {
 	var demo portfolio.Dataset
 	if err := json.Unmarshal(assets.Dataset, &demo); err != nil {
 		return nil, err
 	}
+	return routes(&demo), nil
+}
+
+func routes(demo queries) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(renderer.LoadSummaryPath, queryHandler(func(q url.Values) (*renderer.PortfolioSummary, error) {
 		return demo.Summary(renderer.SummaryQuery{Page: q.Get("page")})
@@ -30,7 +41,7 @@ func Handler() (http.Handler, error) {
 	mux.HandleFunc(renderer.LoadPortfolioPath, queryHandler(func(q url.Values) (*renderer.Portfolio, error) {
 		return demo.Load(renderer.PortfolioQuery{Page: q.Get("page"), Range: q.Get("range")})
 	}))
-	return mux, nil
+	return mux
 }
 
 func queryHandler[T any](load func(url.Values) (*T, error)) http.HandlerFunc {
@@ -41,6 +52,11 @@ func queryHandler[T any](load func(url.Values) (*T, error)) http.HandlerFunc {
 			return
 		}
 		state, err := load(r.URL.Query())
+		if errors.Is(err, errStore) {
+			log.Print(err)
+			http.Error(w, errStore.Error(), http.StatusInternalServerError)
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

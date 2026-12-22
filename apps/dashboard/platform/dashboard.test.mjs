@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { before, after, test } from 'node:test'
@@ -10,6 +12,7 @@ import { checkEmbeddedAssets, checkNotices } from '../../../tests/embedded-asset
 import { renderPage } from '../dist/server/entry-server.js'
 
 const processes = []
+let databaseDir
 let origin, browser
 async function start(binary, args = []) {
   const server = spawn('./dist/' + binary, ['-addr', '127.0.0.1:0', ...args], {
@@ -26,7 +29,8 @@ async function start(binary, args = []) {
   return url
 }
 before(async () => {
-  const service = await start('portfolio-service')
+  databaseDir = mkdtempSync(join(tmpdir(), 'portfolio-test-'))
+  const service = await start('portfolio-service', ['-db', join(databaseDir, 'portfolio.db')])
   origin = await start('dashboard', ['-service', service])
   const engine = [chromium, firefox, webkit].find(b => b.name() === (process.env.DASHBOARD_BROWSER || 'chromium'))
   assert.ok(engine, 'Set DASHBOARD_BROWSER to chromium, firefox or webkit')
@@ -35,7 +39,13 @@ before(async () => {
   console.log('Dashboard browser', engine.name(), browser.version())
 })
 after(async () => {
-  for (const server of processes.reverse()) server.kill()
+  for (const server of processes.reverse()) {
+    if (server.exitCode !== null || server.signalCode !== null) continue
+    const stopped = once(server, 'exit')
+    server.kill()
+    await stopped
+  }
+  if (databaseDir) rmSync(databaseDir, { recursive: true, force: true })
   await browser?.close()
 })
 

@@ -14,17 +14,25 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	path := flag.String("db", "apps/portfolio-service/var/portfolio.db", "path to the seeded bbolt database")
 	addr := flag.String("addr", "127.0.0.1:4182", "HTTP listen address")
 	flag.Parse()
-	handler, err := api.Handler()
+	store, err := api.Open(*path)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
+	defer store.Close()
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	fmt.Printf("http://%s\n", listener.Addr())
-	server := http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
-	log.Fatal(server.Serve(listener))
+	server := http.Server{Handler: store.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	return server.Serve(listener)
 }
