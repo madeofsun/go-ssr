@@ -10,12 +10,12 @@ import (
 	"slices"
 	"strconv"
 	view1 "vue-go-ssr/apps/dashboard/dist-go/core"
+	view2 "vue-go-ssr/apps/dashboard/dist-go/stores"
 	"vue-go-ssr/go/ssr"
 )
 
 type AssetRowsProps struct {
-	Items    []view1.Asset `json:"items"`
-	Compared []string      `json:"compared"`
+	Items []view1.Asset `json:"items"`
 }
 
 func (v *AssetRowsProps) UnmarshalJSON(data []byte) error {
@@ -30,8 +30,7 @@ func (v *AssetRowsProps) UnmarshalFreshJSON(data []byte) error {
 	var next plain
 	in := struct {
 		*plain
-		Items    ssr.ArrayInput[view1.Asset] `json:"items"`
-		Compared ssr.ArrayInput[string]      `json:"compared"`
+		Items ssr.ArrayInput[view1.Asset] `json:"items"`
 	}{plain: &next}
 	if err := json.Unmarshal(data, &in); err != nil {
 		return err
@@ -39,10 +38,6 @@ func (v *AssetRowsProps) UnmarshalFreshJSON(data []byte) error {
 	next.Items = in.Items
 	if next.Items == nil {
 		next.Items = []view1.Asset{}
-	}
-	next.Compared = in.Compared
-	if next.Compared == nil {
-		next.Compared = []string{}
 	}
 	*v = AssetRowsProps(next)
 	return nil
@@ -52,14 +47,11 @@ func (v AssetRowsProps) MarshalJSON() ([]byte, error) {
 	if v.Items == nil {
 		v.Items = []view1.Asset{}
 	}
-	if v.Compared == nil {
-		v.Compared = []string{}
-	}
 	type plain AssetRowsProps
 	return json.Marshal(plain(v))
 }
 
-type Spread15 struct {
+type Spread16 struct {
 	Asset    *view1.Asset
 	Selected bool
 }
@@ -70,7 +62,7 @@ func renderAssetRows(out *ssr.Buffer, props *AssetRowsProps) {
 
 type SlotsAssetRows struct {
 	ssr.Slots
-	Render0 func(string, *Spread15)
+	Render0 func(string, *Spread16)
 }
 
 func (s SlotsAssetRows) Has(key string) bool {
@@ -81,19 +73,20 @@ func (s SlotsAssetRows) Has(key string) bool {
 	return s.Slots.Has(key)
 }
 func RenderAssetRowsWith(out *ssr.Buffer, props *AssetRowsProps, attrs ssr.Attrs, slots SlotsAssetRows, scopeIDs ssr.Scope) {
+	vPortfolio := view2.UsePortfolioStore(&out.Pinia)
 	out.WriteString("<tbody")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "name", Value: "asset-row"}}, attrs), scopeIDs)
 	out.WriteString(">")
 	for i0 := range props.Items {
 		out.WriteString("<tr>")
-		out.Slot(ssr.BindSlot(slots.Render0, &Spread15{Asset: &props.Items[i0], Selected: slices.Contains(props.Compared, props.Items[i0].Symbol)}), "", nil)
+		out.Slot(ssr.BindSlot(slots.Render0, &Spread16{Asset: &props.Items[i0], Selected: slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol)}), "", nil)
 		out.WriteString("<td><button type=\"button\" class=\"compare-toggle\"")
 		out.Attr("aria-label", ("Compare " + props.Items[i0].Symbol))
-		out.Attr("aria-pressed", strconv.FormatBool(slices.Contains(props.Compared, props.Items[i0].Symbol)))
-		out.BoolAttr("disabled", ((len(props.Compared) >= 3) && !(slices.Contains(props.Compared, props.Items[i0].Symbol))))
+		out.Attr("aria-pressed", strconv.FormatBool(slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol)))
+		out.BoolAttr("disabled", ((len(vPortfolio.State.Model.Compared) >= 3) && !(slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol))))
 		out.WriteString("><i class=\"")
 		out.Text(ssr.Classes(ssr.ClassString("ico"), ssr.ClassString(func() string {
-			if slices.Contains(props.Compared, props.Items[i0].Symbol) {
+			if slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol) {
 				return "check"
 			}
 			return "plus"

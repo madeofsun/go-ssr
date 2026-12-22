@@ -380,8 +380,8 @@ test('one .go.vue import can render in the fallback and the browser default slot
         </ClientOnly></template>` },
       Editor: { filename: 'TextEditor.go.vue', source: `<script setup lang="ts">
         defineProps<{ label: string }>()
-        function edit$() { window.print() }
-      </script><template><button @click="edit$">{{ label }}</button></template>` },
+        const edit = $clientOnly(() => { window.print() })
+      </script><template><button @click="edit">{{ label }}</button></template>` },
     },
   })
   assert.doesNotMatch(go, /browser|window\.print/)

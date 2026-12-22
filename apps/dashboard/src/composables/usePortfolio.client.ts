@@ -1,19 +1,18 @@
 import { onScopeDispose, type Ref } from 'vue'
 import { Routine, type RoutineController } from '@vue-go/runtime/async'
 import { loadDashboard, loadPerformance, type Portfolio, type PortfolioQuery, type Position } from '../core/portfolio.go'
+import { usePortfolioStore } from '../stores/portfolio.go'
 import { createPortfolioEdits, type Order } from '../core/portfolio.client'
 
-export function usePortfolio(model: Ref<Portfolio>, status: Ref<string>) {
+export function usePortfolio(status: Ref<string>) {
+  const portfolio = usePortfolioStore()
   const edits = createPortfolioEdits()
-  let snapshot = { ...model.value }
+  let snapshot = { ...portfolio.model }
   let pending: RoutineController | undefined
   onScopeDispose(() => pending?.cancel())
 
-  // Keep the latest view choices, including changes made while loading.
   function applyEdits() {
-    const { page, filter, hidden, drawer, unread, compared } = model.value
-    const data = edits.apply(snapshot)
-    model.value = { ...data, page, filter, hidden, drawer, unread, compared }
+    portfolio.applySnapshot(edits.apply(snapshot))
   }
 
   function record(order: Order) {

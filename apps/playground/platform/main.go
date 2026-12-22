@@ -33,8 +33,9 @@ func playground() (http.Handler, error) {
 		return nil, err
 	}
 	head, rest, hasHTML := strings.Cut(string(shell), "<!--app-html-->")
-	middle, tail, hasState := strings.Cut(rest, "<!--app-state-->")
-	if !hasHTML || !hasState {
+	middle, rest, hasState := strings.Cut(rest, "<!--app-state-->")
+	beforeStores, tail, hasStores := strings.Cut(rest, "<!--pinia-state-->")
+	if !hasHTML || !hasState || !hasStores {
 		return nil, fmt.Errorf("missing SSR or state marker in Vite page shell")
 	}
 
@@ -63,11 +64,17 @@ func playground() (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
-		end := middle + string(safeJSON) + tail
+		end := middle + string(safeJSON) + beforeStores
 		name := strings.TrimSuffix(path.Base(file), ".json")
 		mux.HandleFunc("/"+name, func(w http.ResponseWriter, r *http.Request) {
+			html, stores := render.Page(state)
+			payload, err := json.Marshal(stores)
+			if err != nil {
+				http.Error(w, "cannot prepare store data", http.StatusInternalServerError)
+				return
+			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprint(w, head, render.HTML(state), end)
+			fmt.Fprint(w, head, html, end, string(payload), tail)
 		})
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

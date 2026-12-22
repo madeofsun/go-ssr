@@ -4,7 +4,7 @@ import type { Position } from '../../core/portfolio.go'
 import { money } from '../../utils/portfolioView'
 
 defineProps<{ position: Position; hidden: boolean }>()
-const emit$ = defineEmits<{ toggle: []; trade: [] }>()
+const emit = defineEmits<{ toggle: []; trade: [] }>()
 </script>
 
 <template>
@@ -15,8 +15,8 @@ const emit$ = defineEmits<{ toggle: []; trade: [] }>()
   <div class="choice">Price<strong>{{ money(position.price) }}</strong></div>
   <div class="choice">Quantity<strong>{{ hidden ? '•••' : position.units }}</strong></div>
   <div class="choice">Market value<strong>{{ hidden ? '•••' : money(position.price * position.units) }}</strong></div>
-  <VBtn variant="text" @click="emit$('toggle')">
+  <VBtn variant="text" @click="emit('toggle')">
     {{ position.watched ? 'Remove from watchlist' : 'Add to watchlist' }}
   </VBtn>
-  <VBtn class="primary-btn" variant="flat" @click="emit$('trade')">Add transaction</VBtn>
+  <VBtn class="primary-btn" variant="flat" @click="emit('trade')">Add transaction</VBtn>
 </template>

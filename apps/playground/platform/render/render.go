@@ -7,13 +7,23 @@ import (
 	"vue-go-ssr/go/ssr"
 )
 
-func HTML(state core.ReadingList) string {
-	var out ssr.Buffer
+func render(out *ssr.Buffer, state core.ReadingList) {
 	if len(state.Books) == 0 {
 		out.Grow(480)
 	} else {
 		out.Grow(1280 + 264*len(state.Books))
 	}
-	vueApp.RenderApp(&out, &state)
+	vueApp.RenderApp(out, &state)
+}
+
+func Page(state core.ReadingList) (string, map[string]any) {
+	var out ssr.Buffer
+	render(&out, state)
+	return out.String(), out.Pinia.State()
+}
+
+func HTML(state core.ReadingList) string {
+	var out ssr.Buffer
+	render(&out, state)
 	return out.String()
 }

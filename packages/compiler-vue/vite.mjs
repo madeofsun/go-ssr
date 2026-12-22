@@ -1,6 +1,7 @@
 import { posix as path } from 'node:path'
 import { widgetImport, plainVue } from './client-only.mjs'
-import { checkEdge, checkSource, clean, side } from './boundaries.mjs'
+import { boundaryGraph, checkEdge, checkSource, clean, side } from './boundaries.mjs'
+import { loaderEdits } from './loaders.mjs'
 import { transformLoaders, transformSetup } from './setup.mjs'
 
 // Enforce the resolved graph too. This covers extensionless paths, aliases,
@@ -10,6 +11,7 @@ export function vueGoBoundaries() {
   const clientImports = new Map()
   const originals = new Map()
   const widgets = new Set()
+  let graph = boundaryGraph()
   function local(id) {
     if (!id || !path.isAbsolute(id) || id.includes('/node_modules/')) return
     // Linked workspace packages can be outside the Vite app root.
@@ -38,6 +40,7 @@ export function vueGoBoundaries() {
       clientImports.clear()
       originals.clear()
       widgets.clear()
+      graph = boundaryGraph()
     },
     configResolved(config) {
       root = clean(config.root)
@@ -47,9 +50,9 @@ export function vueGoBoundaries() {
       const file = local(id)
       if (!file || id.includes('?') || !/\.(?:vue|[cm]?[jt]s)$/.test(file)) return
       checkTarget(id)
-      const { source, clientImports: browserDeps } = checkSource(file, code)
+      const { source, clientSource, clientImports: browserDeps, store } = checkSource(file, code, undefined, graph)
       if (target === 'client') clientImports.set(file, browserDeps)
-      const input = target === 'client' ? code : source
+      const input = target === 'client' ? clientSource : source
       if (file.endsWith('.go.vue')) {
         const transformed = transformSetup(file, source, input)
         if (transformed || input !== code) {
@@ -58,6 +61,13 @@ export function vueGoBoundaries() {
         }
       }
       if (file.endsWith('.go.ts')) {
+        if (store?.initialize) {
+          const edits = loaderEdits(input, file)
+          edits.initialize(store.initialize.fn)
+          edits.call(store.initialize.call)
+          return edits.result()
+        }
+        if (store) return input !== code ? { code: input, map: null } : undefined
         return transformLoaders(file, source, input) ?? (input !== code ? { code: input, map: null } : undefined)
       }
     },

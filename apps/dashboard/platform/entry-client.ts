@@ -1,20 +1,25 @@
 import { createApp, createSSRApp } from 'vue'
+import { createPinia } from 'pinia'
 import { createVuetify } from 'vuetify'
 import 'vuetify/styles'
 import '../src/style.css'
 import App from '../src/App.go.vue'
 import { provideSetup } from '@vue-go/runtime/setup'
-import { Routine } from '@vue-go/runtime/async'
-import { loadDashboard, type Portfolio } from '../src/core/portfolio.go'
+import { usePortfolioStore } from '../src/stores/portfolio.go'
 
 async function start() {
-  const payload = document.getElementById('portfolio')
-  const initialState: Portfolio | null = payload
-    ? JSON.parse(payload.textContent!)
-    : await Routine.run(Routine.createContext(), loadDashboard, { page: 'Overview', range: '6M' })
-  if (!initialState) throw new Error('Unexpected portfolio response')
+  const payload = document.getElementById('pinia-state')
+  const pinia = createPinia()
+  if (payload) {
+    pinia.state.value = JSON.parse(payload.textContent!)
+  } else {
+    const portfolio = usePortfolioStore(pinia)
+    if (!await portfolio.initialize({ page: 'Overview', range: '6M' })) {
+      throw new Error('Unexpected portfolio response')
+    }
+  }
   const mount = payload ? createSSRApp : createApp
-  const app = mount(App, { initialState, syncURL: !!payload })
+  const app = mount(App, { syncURL: !!payload }).use(pinia)
   const setup = document.getElementById('setup-data')
   provideSetup(app, setup ? JSON.parse(setup.textContent!) : {})
   app.use(createVuetify({ ssr: !!payload })).mount('#app')

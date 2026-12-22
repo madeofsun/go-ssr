@@ -4,6 +4,8 @@ package ssr
 import (
 	"strings"
 	"unicode"
+
+	"vue-go-ssr/go/pinia"
 )
 
 const (
@@ -15,6 +17,7 @@ const (
 // Buffer belongs to one render. WriteString takes template literals and trusted v-html.
 type Buffer struct {
 	strings.Builder
+	Pinia pinia.Root
 	slotState
 	redirect *strings.Builder
 	targets  map[string][]string

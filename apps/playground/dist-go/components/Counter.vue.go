@@ -4,32 +4,28 @@
 package vueApp
 
 import (
+	view1 "vue-go-ssr/apps/playground/dist-go/stores"
 	"vue-go-ssr/go/ssr"
 )
 
-type CounterProps struct {
-	Initial float64 `json:"initial"`
+func renderCounter(out *ssr.Buffer) {
+	RenderCounterWith(out, nil, nil, ssr.Scope{})
 }
 
-func renderCounter(out *ssr.Buffer, props *CounterProps) {
-	RenderCounterWith(out, props, nil, nil, ssr.Scope{})
-}
-
-func RenderCounterWith(out *ssr.Buffer, props *CounterProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
-	vCount := props.Initial
-	vDoubled := ssr.Computed(func() float64 { return float64(ssr.Number(vCount) * float64(2)) })
+func RenderCounterWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+	vCounter := view1.UseCounterStore(&out.Pinia)
 	out.WriteString("<div")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.ClassString("counter")}}, attrs), scopeIDs)
-	out.WriteString(" data-v-264bc8bb><output aria-live=\"polite\" data-v-264bc8bb>")
-	out.Text(ssr.NumberString(vCount))
+	out.WriteString(" data-v-e027db8a><output aria-live=\"polite\" data-v-e027db8a>")
+	out.Text(ssr.NumberString(vCounter.State.Count))
 	out.WriteString(" ")
 	out.Text(func() string {
-		if vCount == float64(1) {
+		if vCounter.State.Count == float64(1) {
 			return "sprint"
 		}
 		return "sprints"
 	}())
 	out.WriteString(" · ")
-	out.Text(ssr.NumberString(vDoubled()))
-	out.WriteString(" min</output><button type=\"button\" data-v-264bc8bb>Log 2 minutes</button></div>")
+	out.Text(ssr.NumberString(vCounter.Minutes()))
+	out.WriteString(" min</output><button type=\"button\" data-v-e027db8a>Log 2 minutes</button></div>")
 }

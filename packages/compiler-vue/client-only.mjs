@@ -4,6 +4,32 @@ import { failure } from './diagnostics.mjs'
 
 export const clientOnly = '@vue-go/runtime/ClientOnly.go.vue'
 
+// A single const owns the callback and its dependencies. The server can
+// discard that declaration without evaluating any part of the argument.
+export function clientMacro(decl) {
+  if (decl?.type !== 'VariableDeclaration' || decl.declarations.length !== 1) return
+  const { id, init } = decl.declarations[0]
+  if (init?.type !== 'CallExpression' || init.callee.type !== 'Identifier' || init.callee.name !== '$clientOnly') return
+  const [fn] = init.arguments
+  if (decl.kind !== 'const' || id.type !== 'Identifier' || init.arguments.length !== 1 ||
+      !['ArrowFunctionExpression', 'FunctionExpression'].includes(fn.type)) {
+    throw invalidClientMacro(init)
+  }
+  return init
+}
+
+export function invalidClientMacro(node) {
+  return failure(node, '$clientOnly requires one inline function in a separate const declaration.',
+    'Use const handle = $clientOnly(() => { ... }) in *.go.ts, <script setup> in *.go.vue or a Pinia Setup Store.')
+}
+
+export function checkBinding(id) {
+  if (id?.name?.endsWith('$')) {
+    throw failure(id, 'The trailing $ marker has been removed.',
+      'Use a plain variable name or wrap a browser function with const handle = $clientOnly(() => { ... }).')
+  }
+}
+
 export const plainVue = file => file.endsWith('.vue') && !file.endsWith('.go.vue')
 export const widgetImport = source => plainVue(source) && /^\.{1,2}\//.test(source) && !/[?#]/.test(source)
 

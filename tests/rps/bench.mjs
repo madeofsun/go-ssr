@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { benchmark, env } from './http.mjs'
-import { publicState, render } from '../../apps/playground/dist/server/entry-server.js'
+import { publicState, render, renderPage } from '../../apps/playground/dist/server/entry-server.js'
 import { cases } from '../cases.mjs'
 
 const binary = './dist/rps'
@@ -19,11 +19,13 @@ const large = {
 // Only the SSR fragment is variable and must be rendered on every request.
 const template = readFileSync('apps/playground/dist/client/index.html', 'utf8')
 const [head, rest] = template.split('<!--app-html-->')
-const pages = Object.fromEntries([reading, large].map(state => {
+const pages = Object.fromEntries(await Promise.all([reading, large].map(async state => {
   const json = JSON.stringify(state).replaceAll('<', '\\u003c')
-  const tail = rest.replace('<!--app-state-->', () => json)
+  const { stores } = await renderPage(state)
+  const tail = rest.replace(/<!--(app|pinia)-state-->/g, (_, part) =>
+    part === 'app' ? json : JSON.stringify(stores).replaceAll('<', '\\u003c'))
   return ['/' + state.books.length, { state, head, tail }]
-}))
+})))
 
 const node = createServer(async (req, res) => {
   const page = pages[req.url]

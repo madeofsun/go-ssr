@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useCounterStore } from '../stores/counter.go'
 import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
 import PrintList from '../components/PrintList.vue'
 import BookRow from '../components/BookRow.go.vue'
@@ -13,11 +14,7 @@ const listTitle = ref('Reading list')
 const showAuthors = ref(true)
 const numbering = ref('plain')
 const books = computed(() => visibleBooks(props.books, unreadOnly.value))
-const completed = ref(0)
-
-function logSprint$(count: number) {
-  completed.value = count
-}
+const counter = useCounterStore()
 </script>
 
 <template>
@@ -60,9 +57,9 @@ function logSprint$(count: number) {
     <p v-if="books.length === 0">No books to show.</p>
     <section class="sprints" aria-labelledby="sprint-title">
       <h2 id="sprint-title">Reading sprints</h2>
-      <Counter :initial="completed" @change="logSprint$" />
-      <progress aria-label="Reading sprints completed" max="5" :value="completed"></progress>
-      <span>{{ completed >= 5 ? 'Goal reached' : 'Goal · 10 minutes' }}</span>
+      <Counter />
+      <progress aria-label="Reading sprints completed" max="5" :value="counter.count"></progress>
+      <span>{{ counter.reachedGoal ? 'Goal reached' : 'Goal · 10 minutes' }}</span>
     </section>
   </ReadingCard>
 </template>

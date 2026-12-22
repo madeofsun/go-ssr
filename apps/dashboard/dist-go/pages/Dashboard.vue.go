@@ -4,42 +4,24 @@
 package vueApp
 
 import (
-	"slices"
 	"strconv"
 	view2 "vue-go-ssr/apps/dashboard/dist-go/components"
-	view1 "vue-go-ssr/apps/dashboard/dist-go/core"
+	view1 "vue-go-ssr/apps/dashboard/dist-go/stores"
 	"vue-go-ssr/go/ssr"
 	"vue-go-ssr/go/vuetify"
 )
 
-func renderDashboard(out *ssr.Buffer, props *view1.Portfolio) {
-	RenderDashboardWith(out, props, nil, nil, ssr.Scope{})
+func renderDashboard(out *ssr.Buffer) {
+	RenderDashboardWith(out, nil, nil, ssr.Scope{})
 }
 
-func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+func RenderDashboardWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+	vPortfolio := view1.UsePortfolioStore(&out.Pinia)
 	vPages := []string{"Overview", "Holdings", "Watchlist", "Transactions"}
-	vOverview := ssr.Computed(func() bool { return (props.Page == "Overview") })
-	vWatching := ssr.Computed(func() bool { return (props.Page == "Watchlist") })
-	vPositions := ssr.Computed(func() []view1.Asset {
-		return ssr.Filter(props.Assets, func(item4 *view1.Asset) bool { return (item4.Units != "0") })
-	})
-	vComparison := ssr.Computed(func() []view1.Position {
-		return ssr.Filter(props.Positions, func(item5 *view1.Position) bool { return slices.Contains(props.Compared, item5.Symbol) })
-	})
-	vVisible := ssr.Computed(func() []view1.Asset {
-		return ssr.Filter(props.Assets, func(item6 *view1.Asset) bool {
-			return (func() bool {
-				if vWatching() {
-					return item6.Watched
-				}
-				return (item6.Units != "0")
-			}() && ((props.Filter == "All") || (item6.Group == props.Filter)))
-		})
-	})
 	out.WriteString("<div")
-	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("dashboard"), ssr.Classes(ssr.ClassIf("drawer-open", props.Drawer), ssr.ClassIf("private", props.Hidden)))}}, attrs), scopeIDs)
+	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("dashboard"), ssr.Classes(ssr.ClassIf("drawer-open", vPortfolio.State.Model.Drawer), ssr.ClassIf("private", vPortfolio.State.Model.Hidden)))}}, attrs), scopeIDs)
 	out.WriteString(">")
-	if props.Drawer {
+	if vPortfolio.State.Model.Drawer {
 		out.WriteString("<button class=\"scrim\" aria-label=\"Close navigation\"></button>")
 	} else {
 		out.WriteString("<!---->")
@@ -47,10 +29,10 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 	out.WriteString("<aside class=\"rail\"><div class=\"brand\"><svg viewBox=\"0 0 36 36\" width=\"36\" height=\"36\" aria-hidden=\"true\"><path d=\"M1 6h9l9 18-4 8z\" fill=\"#52c69d\"></path><path d=\"M13 6h8l3 6-4 8z\" fill=\"#a2e8a4\"></path><path d=\"M26 6h9L22 32h-9z\" fill=\"#c6f796\"></path></svg>Verdant </div><nav aria-label=\"Portfolio\"><!--[-->")
 	for i0 := range vPages {
 		out.WriteString("<button class=\"")
-		out.Text(ssr.Classes(ssr.ClassString("nav-item"), ssr.Classes(ssr.ClassIf("current", (props.Page == vPages[i0])))))
+		out.Text(ssr.Classes(ssr.ClassString("nav-item"), ssr.Classes(ssr.ClassIf("current", (vPortfolio.State.Model.Page == vPages[i0])))))
 		out.WriteString("\"")
 		out.Attr("aria-current", func() string {
-			if props.Page == vPages[i0] {
+			if vPortfolio.State.Model.Page == vPages[i0] {
 				return "page"
 			}
 			return "false"
@@ -85,7 +67,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 		{Name: "default", Render: slot1},
 	})
 	out.WriteString("<div><h1>")
-	out.Text(props.Page)
+	out.Text(vPortfolio.State.Model.Page)
 	var slot2 func(string)
 	out.WriteString("</h1><p>June 30, 2025</p></div><div class=\"actions\">")
 	slot2 = func(slotScope string) {
@@ -110,7 +92,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 		out.WriteString("<i class=\"ico notify\"")
 		out.WriteString(slotScope)
 		out.WriteString("></i>")
-		if props.Unread {
+		if vPortfolio.State.Model.Unread {
 			out.WriteString("<b")
 			out.WriteString(slotScope)
 			out.WriteString("></b>")
@@ -140,7 +122,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 		{Name: "default", Render: slot4},
 	})
 	out.WriteString("</div></header>")
-	if vOverview() {
+	if vPortfolio.State.Model.Page == "Overview" {
 		var slot5 func(string)
 		out.WriteString("<section class=\"summary\" aria-label=\"Performance\">")
 		slot5 = func(slotScope string) {
@@ -149,7 +131,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 			out.WriteString(slotScope)
 			out.WriteString("> Total balance<button")
 			out.Attr("aria-label", func() string {
-				if props.Hidden {
+				if vPortfolio.State.Model.Hidden {
 					return "Show balances"
 				}
 				return "Hide balances"
@@ -157,7 +139,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 			out.WriteString(slotScope)
 			out.WriteString("><i class=\"")
 			out.Text(ssr.Classes(ssr.ClassString("ico"), ssr.ClassString(func() string {
-				if props.Hidden {
+				if vPortfolio.State.Model.Hidden {
 					return "reveal"
 				}
 				return "eye"
@@ -170,13 +152,13 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 			out.WriteString(slotScope)
 			out.WriteString(">")
 			out.Text(func() string {
-				if props.Hidden {
+				if vPortfolio.State.Model.Hidden {
 					return "••••••"
 				}
-				return props.Balance
+				return vPortfolio.State.Model.Balance
 			}())
 			out.WriteString("</h2></div>")
-			if props.Trend != nil {
+			if vPortfolio.State.Model.Trend != nil {
 				out.WriteString("<div class=\"returns\"")
 				out.WriteString(slotScope)
 				var slot6 func(string)
@@ -186,16 +168,16 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 					out.WriteString("<i class=\"ico up\"")
 					out.WriteString(slotScope)
 					out.WriteString("></i>")
-					out.Text(props.Trend.Percent)
+					out.Text(vPortfolio.State.Model.Trend.Percent)
 				}
 				vuetify.VChip(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("change positive")}}, ssr.Slots{
 					{Name: "default", Render: slot6},
 				})
-				if !(props.Hidden) {
+				if !(vPortfolio.State.Model.Hidden) {
 					out.WriteString("<strong")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trend.Gain)
+					out.Text(vPortfolio.State.Model.Trend.Gain)
 					out.WriteString("</strong>")
 				} else {
 					out.WriteString("<!---->")
@@ -203,7 +185,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 				out.WriteString("<span")
 				out.WriteString(slotScope)
 				out.WriteString(">")
-				out.Text(props.Trend.Period)
+				out.Text(vPortfolio.State.Model.Trend.Period)
 				out.WriteString("</span></div>")
 			} else {
 				out.WriteString("<!---->")
@@ -211,32 +193,32 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 			out.WriteString("<div class=\"periods\" aria-label=\"Performance period\"")
 			out.WriteString(slotScope)
 			out.WriteString("><!--[-->")
-			for i1 := range props.Ranges {
+			for i1 := range vPortfolio.State.Model.Ranges {
 				out.WriteString("<button")
-				out.Attr("aria-pressed", strconv.FormatBool((props.SelectedRange == props.Ranges[i1])))
+				out.Attr("aria-pressed", strconv.FormatBool((vPortfolio.State.Model.SelectedRange == vPortfolio.State.Model.Ranges[i1])))
 				out.WriteString(slotScope)
 				out.WriteString(">")
-				out.Text(props.Ranges[i1])
+				out.Text(vPortfolio.State.Model.Ranges[i1])
 				out.WriteString("</button>")
 			}
 			out.WriteString("<!--]--></div>")
-			if props.Trend != nil {
+			if vPortfolio.State.Model.Trend != nil {
 				out.WriteString("<div class=\"chart\"")
 				out.WriteString(slotScope)
 				out.WriteString("><div class=\"axis\"")
 				out.WriteString(slotScope)
 				out.WriteString("><!--[-->")
-				for i2 := range props.Trend.Ticks {
+				for i2 := range vPortfolio.State.Model.Trend.Ticks {
 					out.WriteString("<div")
 					out.WriteString(slotScope)
 					out.WriteString("><span")
 					out.WriteString(slotScope)
 					out.WriteString(">")
 					out.Text(func() string {
-						if props.Hidden {
+						if vPortfolio.State.Model.Hidden {
 							return "•••"
 						}
-						return props.Trend.Ticks[i2]
+						return vPortfolio.State.Model.Trend.Ticks[i2]
 					}())
 					out.WriteString("</span></div>")
 				}
@@ -253,25 +235,25 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 				out.WriteString("></stop><stop offset=\"100%\" stop-color=\"#16af83\" stop-opacity=\".015\"")
 				out.WriteString(slotScope)
 				out.WriteString("></stop></linearGradient></defs><path")
-				out.Attr("d", props.Trend.Fill)
+				out.Attr("d", vPortfolio.State.Model.Trend.Fill)
 				out.WriteString(" fill=\"url(#wash)\"")
 				out.WriteString(slotScope)
 				out.WriteString("></path><path")
-				out.Attr("d", props.Trend.Path)
+				out.Attr("d", vPortfolio.State.Model.Trend.Path)
 				out.WriteString(" fill=\"none\" stroke=\"#069870\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" vector-effect=\"non-scaling-stroke\"")
 				out.WriteString(slotScope)
 				out.WriteString("></path></svg><span class=\"endpoint\" style=\"")
-				out.Text(ssr.Style{{Name: "top", Value: props.Trend.End}}.String())
+				out.Text(ssr.Style{{Name: "top", Value: vPortfolio.State.Model.Trend.End}}.String())
 				out.WriteString("\"")
 				out.WriteString(slotScope)
 				out.WriteString("></span><div class=\"dates\"")
 				out.WriteString(slotScope)
 				out.WriteString("><!--[-->")
-				for i3 := range props.Trend.Dates {
+				for i3 := range vPortfolio.State.Model.Trend.Dates {
 					out.WriteString("<span")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trend.Dates[i3])
+					out.Text(vPortfolio.State.Model.Trend.Dates[i3])
 					out.WriteString("</span>")
 				}
 				out.WriteString("<!--]--></div></div></div>")
@@ -310,7 +292,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 				{Name: "default", Render: slot8},
 			})
 			out.WriteString("</div><div class=\"ring\" style=\"")
-			out.Text(ssr.Style{{Name: "background", Value: props.Donut}}.String())
+			out.Text(ssr.Style{{Name: "background", Value: vPortfolio.State.Model.Donut}}.String())
 			out.WriteString("\"")
 			out.WriteString(slotScope)
 			out.WriteString("><div")
@@ -318,27 +300,27 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 			out.WriteString("><strong")
 			out.WriteString(slotScope)
 			out.WriteString(">")
-			out.Text(strconv.Itoa(len(vPositions())))
+			out.Text(strconv.Itoa(vPortfolio.HeldCount()))
 			out.WriteString("</strong><span")
 			out.WriteString(slotScope)
 			out.WriteString(">Assets</span></div></div><div class=\"legend\"")
 			out.WriteString(slotScope)
 			out.WriteString("><!--[-->")
-			for i4 := range props.Segments {
+			for i4 := range vPortfolio.State.Model.Segments {
 				out.WriteString("<button")
 				out.WriteString(slotScope)
 				out.WriteString("><i style=\"")
-				out.Text(ssr.Style{{Name: "background", Value: props.Segments[i4].Color}}.String())
+				out.Text(ssr.Style{{Name: "background", Value: vPortfolio.State.Model.Segments[i4].Color}}.String())
 				out.WriteString("\"")
 				out.WriteString(slotScope)
 				out.WriteString("></i><span")
 				out.WriteString(slotScope)
 				out.WriteString(">")
-				out.Text(props.Segments[i4].Name)
+				out.Text(vPortfolio.State.Model.Segments[i4].Name)
 				out.WriteString("</span><strong")
 				out.WriteString(slotScope)
 				out.WriteString(">")
-				out.Text(props.Segments[i4].Share)
+				out.Text(vPortfolio.State.Model.Segments[i4].Share)
 				out.WriteString("</strong></button>")
 			}
 			out.WriteString("<!--]--></div>")
@@ -350,7 +332,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 	} else {
 		out.WriteString("<!---->")
 	}
-	if props.Page != "Transactions" {
+	if vPortfolio.State.Model.Page != "Transactions" {
 		var slot9 func(string)
 		slot9 = func(slotScope string) {
 			out.SlotContent()
@@ -360,7 +342,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 			out.WriteString(slotScope)
 			out.WriteString(">")
 			out.Text(func() string {
-				if vWatching() {
+				if vPortfolio.State.Model.Page == "Watchlist" {
 					return "Watchlist"
 				}
 				return "Holdings"
@@ -368,7 +350,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 			out.WriteString("<span class=\"count\"")
 			out.WriteString(slotScope)
 			out.WriteString(">")
-			out.Text(strconv.Itoa(len(vVisible())))
+			out.Text(strconv.Itoa(len(vPortfolio.Visible())))
 			out.WriteString("</span></h2><div class=\"table-actions\"")
 			out.WriteString(slotScope)
 			var slot10 func(string)
@@ -379,10 +361,10 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 				out.WriteString(slotScope)
 				out.WriteString("></i>")
 				out.Text(func() string {
-					if props.Filter == "All" {
+					if vPortfolio.State.Model.Filter == "All" {
 						return "Filter"
 					}
-					return props.Filter
+					return vPortfolio.State.Model.Filter
 				}())
 			}
 			vuetify.VBtn(out, "text", ssr.Attrs{{Name: "class", Value: ssr.ClassString("filter")}}, ssr.Slots{
@@ -399,12 +381,12 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 				{Name: "default", Render: slot11},
 			})
 			out.WriteString("</div></div>")
-			if len(vComparison()) > 0 {
-				provided12 := ssr.NamedSlots[*view2.Spread14]{}
-				items5 := vComparison()
+			if len(vPortfolio.Comparison()) > 0 {
+				provided12 := ssr.NamedSlots[*view2.Spread15]{}
+				items5 := vPortfolio.Comparison()
 				for i5 := range items5 {
-					provided12[items5[i5].Symbol] = func(slotScope string, provided12Props *view2.Spread14) {
-						if props.Hidden {
+					provided12[items5[i5].Symbol] = func(slotScope string, provided12Props *view2.Spread15) {
+						if vPortfolio.State.Model.Hidden {
 							out.SlotContent()
 							out.WriteString("<small")
 							out.WriteString(slotScope)
@@ -428,7 +410,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 						}
 					}
 				}
-				view2.RenderComparisonWith(out, &view2.ComparisonProps{Items: vComparison(), Weekly: (props.Page == "Holdings")}, nil, provided12, ssr.Scope{Slotted: slotScope})
+				view2.RenderComparisonWith(out, &view2.ComparisonProps{Items: vPortfolio.Comparison(), Weekly: (vPortfolio.State.Model.Page == "Holdings")}, nil, provided12, ssr.Scope{Slotted: slotScope})
 			} else {
 				out.WriteString("<!---->")
 			}
@@ -453,9 +435,9 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 				out.WriteString(slotScope)
 				out.WriteString(">Last 7 days</th><th")
 				out.WriteString(slotScope)
-				var slot14 func(string, *view2.Spread15)
+				var slot14 func(string, *view2.Spread16)
 				out.WriteString(">Compare</th></tr></thead>")
-				slot14 = func(slotScope string, slot14Props *view2.Spread15) {
+				slot14 = func(slotScope string, slot14Props *view2.Spread16) {
 					out.SlotContent()
 					out.WriteString("<td")
 					out.WriteString(slotScope)
@@ -518,7 +500,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 					out.WriteString(slotScope)
 					out.WriteString(">")
 					out.Text(func() string {
-						if props.Hidden {
+						if vPortfolio.State.Model.Hidden {
 							return "•••"
 						}
 						return slot14Props.Asset.Units
@@ -529,7 +511,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 					out.WriteString(slotScope)
 					out.WriteString(">")
 					out.Text(func() string {
-						if props.Hidden {
+						if vPortfolio.State.Model.Hidden {
 							return "••••"
 						}
 						return slot14Props.Asset.Value
@@ -545,12 +527,12 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 					out.WriteString(slotScope)
 					out.WriteString("></path></svg></td>")
 				}
-				view2.RenderAssetRowsWith(out, &view2.AssetRowsProps{Items: vVisible(), Compared: props.Compared}, nil, view2.SlotsAssetRows{Render0: slot14}, ssr.Scope{Slotted: slotScope})
+				view2.RenderAssetRowsWith(out, &view2.AssetRowsProps{Items: vPortfolio.Visible()}, nil, view2.SlotsAssetRows{Render0: slot14}, ssr.Scope{Slotted: slotScope})
 			}
 			vuetify.VTable(out, "", ssr.Attrs{{Name: "class", Value: ssr.ClassString("holdings")}}, ssr.Slots{
 				{Name: "default", Render: slot13},
 			})
-			if len(vVisible()) == 0 {
+			if len(vPortfolio.Visible()) == 0 {
 				out.WriteString("<p class=\"empty\"")
 				out.WriteString(slotScope)
 				out.WriteString("> No assets match this view. Try another filter or star an asset in search. </p>")
@@ -603,7 +585,7 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 				out.WriteString(">Amount</th></tr></thead><tbody")
 				out.WriteString(slotScope)
 				out.WriteString("><!--[-->")
-				for i6 := range props.Trades {
+				for i6 := range vPortfolio.State.Model.Trades {
 					out.WriteString("<tr")
 					out.WriteString(slotScope)
 					out.WriteString("><td")
@@ -618,42 +600,42 @@ func RenderDashboardWith(out *ssr.Buffer, props *view1.Portfolio, attrs ssr.Attr
 						out.WriteString(slotScope)
 						out.WriteString("></i>")
 					}
-					vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(props.Trades[i6].Symbol))}}, ssr.Slots{
+					vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(vPortfolio.State.Model.Trades[i6].Symbol))}}, ssr.Slots{
 						{Name: "default", Render: slot20},
 					})
 					out.WriteString("<b")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trades[i6].Symbol)
+					out.Text(vPortfolio.State.Model.Trades[i6].Symbol)
 					out.WriteString("</b></button></td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trades[i6].Date)
+					out.Text(vPortfolio.State.Model.Trades[i6].Date)
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trades[i6].Action)
+					out.Text(vPortfolio.State.Model.Trades[i6].Action)
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
 					out.Text(func() string {
-						if props.Hidden {
+						if vPortfolio.State.Model.Hidden {
 							return "•••"
 						}
-						return props.Trades[i6].Units
+						return vPortfolio.State.Model.Trades[i6].Units
 					}())
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trades[i6].Price)
+					out.Text(vPortfolio.State.Model.Trades[i6].Price)
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
 					out.Text(func() string {
-						if props.Hidden {
+						if vPortfolio.State.Model.Hidden {
 							return "••••"
 						}
-						return props.Trades[i6].Total
+						return vPortfolio.State.Model.Trades[i6].Total
 					}())
 					out.WriteString("</td></tr>")
 				}

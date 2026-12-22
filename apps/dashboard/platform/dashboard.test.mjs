@@ -50,9 +50,17 @@ after(async () => {
 })
 
 async function checkHTML(html) {
-  const state = JSON.parse(html.match(/id="portfolio">(.+?)<\/script>/)[1])
+  const stores = JSON.parse(html.match(/id="pinia-state">(.+?)<\/script>/)[1])
+  const { portfolio: { model: state } } = stores
+  assert.deepEqual(Object.keys(stores.portfolio), ['model'])
+  assert.deepEqual(Object.keys(stores), ['portfolio'])
+  assert.doesNotMatch(html, /id="portfolio"/)
+  for (const key of ['visible', 'heldCount', 'comparison', 'dialog', 'ticker', 'status']) {
+    assert.equal(Object.hasOwn(state, key), false, key)
+  }
   const setup = JSON.parse(html.match(/id="setup-data">(.+?)<\/script>/)?.[1] ?? '{}')
-  const { html: expected, teleports } = await renderPage(state, setup)
+  const { html: expected, teleports, stores: reference } = await renderPage(state, setup)
+  assert.deepEqual(JSON.parse(JSON.stringify(reference)), stores)
   const [actual, destination] = html.split('<div id="app">')[1].split('</div>\n  <div id="comparison-status" role="status" aria-atomic="true">')
   const status = destination.split('</div>\n</body>')[0]
   assert.deepEqual(status ? { '#comparison-status': status } : {}, teleports)
@@ -104,7 +112,7 @@ async function controlledDashboard(t, intercept) {
 
 test('dashboard SSR keeps browser interactions and dialog content out of the server bundle', () => {
   const server = readFileSync(new URL('../dist/server/entry-server.js', import.meta.url), 'utf8')
-  assert.doesNotMatch(server, /DashboardDialog|createPortfolioEdits|useNavigation|usePortfolio\(|Simulated trades last|Download holdings|Search by name or symbol/)
+  assert.doesNotMatch(server, /DashboardDialog|createPortfolioEdits|applySnapshot\$|pruneComparisons\$|useNavigation|usePortfolio\(|Simulated trades last|Download holdings|Search by name or symbol/)
 })
 
 test('embedded dashboard assets use the right encoding and cache policy', async () => {

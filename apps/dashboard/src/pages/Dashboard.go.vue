@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { storeToRefs } from 'pinia'
 import { VAvatar, VBtn, VCard, VChip, VTable } from 'vuetify/components'
 import AssetRows from '../components/AssetRows.go.vue'
 import Comparison from '../components/Comparison.go.vue'
-import type { Portfolio } from '../core/portfolio.go'
+import { usePortfolioStore } from '../stores/portfolio.go'
 
-const p = defineProps<Portfolio>()
-const emit$ = defineEmits<{
+const portfolio = usePortfolioStore()
+const { model, heldCount, visible, comparison } = storeToRefs(portfolio)
+const emit = defineEmits<{
   menu: []
   navigate: [page: string, filter?: string]
   open: [dialog: 'profile' | 'search' | 'notifications' | 'trade' | 'allocation' | 'filter']
@@ -19,25 +20,15 @@ const emit$ = defineEmits<{
   export: []
 }>()
 const pages = ['Overview', 'Holdings', 'Watchlist', 'Transactions']
-const overview = computed(() => p.page === 'Overview')
-const watching = computed(() => p.page === 'Watchlist')
-const positions = computed(() => p.assets.filter((item) => item.units !== '0'))
-const comparison = computed(() => p.positions.filter((item) => p.compared.includes(item.symbol)))
-const visible = computed(() =>
-  p.assets.filter(
-    (item) =>
-      (watching.value ? item.watched : item.units !== '0') && (p.filter === 'All' || item.group === p.filter),
-  ),
-)
 </script>
 
 <template>
-  <div :class="['dashboard', { 'drawer-open': drawer, private: hidden }]">
+  <div :class="['dashboard', { 'drawer-open': model.drawer, private: model.hidden }]">
     <button
-      v-if="drawer"
+      v-if="model.drawer"
       class="scrim"
       aria-label="Close navigation"
-      @click="emit$('menu')"
+      @click="emit('menu')"
     ></button>
     <aside class="rail">
       <div class="brand">
@@ -51,9 +42,9 @@ const visible = computed(() =>
         <button
           v-for="name in pages"
           :key="name"
-          :class="['nav-item', { current: page === name }]"
-          :aria-current="page === name ? 'page' : 'false'"
-          @click="emit$('navigate', name)"
+          :class="['nav-item', { current: model.page === name }]"
+          :aria-current="model.page === name ? 'page' : 'false'"
+          @click="emit('navigate', name)"
         >
           <i :class="['ico', name]"></i>{{ name }}
         </button>
@@ -67,7 +58,7 @@ const visible = computed(() =>
         </div>
       </div>
       <div class="contours"></div>
-      <button class="profile" @click="emit$('open', 'profile')">
+      <button class="profile" @click="emit('open', 'profile')">
         <VAvatar class="person">JD</VAvatar>
         <span><b>Jamie Davis</b><small>Personal account</small></span
         ><i class="ico settings"></i>
@@ -79,66 +70,66 @@ const visible = computed(() =>
           variant="text"
           class="mobile-menu square"
           aria-label="Open navigation"
-          @click="emit$('menu')"
+          @click="emit('menu')"
           ><i class="ico menu"></i
         ></VBtn>
         <div>
-          <h1>{{ page }}</h1>
+          <h1>{{ model.page }}</h1>
           <p>June 30, 2025</p>
         </div>
         <div class="actions">
-          <VBtn variant="text" class="search" aria-label="Search assets" @click="emit$('open', 'search')"
+          <VBtn variant="text" class="search" aria-label="Search assets" @click="emit('open', 'search')"
             ><i class="ico magnify"></i><span>Search assets</span><kbd>⌘ K</kbd></VBtn
           >
           <VBtn
             variant="text"
             class="square bell"
             aria-label="Notifications"
-            @click="emit$('open', 'notifications')"
+            @click="emit('open', 'notifications')"
           >
-            <i class="ico notify"></i><b v-if="unread"></b>
+            <i class="ico notify"></i><b v-if="model.unread"></b>
           </VBtn>
           <VBtn
             variant="flat"
             class="primary-btn"
             aria-label="Add transaction"
-            @click="emit$('open', 'trade')"
+            @click="emit('open', 'trade')"
             ><i class="ico plus"></i><span>Add transaction</span></VBtn
           >
         </div>
       </header>
-      <section v-if="overview" class="summary" aria-label="Performance">
+      <section v-if="model.page === 'Overview'" class="summary" aria-label="Performance">
         <VCard variant="flat" class="panel balance">
           <div class="total-label">
             Total balance<button
-              :aria-label="hidden ? 'Show balances' : 'Hide balances'"
-              @click="emit$('privacy')"
+              :aria-label="model.hidden ? 'Show balances' : 'Hide balances'"
+              @click="emit('privacy')"
             >
-              <i :class="['ico', hidden ? 'reveal' : 'eye']"></i>
+              <i :class="['ico', model.hidden ? 'reveal' : 'eye']"></i>
             </button>
           </div>
           <div class="balance-main">
-            <h2>{{ hidden ? '••••••' : balance }}</h2>
+            <h2>{{ model.hidden ? '••••••' : model.balance }}</h2>
           </div>
-          <div v-if="trend" class="returns">
-            <VChip class="change positive" variant="flat"><i class="ico up"></i>{{ trend.percent }}</VChip>
-            <strong v-if="!hidden">{{ trend.gain }}</strong
-            ><span>{{ trend.period }}</span>
+          <div v-if="model.trend" class="returns">
+            <VChip class="change positive" variant="flat"><i class="ico up"></i>{{ model.trend.percent }}</VChip>
+            <strong v-if="!model.hidden">{{ model.trend.gain }}</strong
+            ><span>{{ model.trend.period }}</span>
           </div>
           <div class="periods" aria-label="Performance period">
             <button
-              v-for="range in ranges"
+              v-for="range in model.ranges"
               :key="range"
-              :aria-pressed="selectedRange === range"
-              @click="emit$('range', range)"
+              :aria-pressed="model.selectedRange === range"
+              @click="emit('range', range)"
             >
               {{ range }}
             </button>
           </div>
-          <div v-if="trend" class="chart">
+          <div v-if="model.trend" class="chart">
             <div class="axis">
-              <div v-for="tick in trend.ticks" :key="tick">
-                <span>{{ hidden ? '•••' : tick }}</span>
+              <div v-for="tick in model.trend.ticks" :key="tick">
+                <span>{{ model.hidden ? '•••' : tick }}</span>
               </div>
             </div>
             <div class="plot">
@@ -154,9 +145,9 @@ const visible = computed(() =>
                     <stop offset="100%" stop-color="#16af83" stop-opacity=".015" />
                   </linearGradient>
                 </defs>
-                <path :d="trend.fill" fill="url(#wash)" />
+                <path :d="model.trend.fill" fill="url(#wash)" />
                 <path
-                  :d="trend.path"
+                  :d="model.trend.path"
                   fill="none"
                   stroke="#069870"
                   stroke-width="2.6"
@@ -165,15 +156,15 @@ const visible = computed(() =>
                   vector-effect="non-scaling-stroke"
                 />
               </svg>
-              <span class="endpoint" :style="{ top: trend.end }"></span>
+              <span class="endpoint" :style="{ top: model.trend.end }"></span>
               <div class="dates">
-                <span v-for="label in trend.dates" :key="label">{{ label }}</span>
+                <span v-for="label in model.trend.dates" :key="label">{{ label }}</span>
               </div>
             </div>
           </div>
           <div v-else class="chart chart-missing">
             <p role="status">Performance chart unavailable for this period.</p>
-            <button type="button" @click="emit$('retryChart')">Retry chart</button>
+            <button type="button" @click="emit('retryChart')">Retry chart</button>
           </div>
         </VCard>
         <VCard variant="flat" class="panel allocation">
@@ -183,21 +174,21 @@ const visible = computed(() =>
               variant="text"
               class="small-icon"
               aria-label="Allocation details"
-              @click="emit$('open', 'allocation')"
+              @click="emit('open', 'allocation')"
               ><i class="ico expand"></i
             ></VBtn>
           </div>
-          <div class="ring" :style="{ background: donut }">
+          <div class="ring" :style="{ background: model.donut }">
             <div>
-              <strong>{{ positions.length }}</strong
+              <strong>{{ heldCount }}</strong
               ><span>Assets</span>
             </div>
           </div>
           <div class="legend">
             <button
-              v-for="segment in segments"
+              v-for="segment in model.segments"
               :key="segment.name"
-              @click="segment.name === 'Cash' ? emit$('open', 'allocation') : emit$('navigate', 'Holdings', segment.name)"
+              @click="segment.name === 'Cash' ? emit('open', 'allocation') : emit('navigate', 'Holdings', segment.name)"
             >
               <i :style="{ background: segment.color }"></i><span>{{ segment.name }}</span
               ><strong>{{ segment.share }}</strong>
@@ -205,16 +196,16 @@ const visible = computed(() =>
           </div>
         </VCard>
       </section>
-      <VCard v-if="page !== 'Transactions'" variant="flat" class="panel ledger">
+      <VCard v-if="model.page !== 'Transactions'" variant="flat" class="panel ledger">
         <div class="section-title ledger-top">
           <h2>
-            {{ watching ? 'Watchlist' : 'Holdings' }}<span class="count">{{ visible.length }}</span>
+            {{ model.page === 'Watchlist' ? 'Watchlist' : 'Holdings' }}<span class="count">{{ visible.length }}</span>
           </h2>
           <div class="table-actions">
-            <VBtn variant="text" class="filter" @click="emit$('open', 'filter')"
-              ><i class="ico sliders"></i>{{ filter === 'All' ? 'Filter' : filter }}</VBtn
+            <VBtn variant="text" class="filter" @click="emit('open', 'filter')"
+              ><i class="ico sliders"></i>{{ model.filter === 'All' ? 'Filter' : model.filter }}</VBtn
             >
-            <VBtn variant="text" class="export" @click="emit$('export')"
+            <VBtn variant="text" class="export" @click="emit('export')"
               ><i class="ico download"></i>Export</VBtn
             >
           </div>
@@ -222,12 +213,12 @@ const visible = computed(() =>
         <Comparison
           v-if="comparison.length > 0"
           :items="comparison"
-          :weekly="page === 'Holdings'"
-          @remove="emit$('compare', $event)"
-          @clear="emit$('clearComparison')"
+          :weekly="model.page === 'Holdings'"
+          @remove="emit('compare', $event)"
+          @clear="emit('clearComparison')"
         >
           <template v-for="position in comparison" #[position.symbol]="{ amount, down }">
-            <small v-if="hidden">Position change · •••</small>
+            <small v-if="model.hidden">Position change · •••</small>
             <small v-else-if="position.units === 0">No position</small>
             <small v-else :class="{ red: down }">Position change · {{ amount }}</small>
           </template>
@@ -247,9 +238,8 @@ const visible = computed(() =>
           <AssetRows
             v-slot="{ asset, selected }"
             :items="visible"
-            :compared="compared"
-            @open="emit$('asset', $event)"
-            @compare="emit$('compare', $event)"
+            @open="emit('asset', $event)"
+            @compare="emit('compare', $event)"
           >
             <td>
               <button :class="['asset', { selected }]">
@@ -266,9 +256,9 @@ const visible = computed(() =>
                 ><i :class="['ico', asset.down ? 'down' : 'up']"></i>{{ asset.change }}</VChip
               >
             </td>
-            <td>{{ hidden ? '•••' : asset.units }}</td>
+            <td>{{ model.hidden ? '•••' : asset.units }}</td>
             <td>
-              <strong>{{ hidden ? '••••' : asset.value }}</strong>
+              <strong>{{ model.hidden ? '••••' : asset.value }}</strong>
             </td>
             <td>
               <svg :class="['spark', { loss: asset.down }]" viewBox="0 0 106 32" aria-hidden="true">
@@ -284,7 +274,7 @@ const visible = computed(() =>
       <VCard v-else variant="flat" class="panel ledger">
         <div class="section-title ledger-top">
           <h2>Transaction history</h2>
-          <VBtn variant="text" class="export" @click="emit$('export')"
+          <VBtn variant="text" class="export" @click="emit('export')"
             ><i class="ico download"></i>Export</VBtn
           >
         </div>
@@ -300,7 +290,7 @@ const visible = computed(() =>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="trade in trades" :key="trade.id" @click="emit$('asset', trade.symbol)">
+            <tr v-for="trade in model.trades" :key="trade.id" @click="emit('asset', trade.symbol)">
               <td>
                 <button class="asset">
                   <VAvatar :class="['token', trade.symbol]"><i></i></VAvatar><b>{{ trade.symbol }}</b>
@@ -308,9 +298,9 @@ const visible = computed(() =>
               </td>
               <td>{{ trade.date }}</td>
               <td>{{ trade.action }}</td>
-              <td>{{ hidden ? '•••' : trade.units }}</td>
+              <td>{{ model.hidden ? '•••' : trade.units }}</td>
               <td>{{ trade.price }}</td>
-              <td>{{ hidden ? '••••' : trade.total }}</td>
+              <td>{{ model.hidden ? '••••' : trade.total }}</td>
             </tr>
           </tbody>
         </VTable>

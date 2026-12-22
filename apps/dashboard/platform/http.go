@@ -13,18 +13,31 @@ import (
 
 	assets "vue-go-ssr/apps/dashboard"
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
+	stores "vue-go-ssr/apps/dashboard/dist-go/stores"
 	"vue-go-ssr/apps/dashboard/platform/render"
 	static "vue-go-ssr/go/assets"
 	"vue-go-ssr/go/data"
+	"vue-go-ssr/go/pinia"
+	"vue-go-ssr/go/ssr"
 )
 
 type loader func(context.Context, core.PortfolioQuery) (*core.Portfolio, error)
 
 func dashboard(load loader) (*http.ServeMux, error) {
-	return dashboardWithClient(load, nil)
+	return dashboardWithClient(func(ctx context.Context, _ *data.Client, root *pinia.Root, q *core.PortfolioQuery) (*stores.PortfolioStoreState, error) {
+		model, err := load(ctx, *q)
+		if err != nil || model == nil {
+			return nil, err
+		}
+		state := &stores.PortfolioStoreState{Model: model}
+		stores.SeedPortfolioStore(root, state)
+		return state, nil
+	}, nil)
 }
 
-func dashboardWithClient(load loader, upstream *data.Client) (*http.ServeMux, error) {
+type initializer func(context.Context, *data.Client, *pinia.Root, *core.PortfolioQuery) (*stores.PortfolioStoreState, error)
+
+func dashboardWithClient(initialize initializer, upstream *data.Client) (*http.ServeMux, error) {
 	client, err := fs.Sub(assets.Files, "dist/client")
 	if err != nil {
 		return nil, err
@@ -68,11 +81,17 @@ func dashboardWithClient(load loader, upstream *data.Client) (*http.ServeMux, er
 			http.Error(w, "unknown chart range or filter", http.StatusBadRequest)
 			return
 		}
-		state, err := load(r.Context(), core.PortfolioQuery{Page: page, Range: period})
+		var out ssr.Buffer
+		initial, err := initialize(r.Context(), upstream, &out.Pinia, &core.PortfolioQuery{Page: page, Range: period})
 		if r.Context().Err() != nil {
 			return
 		}
-		if err != nil || state == nil || state.Page != page || state.SelectedRange != period ||
+		if err != nil || initial == nil || initial.Model == nil {
+			unavailable(w, err)
+			return
+		}
+		state := initial.Model
+		if state.Page != page || state.SelectedRange != period ||
 			len(state.Positions) == 0 || len(state.Assets) != len(state.Positions) {
 			unavailable(w, err)
 			return
@@ -95,7 +114,7 @@ func dashboardWithClient(load loader, upstream *data.Client) (*http.ServeMux, er
 			}
 			state.Compared = symbols
 		}
-		doc, err := render.Page(r.Context(), upstream, state)
+		doc, err := render.Page(r.Context(), upstream, &out)
 		if r.Context().Err() != nil {
 			return
 		}
@@ -112,14 +131,14 @@ func dashboardWithClient(load loader, upstream *data.Client) (*http.ServeMux, er
 			}
 			setup = `<script type="application/json" id="setup-data">` + string(raw) + `</script>`
 		}
-		payload, err := json.Marshal(state)
+		payload, err := json.Marshal(doc.Stores)
 		if err != nil {
 			http.Error(w, "cannot prepare public state", 500)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// encoding/json escapes <, > and & by default, including </script>.
-		fmt.Fprint(w, before, `<script type="application/json" id="portfolio">`, string(payload),
+		fmt.Fprint(w, before, `<script type="application/json" id="pinia-state">`, string(payload),
 			`</script>`, setup, mount, doc.HTML, status, doc.Status, after)
 	})
 	return mux, nil

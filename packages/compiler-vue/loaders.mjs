@@ -21,6 +21,9 @@ export function loaderEdits(source, filename) {
       if (fn.body.end === decl.end) js.appendLeft(decl.end, end)
       else js.overwrite(fn.body.end, decl.end, end)
     },
+    initialize(fn) {
+      js.appendLeft(fn.body.start + 1, `\nconst ${ctx} = ${routine}.createContext()\n`)
+    },
     call(node) {
       const fn = node.callee
       js.overwrite(fn.start, fn.end, routine + '.run')

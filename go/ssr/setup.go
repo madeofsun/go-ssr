@@ -57,6 +57,8 @@ func (b *Buffer) Capture(component string, render func(failed bool)) {
 	defer b.EnterSetup(component)()
 	s := b.request
 	redirect, slots, targets, results := b.redirect, b.slotState, b.targets, s.results
+	stores := b.Pinia
+	b.Pinia = stores.Fork()
 	var staged strings.Builder
 	b.redirect, b.targets, s.results = &staged, nil, nil
 	b.markers = slices.Clone(b.markers)
@@ -65,6 +67,7 @@ func (b *Buffer) Capture(component string, render func(failed bool)) {
 	b.redirect, b.targets, s.results = redirect, targets, results
 	if b.Err() != nil {
 		b.slotState = slots
+		b.Pinia = stores
 		if s.ctx.Err() != nil || errors.Is(s.err, context.Canceled) {
 			return
 		}

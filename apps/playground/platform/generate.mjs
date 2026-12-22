@@ -13,6 +13,7 @@ runGenerator(() => {
     packageName: 'vueApp',
     importPath: 'vue-go-ssr/apps/playground/dist-go',
     modules: {
+      'src/stores/counter.go.ts': read('src/stores/counter.go.ts'),
       'src/core/reading.go.ts': read('src/core/reading.go.ts'),
       'src/utils/format.go.ts': read('src/utils/format.go.ts'),
     },

@@ -37,6 +37,7 @@ and plain `.vue` for [browser-only components](#client-only-components) inside
 | --- | --- | --- |
 | `pages/` | Compose a complete screen | [ReadingListPage.go.vue](apps/playground/src/pages/ReadingListPage.go.vue) |
 | `components/` | Render parts of a screen, including client-only widgets | [AssetRows.go.vue](apps/dashboard/src/components/AssetRows.go.vue) |
+| `stores/` | Share Pinia state across components | [counter.go.ts](apps/playground/src/stores/counter.go.ts), [portfolio.go.ts](apps/dashboard/src/stores/portfolio.go.ts) |
 | `composables/` | Keep Vue composables that use reactivity or lifecycle hooks | [useNavigation.client.ts](apps/dashboard/src/composables/useNavigation.client.ts), [useChartTooltip.client.ts](apps/dashboard/src/composables/useChartTooltip.client.ts) |
 | `core/` | Define domain models, queries and loaders | [portfolio.go.ts](apps/dashboard/src/core/portfolio.go.ts) |
 | `utils/` | Format values and build display data | [format.go.ts](apps/playground/src/utils/format.go.ts), [portfolioView.ts](apps/dashboard/src/utils/portfolioView.ts) |
@@ -146,14 +147,17 @@ run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 
 [App.go.vue](apps/dashboard/src/App.go.vue) connects the shared
 [dashboard page](apps/dashboard/src/pages/Dashboard.go.vue) to browser
-handlers through named Vue events. Both servers render the same initial
-state. The browser adds interactions during hydration.
+handlers through named Vue events. The page, rows, dialogs and composables
+read the same [Pinia store](apps/dashboard/src/stores/portfolio.go.ts).
+It owns the latest portfolio, page, filter, privacy setting and selected
+symbols. The table and CSV export share its `visible` getter. See
+[Pinia stores](#pinia-stores) for how Go supplies the initial data.
 
 To follow a simulated purchase, start in
 [TradeForm.vue](apps/dashboard/src/components/dialogs/TradeForm.vue).
 The form displays a quote and emits the same validated order on save.
 [DashboardDialog.vue](apps/dashboard/src/components/DashboardDialog.vue)
-forwards the order to `trade$` in the root. The root records the edit and
+forwards the order to `trade` in the root. The root records the edit and
 navigates to Transactions. The dialog and its children run inside `ClientOnly`.
 Closing the form resets the quantity while the root remembers the ticker.
 
@@ -238,12 +242,14 @@ The [HTTP handler](apps/dashboard/platform/http.go) loads once before rendering
 with the incoming request context.
 
 ```go
-state, err := core.LoadDashboard(r.Context(), client, &core.PortfolioQuery{
+var out ssr.Buffer
+initial, err := stores.InitializePortfolioStore(r.Context(), client, &out.Pinia, &core.PortfolioQuery{
     Page: "Overview", Range: "6M",
 })
 ```
 
-The [Go client](go/data/client.go) sends only declared parameters. It decodes
+After a successful load, `initial.Model` holds the portfolio shared by the page
+and its child components. The [Go client](go/data/client.go) sends only declared parameters. It decodes
 the response into fresh generated structs, with a 2 MiB limit, no redirects and
 a three-second transport timeout. The shorter loader deadlines apply to
 each query. The SSR server applies the URL filter and
@@ -657,7 +663,7 @@ Regular TypeScript files and browser handlers can use JavaScript APIs and Vite t
   mutation restrictions regardless of TypeScript's optional `readonly` annotations.
   Class declarations, class expressions and constructor calls are forbidden.
   Put behavior in separate functions.
-- Declare events with `const emit$ = defineEmits<T>()` and call `emit$(...)` in
+- Declare events with `const emit = defineEmits<T>()` and call `emit(...)` in
   [browser handlers](#browser-handlers-in-shared-components) or directly in the template.
 - Supported values include strings, booleans, numbers, records, arrays of records or scalars
   and optional fields. Only records can be nullable. The compiler maps TypeScript numbers to Go
@@ -684,59 +690,164 @@ Regular TypeScript files and browser handlers can use JavaScript APIs and Vite t
   Run `npm run typecheck` for Vue's full type checks and `npm run test:compiler`
   for [executable setup tests and rejection cases](packages/compiler-vue/setup.test.mjs).
 
+### Pinia stores
+
+Use a store when multiple components need the same state. For example, the
+[playground counter](apps/playground/src/components/Counter.go.vue) logs
+two minutes and the [reading page](apps/playground/src/pages/ReadingListPage.go.vue)
+updates its progress bar. Both call `useCounterStore()`. The parent keeps
+its display settings local.
+
+Put one [Pinia Setup Store](https://pinia.vuejs.org/core-concepts/#setup-stores)
+in each `src/stores/*.go.ts` file and register it in the generator's `modules`
+map. Use a unique literal ID. The compiler rejects Option Stores.
+
+```ts
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+
+export const useCounterStore = defineStore('counter', () => {
+  const count = ref(0)
+  const minutes = computed(() => count.value * 2)
+  const reachedGoal = computed(() => minutes.value >= 10)
+
+  const increment = $clientOnly(() => {
+    count.value++
+  })
+
+  return { count, minutes, reachedGoal, increment }
+})
+```
+
+- Initialize every state ref. Use an explicit type for empty arrays,
+  nullable records and object literals, as in `ref<Book[]>([])` or
+  `ref<Book | null>(null)`. Return every binding once using shorthand.
+- Write pure synchronous getters with `computed`. A getter can read an
+  earlier getter. Go evaluates each on first access and caches the result
+  for that render.
+- Wrap each browser action in `$clientOnly` as shown for `increment`.
+  Both server builds remove those functions and their exclusive imports.
+  Browser events can mutate refs.
+- Bind the store in component setup. Pinia unwraps refs on the store.
+  To destructure reactively, use `const { model, visible } = storeToRefs(portfolio)`
+  as in [Dashboard.go.vue](apps/dashboard/src/pages/Dashboard.go.vue).
+  Read `model.value.page` in script and `model.page` in the template.
+
+```vue
+<script setup lang="ts">
+import { useCounterStore } from '../stores/counter.go'
+
+const counter = useCounterStore()
+</script>
+
+<template>
+  <button @click="counter.increment">{{ counter.minutes }} minutes</button>
+</template>
+```
+
+The [compiler](packages/compiler-vue/pinia.mjs) generates a typed
+[Go store](apps/playground/dist-go/stores/counter.ts.go) with a call to the
+[Pinia runtime](go/pinia/pinia.go). The render buffer owns one root. Multiple
+components share a store within that render. Concurrent requests have
+independent state and getter caches. A failed component boundary discards
+stores first used in its abandoned subtree.
+
+#### Loading a store before rendering
+
+The [portfolio store](apps/dashboard/src/stores/portfolio.go.ts) returns
+a shared `initialize` action alongside its state, getters and browser actions.
+
+```ts
+async function initialize(query: PortfolioQuery) {
+  const next = await loadDashboard(query)
+  if (!next) return false
+  model.value = next
+  return true
+}
+```
+
+Await one imported shared loader. Put parallel queries, timeouts and
+recovery in that loader. Assign the result directly with
+`model.value = await load(query)`, or stage it as above and assign the
+result or its fields to one or more refs. Write each ref at most once.
+An optional rejection guard must precede all writes.
+
+The [Go handler](apps/dashboard/platform/http.go) calls the generated
+[InitializePortfolioStore](apps/dashboard/dist-go/stores/portfolio.ts.go)
+with the request context. A rejected result returns `pinia.ErrRejected`.
+Rejection, loader errors and cancellation leave the root unchanged so the
+caller can retry. Each store can be initialized once successfully. The first
+store read closes initialization for the entire root. Components cannot
+invoke `initialize` or mutate state during SSR.
+
+After a successful render, `out.Pinia.State()` contains the public state
+of the stores actually used. Go serializes it once with `encoding/json`
+into the `pinia-state` script. Exclude secrets from the state types.
+[Browser startup](apps/dashboard/platform/entry-client.ts) restores
+`pinia.state.value` before component setup, following
+[Pinia's SSR hydration guidance](https://pinia.vuejs.org/ssr/#state-hydration).
+Hydration skips the loader. On the client-only route the browser awaits
+`portfolio.initialize(query)` before mounting. Vite supplies the loader's
+routine context. Pinia plugins and subscriptions are outside the shared subset.
+
 ### Browser handlers in shared components
 
-A trailing `$` marks a top-level function or variable as browser-only in
-`*.go.vue` and `*.go.ts`. Keep the initial render in the shared subset.
-The [playground counter](apps/playground/src/components/Counter.go.vue)
-renders a count and minutes in Go. After hydration, clicking the button
-updates the same refs and emits a typed event to the
-[parent](apps/playground/src/pages/ReadingListPage.go.vue).
-
-In both shared and client-only Vue components, bind `defineEmits` to a
-separate top-level `const emit$` in `<script setup>`. The compiler rejects
-standalone calls, other binding names and `$emit` in scripts and templates.
-Shared components require a type-only declaration. For an inline handler,
-see `@click="emit$('clear')"` in [Comparison.go.vue](apps/dashboard/src/components/Comparison.go.vue).
+Declare a browser handler with `const increment = $clientOnly(() => { ... })`
+in `*.go.ts` or `<script setup>` in `*.go.vue`. This compile-time macro needs
+no import. Vite unwraps the callback without running it. The function keeps
+its parameter and return types. Go and the Node reference build omit the
+entire declaration and its exclusive imports.
+Both apps include [the macro declaration](packages/runtime/macros.d.ts)
+through `@vue-go/runtime/macros` in `tsconfig.json`.
 
 ```vue
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
 const props = defineProps<{ initial: number }>()
-const emit$ = defineEmits<{ change: [value: number] }>()
+const emit = defineEmits<{ change: [value: number] }>()
 const count = ref(props.initial)
 const doubled = computed(() => count.value * 2)
+const history = new Map<number, Date>()
 
-function increment$() {
+const increment = $clientOnly(() => {
   count.value++
-  emit$('change', count.value)
-}
+  history.set(count.value, new Date())
+  emit('change', count.value)
+})
 </script>
 
 <template>
-  <button @click="increment$">{{ count }} sprints · {{ doubled }} min</button>
+  <button @click="increment">{{ count }} sprints · {{ doubled }} min</button>
 </template>
 ```
 
-- The [compiler](packages/compiler-vue/browser.mjs) follows references from
-  setup and render expressions. A path such as `template → total → increment$`
-  fails compilation. An unmarked function used by both sides must obey the
-  shared rules, including the restriction on writes during SSR.
-- Event expressions, browser lifecycle callbacks such as `onMounted` and the
-  default slot of `ClientOnly` can use ordinary TypeScript, browser APIs and
-  JS libraries. The compiler also infers browser-only functions when all
-  uses are in these paths. Use the suffix to make this intent explicit and
-  prevent later callers from moving a function into SSR.
-- An unmarked top-level initializer runs during SSR. Declare browser state
-  separately, for example `const history$ = new Map<number, Date>()`. This
-  runs during browser setup, before hydration finishes. Wait for `onMounted`
-  or an event to change state that affects the initial HTML. Keep browser
-  `await` inside an async function.
-- Go and the Node reference build remove browser-only code and its exclusive
-  imports before module resolution. A mixed import keeps its shared bindings.
-  Side-effect-only imports remain shared. Server-only imports are forbidden in
-  browser code. Vue keeps the original handlers and reactivity in the browser.
+- **Variables follow their uses.** In this example `count` contributes to
+  the HTML, so it stays shared. Only `increment` uses `history`, so its
+  initializer runs exclusively in the browser. The same rule applies to
+  [dashboard composables](apps/dashboard/src/App.go.vue) and their imports.
+  Destructured bindings share one initializer. A shared use of any field
+  keeps the whole declaration in SSR.
+- **Functions declare their boundary.** Pass one inline arrow or function
+  expression to `$clientOnly`. Async callbacks work too. Use a separate
+  top-level `const` for each handler, or declare it inside a
+  [Pinia Setup Store](#pinia-stores). Unwrapped functions follow the shared
+  rules. The [compiler](packages/compiler-vue/browser.mjs) rejects shared
+  access such as `template → total → increment`. It also rejects trailing
+  `$` names and standalone `$clientOnly()` calls.
+- **Events use plain names.** In shared and client-only Vue components,
+  bind `defineEmits` to a separate top-level `const emit` in `<script setup>`.
+  Shared components require a type-only declaration. Use
+  `@click="emit('clear')"` as in [Comparison.go.vue](apps/dashboard/src/components/Comparison.go.vue).
+  Vue's `$emit` shorthand remains forbidden.
+- Inline event handlers, browser lifecycle callbacks such as `onMounted` and
+  the default slot of `ClientOnly` already run in the browser. They need no
+  marker. Ordinary `.vue` widgets and `.client.ts` modules use plain TypeScript.
+- Browser-only initializers run during setup, before hydration finishes.
+  Wait for `onMounted` or an event to change state that affects the initial HTML.
+  Keep browser `await` inside an async function. Unused declarations still
+  undergo shared validation. Side-effect-only imports remain shared and
+  server-only imports are forbidden in browser code.
 
 ### Lazy computed values and immediate watchers
 
@@ -915,8 +1026,8 @@ rating in [BookRow.go.vue](apps/playground/src/components/BookRow.go.vue) for a 
 
 | Module | Examples | Allowed project imports |
 | --- | --- | --- |
-| Native shared | `App.go.vue`, `reading.go.ts` | Other registered native sources, supported Vue APIs, paired runtime helpers and the [Vuetify subset](#native-vuetify-subset) |
-| [Browser-only bindings](#browser-handlers-in-shared-components) | `increment$`, `history$` | Shared and client modules, browser dependencies |
+| Native shared | `App.go.vue`, `reading.go.ts` | Other registered native sources, supported Vue APIs, [Pinia stores](#pinia-stores), paired runtime helpers and the [Vuetify subset](#native-vuetify-subset) |
+| [Browser-only bindings](#browser-handlers-in-shared-components) | `increment`, `history` | Shared and client modules, browser dependencies |
 | [Browser-only Vue](#client-only-components) | `DashboardDialog.vue`, `PrintList.vue` | Shared and client modules, browser dependencies and other plain Vue components within this subtree |
 | Ordinary shared JS | `app.ts` | Shared modules including native sources and ordinary JS libraries |
 | Client only | `entry-client.ts`, `*.client.ts`, `client/` | Shared and client modules, browser dependencies |
@@ -967,8 +1078,8 @@ defineProps<{ listTitle: string }>()
 - In a shared `.go.vue` file, use a relative default import and render the
   plain component as a tag in the default slot of the [runtime wrapper](packages/runtime/ClientOnly.go.vue).
   A plain component can have its own plain Vue children, browser libraries and
-  reactive state. Only the [emitter binding](#browser-handlers-in-shared-components)
-  requires the `$` suffix here. Plain components need no registration in `generate.mjs`.
+  reactive state. Use the same [emitter binding](#browser-handlers-in-shared-components)
+  as in shared components. Plain components need no registration in `generate.mjs`.
 - The [compiler](packages/compiler-vue/browser.mjs) rejects references to that
   component in shared markup, `#fallback`, scripts and event expressions.
   The [Vite plugin](packages/compiler-vue/vite.mjs) also checks the resolved
@@ -1103,7 +1214,7 @@ or `v-model`. A missing optional string renders empty content.
 - [Browser tests](tests/hydration.test.mjs) compare both HTTP responses to live Vue
   output. They check that only the client-only fallback is replaced after hydration,
   then exercise the filter, form controls, print action, scoped styles and the
-  counter's emitted events and parent progress bar. They also check that script-like text remains
+  shared Pinia counter and parent progress bar. They also check that script-like text remains
   data. The fixtures cover missing, null and empty authors, an empty list, escaped
   attributes, Unicode and large string IDs.
 

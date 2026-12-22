@@ -22,6 +22,12 @@ export function publicState({ books = [] }: { books?: readonly BookInput[] }): R
   }
 }
 
-export function render(state: ReadingList): Promise<string> {
-  return renderToString(createApp(state))
+export async function renderPage(state: ReadingList) {
+  const { app, pinia } = createApp(state)
+  const html = await renderToString(app)
+  return { html, stores: pinia.state.value }
+}
+
+export async function render(state: ReadingList) {
+  return (await renderPage(state)).html
 }

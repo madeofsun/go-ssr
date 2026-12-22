@@ -1,21 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { useCounterStore } from '../stores/counter.go'
 
-const props = defineProps<{ initial: number }>()
-const emit$ = defineEmits<{ change: [value: number] }>()
-const count = ref(props.initial)
-const doubled = computed(() => count.value * 2)
-
-function increment$() {
-  count.value++
-  emit$('change', count.value)
-}
+const counter = useCounterStore()
 </script>
 
 <template>
   <div class="counter">
-    <output aria-live="polite">{{ count }} {{ count === 1 ? 'sprint' : 'sprints' }} · {{ doubled }} min</output>
-    <button type="button" @click="increment$">Log 2 minutes</button>
+    <output aria-live="polite">{{ counter.count }} {{ counter.count === 1 ? 'sprint' : 'sprints' }} · {{ counter.minutes }} min</output>
+    <button type="button" @click="counter.increment">Log 2 minutes</button>
   </div>
 </template>
 

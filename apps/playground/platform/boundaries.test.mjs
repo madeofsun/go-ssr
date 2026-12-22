@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { build } from 'vite'
@@ -11,8 +11,11 @@ async function bundle(t, side, files) {
   // Keep the temporary Vite app under the playground so its Vue runtime resolves.
   const root = mkdtempSync(join(import.meta.dirname, '.vue-boundary-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
-  mkdirSync(join(root, 'src'))
-  for (const [file, source] of Object.entries(files)) writeFileSync(join(root, 'src', file), source)
+  for (const [file, source] of Object.entries(files)) {
+    const target = join(root, 'src', file)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, source)
+  }
   const entry = join(root, 'src', 'entry-' + side + '.ts')
   const boundaries = vueGoBoundaries()
   const result = await build({
@@ -91,8 +94,8 @@ test('plain Vue components and their nested dependencies stay in the ClientOnly 
   assert.match(client, /browser-toolbar/)
   assert.match(client, /browser-label/)
   await assert.rejects(bundle(t, 'client', { ...widgets,
-    'Toolbar.vue': `<script setup>const emit = defineEmits(['save'])</script><template><button/></template>`,
-  }), /Toolbar\.vue:\d+:\d+: defineEmits requires a separate const emit\$/)
+    'Toolbar.vue': `<script setup>const emit$ = defineEmits(['save'])</script><template><button/></template>`,
+  }), /Toolbar\.vue:\d+:\d+: defineEmits requires a separate const emit/)
   await assert.rejects(bundle(t, 'client', { ...widgets,
     'Toolbar.vue': `<template><button @click="$emit('save')"/></template>`,
   }), /Toolbar\.vue:\d+:\d+: \$emit is forbidden/)
@@ -107,14 +110,25 @@ test('plain Vue components and their nested dependencies stay in the ClientOnly 
 })
 
 for (const side of ['server', 'client']) {
-  test(`Vite ${side} enforces emit$ before stripping shared event handlers`, async t => {
+  test(`Vite ${side} enforces emit before stripping shared event handlers`, async t => {
     const buildPage = source => bundle(t, side, {
       [`entry-${side}.ts`]: "export { default } from './Page.go.vue'",
       'Page.go.vue': source,
     })
+    await assert.rejects(buildPage(`<script setup lang="ts">function save() { $clientOnly() }</script>
+      <template><button @click="save"/></template>`), /requires one inline function/)
     const bare = '<script setup lang="ts">defineEmits<{ save: [] }>()</script><template><p/></template>'
-    await assert.rejects(buildPage(bare), /defineEmits requires a top-level const emit\$/)
+    await assert.rejects(buildPage(bare), /defineEmits requires a top-level const emit/)
     await assert.rejects(buildPage(`<template><button @click="$emit('save')"/></template>`), /\$emit is forbidden/)
+  })
+
+  test(`Vite ${side} rejects a renamed client function used in shared markup`, async t => {
+    await assert.rejects(bundle(t, side, {
+      [`entry-${side}.ts`]: "export { default } from './Page.go.vue'",
+      'Page.go.vue': `<script setup lang="ts">import { read as title } from './utils/read.go'</script>
+        <template><p>{{ title() }}</p></template>`,
+      'utils/read.go.ts': `export const read = $clientOnly(() => document.title)`,
+    }), /Page\.go\.vue:\d+:\d+: Browser-only binding title.*template → title/)
   })
 
   for (const filename of ['Plain.vue', 'Widget.client.vue', 'Container.server.vue']) {
@@ -132,8 +146,8 @@ test('type-only and browser-only imports cannot bypass ClientOnly', async t => {
     'entry-client.ts': "import type Widget from './Widget.vue'",
   }), /ClientOnly/)
   await assert.rejects(bundle(t, 'client', {
-    'entry-client.ts': "export { load$ } from './load.go'",
-    'load.go.ts': "export async function load$() { return await import('./Widget.vue?raw') }",
+    'entry-client.ts': "export { load } from './load.go'",
+    'load.go.ts': "export const load = $clientOnly(async () => { return await import('./Widget.vue?raw') })",
   }), /ClientOnly/)
 })
 
@@ -143,36 +157,37 @@ test('only the browser resolves event and lifecycle dependencies in mixed Vue an
     'entry-client.ts': "export { default } from './Page.go.vue'",
     'Page.go.vue': `<script setup lang="ts">
       import { ref, onMounted as mount, computed } from 'vue'
-      import { save$ as save, double } from './numbers.go'
+      import { save as persist, double } from './numbers.go'
       import { report } from './report.client'
       type Events = { changed: [value: number] }
-      const emit$ = defineEmits<Events>()
+      const emit = defineEmits<Events>()
       const count = ref(2)
       const doubled = computed(() => double(count.value))
-      function increment$() { save(++count.value); emit$('changed', count.value) }
+      const increment = $clientOnly(() => { persist(++count.value); emit('changed', count.value) })
       mount(() => report(window.name))
-    </script><template><button @click="increment$">{{ doubled }}</button></template>`,
+    </script><template><button @click="increment">{{ doubled }}</button></template>`,
     'numbers.go.ts': `import store from './store.client'
-      export function save$(value: number) { store('save-marker', value) }
+      export const save = $clientOnly((value: number) => { store('save-marker', value) })
       export function double(value: number) { return value * 2 }`,
   }
   // Both .client modules are deliberately absent during the server build.
   const server = await bundle(t, 'server', sources)
   assert.match(server, /double\(/)
   assert.match(server, /emits: \["changed"\]/)
-  assert.doesNotMatch(server, /increment\$|save-marker|report\.client|store\.client|window\.name/)
+  assert.doesNotMatch(server, /increment|save-marker|report\.client|store\.client|window\.name/)
   const client = await bundle(t, 'client', { ...sources,
     'store.client.ts': 'export default (key, n) => localStorage.setItem(key, String(n))',
     'report.client.ts': "export function report(name) { console.log('mounted-marker', name) }",
   })
+  assert.doesNotMatch(client, /\$clientOnly/)
   assert.match(client, /save-marker/)
   assert.match(client, /mounted-marker/)
-  assert.match(client, /increment\$/)
+  assert.match(client, /increment/)
   const go = compile({
     packageName: 'demo', components: { Page: { filename: 'Page.go.vue', source: sources['Page.go.vue'] } },
     modules: { 'numbers.go.ts': sources['numbers.go.ts'] },
   })
-  assert.doesNotMatch(go, /increment\$|save-marker|report|store\.client/)
+  assert.doesNotMatch(go, /increment|save-marker|report|store\.client/)
 })
 
 test('ordinary shared TS can use JS libraries and Vite syntax without a Go pairing', async t => {
@@ -263,14 +278,48 @@ async function buildLoaders(t, side, module = sequential) {
   return import(pathToFileURL(entry))
 }
 
+test('$clientOnly preserves parameter and return types and never runs a handler at setup', async t => {
+  const handlers = `
+    let calls = 0
+    export const increment = $clientOnly((by: number) => ({ total: calls += by }),)
+    export const label = $clientOnly(async (prefix: string) => prefix + calls)
+    export const read = $clientOnly(function () { return calls })
+  `
+  const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
+  t.after(() => rmSync(dir, { force: true, recursive: true }))
+  const file = join(dir, 'handlers.go.ts')
+  writeFileSync(file, '/// <reference types="@vue-go/runtime/macros" />\n' + handlers + `
+    const total: number = increment(2).total
+    const text: Promise<string> = label('total')
+    // @ts-expect-error the parameter must remain numeric
+    increment('2')
+    // @ts-expect-error the callback result must retain its shape
+    const wrong: string = increment(1).total
+  `)
+  const { default: ts } = await import('typescript')
+  const program = ts.createProgram([file], {
+    strict: true, noEmit: true, types: [],
+    module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ES2022,
+  })
+  assert.deepEqual(ts.getPreEmitDiagnostics(program).map(d => d.messageText), [])
+  const { read, increment, label } = await buildLoaders(t, 'client', handlers)
+  assert.equal(read(), 0)
+  assert.deepEqual(increment(3), { total: 3 })
+  assert.equal(await label('sum='), 'sum=3')
+  const server = await buildLoaders(t, 'server', handlers)
+  assert.equal(server.increment, undefined)
+  assert.equal(server.read, undefined)
+  assert.equal(server.label, undefined)
+})
+
 for (const side of ['client', 'server']) {
   test(`Vite ${side} preserves loader transforms alongside a browser-only export`, async t => {
-    const { Routine, check, refresh$ } = await buildLoaders(t, side, `
-      export async function refresh$() { return await Promise.resolve('refreshed') }
+    const { Routine, check, refresh } = await buildLoaders(t, side, `
+      export const refresh = $clientOnly(async () => { return await Promise.resolve('refreshed') })
       ${sequential}`)
     assert.equal(await Routine.run(Routine.createContext(), check), false)
-    if (side === 'client') assert.equal(await refresh$(), 'refreshed')
-    else assert.equal(refresh$, undefined)
+    if (side === 'client') assert.equal(await refresh(), 'refreshed')
+    else assert.equal(refresh, undefined)
   })
 
   test(`Vite ${side} injects independent contexts into nested and sequential loaders`, async t => {
@@ -502,5 +551,87 @@ for (const side of ['client', 'server']) {
       [`entry-${side}.ts`]: "import './load.go'",
       'load.go.ts': sequential.replace('await read(key)', 'read(key)'),
     }), /Immediately await read/)
+  })
+}
+
+test('Pinia actions and their dependencies only reach the browser bundle', async t => {
+  const store = `import { defineStore } from 'pinia'
+    import { ref } from 'vue'
+    import { track } from '../events.client'
+    export const useDemoStore = defineStore('demo', () => {
+      const n = ref(1)
+      const add = $clientOnly(() => { n.value++; track(n.value) })
+      return { add, n }
+    })`
+  const files = { 'stores/demo.go.ts': store }
+  const entry = "export { useDemoStore } from './stores/demo.go'"
+  const server = await bundle(t, 'server', { ...files, 'entry-server.ts': entry })
+  assert.match(server, /defineStore/)
+  assert.doesNotMatch(server, /add|track|events\.client/)
+  const client = await bundle(t, 'client', { ...files, 'entry-client.ts': entry,
+    'events.client.ts': "export function track(n: number) { console.log('track-event', n) }",
+  })
+  assert.doesNotMatch(client, /\$clientOnly/)
+  assert.match(client, /track-event/)
+  for (const side of ['server', 'client']) {
+    await assert.rejects(bundle(t, side, {
+      [`entry-${side}.ts`]: "import './demo.go'", 'demo.go.ts': store,
+    }), /src\/stores/)
+    await assert.rejects(bundle(t, side, {
+      [`entry-${side}.ts`]: entry,
+      'stores/demo.go.ts': `import { defineStore } from 'pinia'
+        export const useDemoStore = defineStore('demo', { state: () => ({ n: 1 }) })`,
+    }), /Only Pinia Setup Stores/)
+    await assert.rejects(bundle(t, side, {
+      [`entry-${side}.ts`]: entry, 'stores/demo.go.ts': store.replace('ref(1)', 'ref(add())'),
+    }), /Browser-only action add/)
+    const duplicate = "import { defineStore } from 'pinia'; import { ref } from 'vue'; export const useOther = defineStore('demo', () => { const n = ref(0); return { n } })"
+    await assert.rejects(bundle(t, side, {
+      [`entry-${side}.ts`]: "import './stores/first.go'; import './stores/second.go'",
+      'stores/first.go.ts': duplicate, 'stores/second.go.ts': duplicate,
+    }), /Duplicate Pinia store ID demo/)
+    await assert.rejects(bundle(t, side, {
+      [`entry-${side}.ts`]: entry, 'stores/demo.go.ts': store.replace('$clientOnly(() => { n.value++; track(n.value) })', '() => n.value++'),
+    }), /Wrap browser actions/)
+  }
+})
+
+for (const side of ['server', 'client']) {
+  test(`Vite ${side} runs a Pinia initializer with an implicit loader context`, async t => {
+    const code = await bundle(t, side, {
+      [`entry-${side}.ts`]: `import { createPinia } from 'pinia'
+        import { useCounterStore } from './stores/count.go'
+        export function create() { return useCounterStore(createPinia()) }`,
+      'core/load.go.ts': `import { Routine } from '@vue-go/runtime/async'
+        export async function twice(n: number): Promise<number> {
+          await Routine.sleep(1)
+          return n * 2
+        }`,
+      'stores/count.go.ts': `import { defineStore } from 'pinia'
+        import { ref, computed } from 'vue'
+        import { twice } from '../core/load.go'
+        export const useCounterStore = defineStore('count', () => {
+          const count = ref(1)
+          const next = computed(() => count.value + 1)
+          async function initialize(n: number) {
+            const result = await twice(n)
+            if (result < 0) return false
+            count.value = result
+            return true
+          }
+          return { count, next, initialize }
+        })`,
+    })
+    const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
+    t.after(() => rmSync(dir, { force: true, recursive: true }))
+    const file = join(dir, 'store.mjs')
+    writeFileSync(file, code)
+    const { create } = await import(pathToFileURL(file))
+    const counter = create()
+    assert.equal(await counter.initialize(-2), false)
+    assert.equal(counter.next, 2)
+    assert.equal(await counter.initialize(5), true)
+    assert.equal(counter.next, 11)
+    assert.equal(create().count, 1)
   })
 }

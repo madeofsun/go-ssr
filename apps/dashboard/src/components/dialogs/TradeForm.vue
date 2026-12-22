@@ -7,7 +7,7 @@ import { money } from '../../utils/portfolioView'
 
 const props = defineProps<{ positions: Position[]; cash: number; hidden: boolean }>()
 const ticker = defineModel<string>('ticker', { required: true })
-const emit$ = defineEmits<{ save: [order: Order] }>()
+const emit = defineEmits<{ save: [order: Order] }>()
 
 const side = ref<Side>('Buy')
 const units = ref<number | ''>('')
@@ -17,7 +17,7 @@ const result = computed(() => position.value && quote(position.value, side.value
 
 function save() {
   submitted.value = true
-  if (result.value?.order) emit$('save', result.value.order)
+  if (result.value?.order) emit('save', result.value.order)
 }
 </script>
 

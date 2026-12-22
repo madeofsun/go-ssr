@@ -99,8 +99,10 @@ async function checkHydration(t, url, input) {
   assert.deepEqual(await card.locator('.rating').allTextContents().then(values => values.map(v => v.trim())),
     state.books.filter(book => book.rating != null).map(book => book.rating.toFixed(1) + ' / 5'))
   assert.equal(await button.isDisabled(), state.books.length === 0)
-  // The child owns its counter and computed minutes. The parent owns
-  // the progress indicator, updated only through the emitted change.
+  // Two independent useCounterStore calls share state. The public
+  // snapshot contains only the count, never computed values or actions.
+  assert.deepEqual(await page.locator('#pinia-state').evaluate(el => JSON.parse(el.textContent)),
+    { counter: { count: 0 } })
   const log = page.getByRole('button', { name: 'Log 2 minutes' })
   const output = card.locator('.counter output')
   const progress = page.getByRole('progressbar', { name: 'Reading sprints completed' })

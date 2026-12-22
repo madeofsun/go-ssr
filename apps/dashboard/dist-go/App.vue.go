@@ -4,45 +4,12 @@
 package vueApp
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	view1 "vue-go-ssr/apps/dashboard/dist-go/core"
-	view2 "vue-go-ssr/apps/dashboard/dist-go/pages"
+	view1 "vue-go-ssr/apps/dashboard/dist-go/pages"
 	"vue-go-ssr/go/ssr"
 )
 
 type AppProps struct {
-	InitialState *view1.Portfolio `json:"initialState"`
-	SyncURL      *bool            `json:"syncURL,omitempty"`
-}
-
-func (v *AppProps) UnmarshalJSON(data []byte) error {
-	return v.UnmarshalFreshJSON(data)
-}
-
-func (v *AppProps) UnmarshalFreshJSON(data []byte) error {
-	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		return fmt.Errorf("expected a AppProps object")
-	}
-	type plain AppProps
-	var next plain
-	if err := json.Unmarshal(data, &next); err != nil {
-		return err
-	}
-	if next.InitialState == nil {
-		return fmt.Errorf("missing required object initialState")
-	}
-	*v = AppProps(next)
-	return nil
-}
-
-func (v AppProps) MarshalJSON() ([]byte, error) {
-	if v.InitialState == nil {
-		return nil, fmt.Errorf("missing required object initialState")
-	}
-	type plain AppProps
-	return json.Marshal(plain(v))
+	SyncURL *bool `json:"syncURL,omitempty"`
 }
 
 func RenderApp(out *ssr.Buffer, props *AppProps) {
@@ -55,11 +22,6 @@ func RenderApp(out *ssr.Buffer, props *AppProps) {
 }
 
 func renderAppWith(out *ssr.Buffer, props *AppProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
-	vModel := func() *view1.Portfolio {
-		var result view1.Portfolio
-		result = *(props.InitialState)
-		return &result
-	}()
 	vStatus := ""
 	vDialog := ""
 	out.WriteString("<div")
@@ -70,8 +32,7 @@ func renderAppWith(out *ssr.Buffer, props *AppProps, attrs ssr.Attrs, slots ssr.
 		return (*string)(nil)
 	}())}, attrs), scopeIDs)
 	out.WriteString(">")
-	bound0 := vModel
-	view2.RenderDashboardWith(out, &view1.Portfolio{Positions: bound0.Positions, Cash: bound0.Cash, Balance: bound0.Balance, Assets: bound0.Assets, Trades: bound0.Trades, Segments: bound0.Segments, Donut: bound0.Donut, SelectedRange: bound0.SelectedRange, Trend: bound0.Trend, Ranges: bound0.Ranges, Page: bound0.Page, Filter: bound0.Filter, Compared: bound0.Compared, Hidden: bound0.Hidden, Drawer: bound0.Drawer, Unread: bound0.Unread}, nil, nil, ssr.Scope{})
+	view1.RenderDashboardWith(out, nil, nil, ssr.Scope{})
 	if vStatus != "" {
 		out.WriteString("<div class=\"data-status\" role=\"status\">")
 		if vStatus == "failed" {

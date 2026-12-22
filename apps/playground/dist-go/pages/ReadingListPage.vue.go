@@ -5,8 +5,9 @@ package vueApp
 
 import (
 	"strconv"
-	view2 "vue-go-ssr/apps/playground/dist-go/components"
+	view3 "vue-go-ssr/apps/playground/dist-go/components"
 	view1 "vue-go-ssr/apps/playground/dist-go/core"
+	view2 "vue-go-ssr/apps/playground/dist-go/stores"
 	"vue-go-ssr/go/ssr"
 )
 
@@ -20,14 +21,14 @@ func RenderReadingListPageWith(out *ssr.Buffer, props *view1.ReadingList, attrs 
 	vShowAuthors := true
 	vNumbering := "plain"
 	vBooks := ssr.Computed(func() []view1.Book { return view1.SharedVisibleBooks(props.Books, vUnreadOnly) })
-	vCompleted := 0
+	vCounter := view2.UseCounterStore(&out.Pinia)
 	var slot0 func(string)
 	var slot1 func(string)
 	var slot3 func(string)
 	slot0 = func(slotScope string) {
 		if len(props.Books) > 0 {
 			out.SlotContent()
-			out.WriteString("<h1 data-v-aded6800")
+			out.WriteString("<h1 data-v-2099e002")
 			out.WriteString(slotScope)
 			out.WriteString(">")
 			out.Text(func() string {
@@ -44,39 +45,39 @@ func RenderReadingListPageWith(out *ssr.Buffer, props *view1.ReadingList, attrs 
 	slot1 = func(slotScope string) {
 		if len(props.Books) > 0 {
 			out.SlotContent()
-			out.WriteString("<details class=\"settings\" data-v-aded6800")
+			out.WriteString("<details class=\"settings\" data-v-2099e002")
 			out.WriteString(slotScope)
-			out.WriteString("><summary data-v-aded6800")
+			out.WriteString("><summary data-v-2099e002")
 			out.WriteString(slotScope)
-			out.WriteString(">Display settings</summary><div data-v-aded6800")
+			out.WriteString(">Display settings</summary><div data-v-2099e002")
 			out.WriteString(slotScope)
-			out.WriteString("><label data-v-aded6800")
+			out.WriteString("><label data-v-2099e002")
 			out.WriteString(slotScope)
 			out.WriteString(">List title <input")
 			out.Attr("value", vListTitle)
-			out.WriteString(" maxlength=\"60\" data-v-aded6800")
+			out.WriteString(" maxlength=\"60\" data-v-2099e002")
 			out.WriteString(slotScope)
-			out.WriteString("></label><label data-v-aded6800")
+			out.WriteString("></label><label data-v-2099e002")
 			out.WriteString(slotScope)
-			out.WriteString(">List format <select data-v-aded6800")
+			out.WriteString(">List format <select data-v-2099e002")
 			out.WriteString(slotScope)
-			out.WriteString("><option value=\"plain\" data-v-aded6800")
+			out.WriteString("><option value=\"plain\" data-v-2099e002")
 			out.BoolAttr("selected", ssr.Scalar(vNumbering).Matches("plain"))
 			out.WriteString(slotScope)
-			out.WriteString(">Plain</option><option value=\"numbered\" data-v-aded6800")
+			out.WriteString(">Plain</option><option value=\"numbered\" data-v-2099e002")
 			out.BoolAttr("selected", ssr.Scalar(vNumbering).Matches("numbered"))
 			out.WriteString(slotScope)
-			out.WriteString(">Numbered</option></select></label><label data-v-aded6800")
+			out.WriteString(">Numbered</option></select></label><label data-v-2099e002")
 			out.WriteString(slotScope)
 			out.WriteString("><input type=\"checkbox\"")
 			out.BoolAttr("checked", ssr.Scalar(vShowAuthors).IncludeChecked())
-			out.WriteString(" data-v-aded6800")
+			out.WriteString(" data-v-2099e002")
 			out.WriteString(slotScope)
 			var slot2 func(string)
 			out.WriteString("> Show authors</label>")
 			slot2 = func(slotScope string) {
 				out.SlotContent()
-				out.WriteString("<button type=\"button\" data-print-fallback disabled data-v-aded6800")
+				out.WriteString("<button type=\"button\" data-print-fallback disabled data-v-2099e002")
 				out.WriteString(slotScope)
 				out.WriteString(">Print list</button>")
 			}
@@ -88,41 +89,41 @@ func RenderReadingListPageWith(out *ssr.Buffer, props *view1.ReadingList, attrs 
 			out.SlotText("<!---->")
 		}
 		out.SlotContent()
-		out.WriteString("<ul data-v-aded6800")
+		out.WriteString("<ul data-v-2099e002")
 		out.WriteString(slotScope)
 		out.WriteString("><!--[-->")
 		items0 := vBooks()
 		for i0 := range items0 {
-			view2.RenderBookRowWith(out, &view2.BookRowProps{Book: &items0[i0], Position: func() float64 {
+			view3.RenderBookRowWith(out, &view3.BookRowProps{Book: &items0[i0], Position: func() float64 {
 				if vNumbering == "numbered" {
 					return (ssr.Number(float64(i0)) + float64(1))
 				}
 				return float64(0)
-			}(), ShowAuthors: vShowAuthors}, nil, nil, ssr.Scope{Owner: "data-v-aded6800", Slotted: slotScope})
+			}(), ShowAuthors: vShowAuthors}, nil, nil, ssr.Scope{Owner: "data-v-2099e002", Slotted: slotScope})
 		}
 		out.WriteString("<!--]--></ul>")
 		if len(vBooks()) == 0 {
-			out.WriteString("<p data-v-aded6800")
+			out.WriteString("<p data-v-2099e002")
 			out.WriteString(slotScope)
 			out.WriteString(">No books to show.</p>")
 		} else {
 			out.WriteString("<!---->")
 		}
-		out.WriteString("<section class=\"sprints\" aria-labelledby=\"sprint-title\" data-v-aded6800")
+		out.WriteString("<section class=\"sprints\" aria-labelledby=\"sprint-title\" data-v-2099e002")
 		out.WriteString(slotScope)
-		out.WriteString("><h2 id=\"sprint-title\" data-v-aded6800")
+		out.WriteString("><h2 id=\"sprint-title\" data-v-2099e002")
 		out.WriteString(slotScope)
 		out.WriteString(">Reading sprints</h2>")
-		view2.RenderCounterWith(out, &view2.CounterProps{Initial: float64(vCompleted)}, nil, nil, ssr.Scope{Owner: "data-v-aded6800", Slotted: slotScope})
+		view3.RenderCounterWith(out, nil, nil, ssr.Scope{Owner: "data-v-2099e002", Slotted: slotScope})
 		out.WriteString("<progress aria-label=\"Reading sprints completed\" max=\"5\"")
-		out.Attr("value", strconv.Itoa(vCompleted))
-		out.WriteString(" data-v-aded6800")
+		out.Attr("value", ssr.NumberString(vCounter.State.Count))
+		out.WriteString(" data-v-2099e002")
 		out.WriteString(slotScope)
-		out.WriteString("></progress><span data-v-aded6800")
+		out.WriteString("></progress><span data-v-2099e002")
 		out.WriteString(slotScope)
 		out.WriteString(">")
 		out.Text(func() string {
-			if vCompleted >= 5 {
+			if vCounter.ReachedGoal() {
 				return "Goal reached"
 			}
 			return "Goal · 10 minutes"
@@ -134,12 +135,12 @@ func RenderReadingListPageWith(out *ssr.Buffer, props *view1.ReadingList, attrs 
 			out.SlotContent()
 			out.WriteString("<button type=\"button\"")
 			out.Attr("aria-pressed", strconv.FormatBool(vUnreadOnly))
-			out.WriteString(" data-v-aded6800")
+			out.WriteString(" data-v-2099e002")
 			out.WriteString(slotScope)
 			out.WriteString(">Unread only</button>")
 		}
 	}
-	view2.RenderReadingCardWith(out, view2.ReadingCardBindings{}, ssr.MergeAttrs(ssr.Attrs{
+	view3.RenderReadingCardWith(out, view3.ReadingCardBindings{}, ssr.MergeAttrs(ssr.Attrs{
 		{Name: "id", Value: "reading"},
 		{Name: "class", Value: ssr.Classes(ssr.ClassString("reading-list"), ssr.Classes(ssr.ClassIf("filtered", vUnreadOnly), ssr.ClassIf("empty", (len(vBooks()) == 0))))},
 		{Name: "style", Style: ssr.Style{{Name: "--accent", Value: func() string {
@@ -152,5 +153,5 @@ func RenderReadingListPageWith(out *ssr.Buffer, props *view1.ReadingList, attrs 
 		{Name: "header", Render: slot0},
 		{Name: "default", Render: slot1},
 		{Name: "actions", Render: slot3},
-	}, ssr.Scope{Owner: "data-v-aded6800"})
+	}, ssr.Scope{Owner: "data-v-2099e002"})
 }

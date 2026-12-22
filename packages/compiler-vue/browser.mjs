@@ -1,25 +1,29 @@
 import { extractIdentifiers, walk, walkIdentifiers } from 'vue/compiler-sfc'
 import { camelize, capitalize } from '@vue/shared'
 import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
-import { widgetImport, misplacedWidget } from './client-only.mjs'
+import { checkBinding, clientMacro, widgetImport, misplacedWidget } from './client-only.mjs'
 import { failure } from './diagnostics.mjs'
 
 const lifecycle = new Set([
   'onMounted', 'onBeforeMount', 'onUpdated', 'onBeforeUpdate',
   'onUnmounted', 'onBeforeUnmount', 'onActivated', 'onDeactivated',
 ])
-const marked = name => name?.endsWith('$')
+const contracts = new Set(['defineProps', 'defineOptions', 'defineExpose', 'defineModel', 'defineSlots', 'withDefaults'])
+const browserGlobals = new Set(['window', 'document', 'localStorage', 'sessionStorage'])
 
 // Vue's walker understands local parameters, block declarations, property
 // names and destructuring. Include type references for import partitioning.
-function references(node) {
+function references(node, exclude) {
   const refs = new Map()
-  walkIdentifiers(node, id => refs.set(id.name, id))
+  function add(id) {
+    if (!exclude?.some(n => id.start >= n.start && id.end <= n.end)) refs.set(id.name, id)
+  }
+  walkIdentifiers(node, add)
   walk(node, { enter(n) {
     if (n.type !== 'TSTypeReference' && n.type !== 'TSTypeQuery') return
     let id = n.typeName ?? n.exprName
     while (id.type === 'TSQualifiedName') id = id.left
-    if (id.type === 'Identifier') refs.set(id.name, id)
+    if (id.type === 'Identifier') add(id)
   } })
   return refs
 }
@@ -102,14 +106,32 @@ function checkInitializer(init) {
   } })
 }
 
-// A trailing $ asserts browser ownership. Also infer helpers exclusively
-// reachable from events or mounted hooks. An eager unmarked initializer is
-// always shared, even when only a click handler reads its result.
-export function projectBrowser(source, program, template, { setup, emits, forGo, clientContent }) {
+// Keep offsets stable for Vue's script transform, loader edits and diagnostics.
+function applyEdits(source, edits) {
+  let projected = '', offset = 0
+  for (const { start, end, replacement } of edits.sort((a, b) => a.start - b.start)) {
+    const gap = source.slice(start, end).replace(/[^\r\n]/g, ' ')
+    projected += source.slice(offset, start) + replacement + gap.slice(replacement.length)
+    offset = end
+  }
+  return projected + source.slice(offset)
+}
+
+// Functions declare their execution boundary. Local data and imports follow
+// all of their consumers. Any shared use keeps the binding in the SSR graph.
+export function projectBrowser(source, program, template, { setup, emits, forGo, clientContent, store }) {
   const bindings = new Map(), browser = new Set(), events = []
   const sharedRoots = [], clientRoots = []
   const hooks = new Set()
-  const edits = []
+  const edits = [], clientEdits = [], macros = new Set()
+  function unwrap(call) {
+    macros.add(call.callee)
+    const [fn] = call.arguments
+    // Keep the callback parenthesized without retaining a trailing comma.
+    // Preserve positions for later setup and async loader transformations.
+    clientEdits.push({ start: call.start, end: fn.start, replacement: '(' },
+      { start: fn.end, end: call.end, replacement: ')' })
+  }
   function erase(start, end, replacement = '') {
     edits.push({ start, end, replacement })
   }
@@ -117,10 +139,37 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
     const roots = client ? clientRoots : sharedRoots
     roots.push({ name, node, via })
   }
+  function isContract(init) {
+    return setup && init?.type === 'CallExpression' && contracts.has(init.callee.name)
+  }
   function register(name, stmt, deps, options = {}) {
     bindings.set(name, { stmt, deps, ...options })
-    if (marked(name) || options.client) add(name, stmt, true, 'browser')
+    if (options.client) add(name, stmt, true, 'browser')
     else if (options.eager) add(name, stmt, false, 'setup')
+  }
+  // Treat store actions like event handlers. Exclude their dependencies
+  // from the shared declaration, retaining the original AST for diagnostics.
+  const actions = store && [...store.actions.keys()]
+  if (actions?.length) {
+    const names = new Set([...store.actions.values()].map(action => action.name))
+    const shared = [...store.refs.values(), ...store.getters.values()]
+    if (store.initialize) shared.push(store.initialize.fn)
+    for (const expr of shared) {
+      walkIdentifiers(expr, id => {
+        if (names.has(id.name)) {
+          throw failure(id, `Browser-only action ${id.name} is reachable during SSR.`,
+            'Call it from a browser event or another browser action.')
+        }
+      })
+    }
+    for (const action of actions) {
+      unwrap(store.actions.get(action).macro)
+      for (const [name, node] of references(action)) add(name, node, true, 'actions')
+      erase(action.start, action.end)
+    }
+    const result = store.result
+    const kept = result.properties.filter(p => !names.has(p.key.name)).map(p => p.key.name)
+    erase(result.start + 1, result.end - 1, kept.join(','))
   }
   for (const stmt of program.body) {
     if (stmt.type === 'ImportDeclaration') {
@@ -133,7 +182,8 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
         const name = spec.local.name
         const symbol = spec.imported?.name ?? spec.imported?.value
         if (setup && stmt.source.value === 'vue' && lifecycle.has(symbol)) hooks.add(name)
-        register(name, stmt, new Map(), { spec, widget, client: marked(symbol) })
+        checkBinding(spec.local)
+        register(name, stmt, new Map(), { spec, widget })
       }
       continue
     }
@@ -142,26 +192,38 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
     const vars = decl?.type === 'VariableDeclaration' ? decl.declarations : []
     const variable = vars.length === 1 ? vars[0] : undefined
     const id = variable?.id ?? decl?.id
-    if (id?.type !== 'Identifier' && vars.some(v => extractIdentifiers(v.id).some(id => marked(id.name)))) {
-      throw failure(decl, 'Declare each top-level browser-only variable separately with a single name.')
-    }
     const init = variable?.init
-    const deps = references(stmt)
-    if (id?.type === 'Identifier') {
-      const emit = stmt === emits
-      if (marked(id.name) && init) checkInitializer(init)
-      if (setup && marked(id.name) && init?.type === 'CallExpression' &&
-          ['defineProps', 'defineOptions', 'defineExpose', 'defineModel', 'defineSlots', 'withDefaults'].includes(init.callee.name)) {
-        throw failure(id, 'Vue component contracts cannot be browser-only')
+    const deps = references(stmt, actions)
+    // Destructuring evaluates one initializer. Keep or remove the entire
+    // declaration together even when different consumers read different keys.
+    if (vars.length && id?.type !== 'Identifier') {
+      const ids = vars.flatMap(v => extractIdentifiers(v.id))
+      if (ids.length) {
+        const eager = exported || vars.some(v => isContract(v.init) ||
+          ['ArrowFunctionExpression', 'FunctionExpression'].includes(v.init?.type))
+        for (const local of ids) {
+          checkBinding(local)
+          deps.set(local.name, local)
+          register(local.name, stmt, deps, { init: decl, eager })
+        }
+        continue
       }
+    }
+    if (id?.type === 'Identifier') {
+      checkBinding(id)
+      const emit = stmt === emits
+      const fn = decl.type === 'FunctionDeclaration' || init?.type === 'ArrowFunctionExpression' ||
+        init?.type === 'FunctionExpression'
+      const macro = clientMacro(decl)
+      if (macro) unwrap(macro)
       // Vue resolves the event names from the TS contract. The native
       // renderer never needs those types or the returned emit function.
       if (emit && !forGo) {
         for (const [name, node] of deps) add(name, node, false, 'defineEmits')
       }
-      const lazy = decl.type === 'FunctionDeclaration' || decl.type.startsWith('TS') ||
-        init?.type === 'ArrowFunctionExpression' || init?.type === 'FunctionExpression'
-      register(id.name, stmt, deps, { emit, eager: exported || !lazy })
+      register(id.name, stmt, deps, {
+        emit, init, client: emit || !!macro, eager: exported || fn || isContract(init),
+      })
     } else {
       const call = stmt.expression
       const client = setup && call?.type === 'CallExpression' && hooks.has(call.callee.name)
@@ -180,13 +242,17 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
     const queue = roots.map(({ name, node, via }) => ({ name, node, path: [via, name] }))
     for (const { name, node, path } of queue) {
       const binding = bindings.get(name)
-      // A browser event or a $ helper is not a ClientOnly slot. Check
+      // A browser event or handler cannot authorize a widget. Check
       // every reference, even if a valid tag already reached this import.
       if (binding?.widget && !(client && node?.type === NodeTypes.ELEMENT)) {
         throw misplacedWidget(node ?? binding.spec, name)
       }
+      if (!binding && !client && browserGlobals.has(name)) {
+        throw failure(node, 'Browser global ' + name + ' is reachable during SSR via ' + path.join(' → '),
+          'Read it inside $clientOnly(() => { ... }), an event or a browser lifecycle hook.')
+      }
       if (!binding || (client ? reachable.has(name) : paths.has(name))) continue
-      if (!client && (marked(name) || binding.client)) {
+      if (!client && binding.client) {
         throw failure(node, 'Browser-only binding ' + name + ' is reachable during SSR via ' + path.join(' → '),
           'Use it in an event or browser lifecycle hook. Keep the initial render independent of browser state.')
       }
@@ -205,7 +271,9 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
   const removed = new Map()
   for (const name of reachable) {
     if (paths.has(name)) continue
-    const { stmt, spec, emit } = bindings.get(name)
+    const { stmt, spec, emit, init } = bindings.get(name)
+    if (browser.has(stmt)) continue
+    if (init) checkInitializer(init)
     if (spec) {
       if (!removed.has(stmt)) removed.set(stmt, new Set())
       removed.get(stmt).add(spec)
@@ -225,11 +293,8 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
     const { start, end } = (prop.arg ? prop.exp : prop).loc
     erase(start.offset, end.offset, prop.arg ? '0' : '')
   }
-  let projected = '', offset = 0
-  for (const { start, end, replacement } of edits.sort((a, b) => a.start - b.start)) {
-    const gap = source.slice(start, end).replace(/[^\r\n]/g, ' ')
-    projected += source.slice(offset, start) + replacement + gap.slice(replacement.length)
-    offset = end
+  return {
+    source: applyEdits(source, edits), clientSource: applyEdits(source, clientEdits),
+    macros, browser, paths,
   }
-  return { source: projected + source.slice(offset), browser, paths }
 }

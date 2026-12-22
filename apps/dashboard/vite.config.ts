@@ -15,6 +15,7 @@ export default defineConfig({
       generateBundle() {
         const licenses = [
           'vue/LICENSE',
+          'pinia/LICENSE',
           'vuetify/LICENSE.md',
           'lucide-static/LICENSE',
           'simple-icons/LICENSE.md',

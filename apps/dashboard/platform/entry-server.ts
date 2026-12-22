@@ -1,4 +1,5 @@
 import { createSSRApp } from 'vue'
+import { createPinia } from 'pinia'
 import { createVuetify } from 'vuetify'
 import { renderToString, type SSRContext } from 'vue/server-renderer'
 import { provideSetup } from '@vue-go/runtime/setup'
@@ -6,11 +7,13 @@ import App from '../src/App.go.vue'
 import type { Portfolio } from '../src/core/portfolio.go'
 
 export async function renderPage(initialState: Portfolio, setup?: Record<string, unknown>) {
-  const app = createSSRApp(App, { initialState }).use(createVuetify({ ssr: true }))
+  const pinia = createPinia()
+  pinia.state.value = { portfolio: { model: initialState } }
+  const app = createSSRApp(App).use(pinia).use(createVuetify({ ssr: true }))
   provideSetup(app, setup)
   const context: SSRContext = {}
   const html = await renderToString(app, context)
-  return { html, teleports: context.teleports ?? {} }
+  return { html, stores: pinia.state.value, teleports: context.teleports ?? {} }
 }
 
 export async function render(initialState: Portfolio) {

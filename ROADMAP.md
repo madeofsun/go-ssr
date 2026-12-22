@@ -3,7 +3,8 @@
 **Current stage · Iteration 9 complete** — The [Vuetify dashboard](README.md#vuetify-dashboard)
 uses a [shared loader](README.md#unified-data-client) to fetch the summary and
 chart in parallel on Go and in the browser. Each query has its own deadline.
-Vue reuses complete and partial SSR snapshots and refreshes on navigation.
+The [Pinia portfolio store](apps/dashboard/src/stores/portfolio.go.ts)
+reuses complete and partial SSR snapshots and refreshes on navigation.
 The [integration trial](#dashboard-integration-trial) now covers async setup,
 dynamic components, slots, Suspense and Teleport. Run it before promoting a route.
 
@@ -47,6 +48,7 @@ hot module replacement and Go build diagnostics.
 | 9.8 · Loader benchmarks | Sequential and parallel throughput, latency, peak service concurrency and scheduling costs | [Results and methodology](tests/loaders/README.md), [HTTP benchmark](tests/loaders/measure.go), [runtime overhead](go/routine/parallel_test.go) |
 | Integration trial | Finite component choices, named slot loops, transition outlets, Teleport targets and async setup under Suspense | [Dashboard comparison](apps/dashboard/src/components/Comparison.go.vue), [async setup](README.md#async-component-setup), [Vue matrix](tests/vue-ssr.md) |
 | Sample storage | Seed a local bbolt database on startup and read consistent snapshots over HTTP | [Storage](apps/portfolio-service/platform/api/store.go), [restart tests](apps/portfolio-service/platform/api/store_test.go) |
+| Pinia integration | Setup Stores for the counter and portfolio, typed async initialization, request isolation and hydration | [Compiler](packages/compiler-vue/pinia.mjs), [Go runtime](go/pinia/pinia.go), [counter](apps/playground/src/stores/counter.go.ts), [portfolio](apps/dashboard/src/stores/portfolio.go.ts) |
 
 ## Support today
 
@@ -65,7 +67,8 @@ Others still need explicit diagnostics.
 | Branches and loops | Boolean branches, object and optional array presence checks, nested loops, integer literals, fragments, array indices, shallow record destructuring and value/key/index aliases on literal objects | Implicit optional scalar truthiness, dynamic object iteration, dynamic numeric ranges, string iteration, arbitrary iterables and nested destructuring |
 | Form models | Text inputs, textareas, radio buttons, checkboxes, single and multiple selects, dynamic input types and scalar choices | Component models, file inputs, object-valued choices, sets and arbitrary object spreads |
 | UI and CSS | Browser events, hydrated controls, `v-show`, `v-once`, simple `v-memo`, initial Transition, KeepAlive and static TransitionGroup markup, scoped styles, child root IDs forwarded `:slotted()` selectors and Teleport with separate target output | SFC CSS `v-bind()` is forbidden. Custom scope ID generation, dynamic group tags and automatic shell target discovery |
-| [Interactive shared components](README.md#browser-handlers-in-shared-components) | Trailing `$` on browser functions and variables, typed `const emit$ = defineEmits<T>()`, event handlers, browser lifecycle hooks, browser-only imports and [hydrated counter](apps/playground/src/components/Counter.go.vue) | All project Vue components forbid `$emit`. Shared setup and render paths must still be safe for Go. Declare browser variables individually. General function-valued SSR props remain unsupported |
+| [Interactive shared components](README.md#browser-handlers-in-shared-components) | `const handler = $clientOnly(() => { ... })` for browser functions, variables inferred from use, typed `const emit = defineEmits<T>()`, event handlers, browser lifecycle hooks, browser-only imports and [hydrated counter](apps/playground/src/components/Counter.go.vue) | All project Vue components forbid `$emit`. Shared setup and render paths must still be safe for Go. A shared use keeps the entire variable declaration in SSR. General function-valued SSR props remain unsupported |
+| [Pinia stores](README.md#pinia-stores) | Setup Stores in `src/stores/*.go.ts`, `ref`, chained `computed` getters, `storeToRefs`, pre-render `initialize`, actions wrapped in `$clientOnly` and SSR hydration | One store per file. One shared loader per initializer. No Option Stores, render-time writes or subscriptions. Revisit plugins only on explicit request |
 | Props and setup | Type-only `defineProps`, inline records, named interfaces, `const`, typed empty refs, lazy `computed` and single-assignment immediate watchers | Runtime prop declarations, defaults, general prop coercion, destructuring, arbitrary watchers and general mutation during SSR |
 | Shared TypeScript | Typed functions, arrow functions, a return or early return, ternaries, arithmetic, templates, record filtering, string array `includes`, object and array spread | General control flow, arbitrary iterables, argument spread, mutable collections, arbitrary npm code, transitive imports and unrestricted JS coercion |
 | Data | Strings, booleans, binary64 numbers, records, optional scalars, objects and arrays, nullable objects, required arrays defaulted to `[]`, simple optional chaining, lazy coalescing, guarded reads, UTF-16 length, paired number and UTC formatting | Arbitrary unions, user-defined type guards and locale-aware formatting. Arrays are always non-nullable. Use strings for large IDs |

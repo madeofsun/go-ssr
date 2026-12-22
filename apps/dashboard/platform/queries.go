@@ -11,15 +11,14 @@ import (
 	"slices"
 
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
+	stores "vue-go-ssr/apps/dashboard/dist-go/stores"
 	"vue-go-ssr/go/data"
 )
 
 var pages = map[string]string{"/": "Overview", "/holdings": "Holdings", "/watchlist": "Watchlist", "/transactions": "Transactions"}
 
 func liveDashboard(client *data.Client) (http.Handler, error) {
-	mux, err := dashboardWithClient(func(ctx context.Context, q core.PortfolioQuery) (*core.Portfolio, error) {
-		return core.LoadDashboard(ctx, client, &q)
-	}, client)
+	mux, err := dashboardWithClient(stores.InitializePortfolioStore, client)
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,11 @@
-import { watch, type Ref } from 'vue'
-import type { Portfolio, PortfolioQuery } from '../core/portfolio.go'
+import { storeToRefs } from 'pinia'
+import { watch } from 'vue'
+import { usePortfolioStore } from '../stores/portfolio.go'
+import type { PortfolioQuery } from '../core/portfolio.go'
 
-export function useNavigation(model: Ref<Portfolio>, syncURL: boolean, load: (query: PortfolioQuery) => Promise<void>) {
+export function useNavigation(syncURL: boolean, load: (query: PortfolioQuery) => Promise<void>) {
+  const portfolio = usePortfolioStore()
+  const { model } = storeToRefs(portfolio)
   // While a range is loading, keep displaying the last successful chart.
   let range = model.value.selectedRange
 
@@ -23,7 +27,7 @@ export function useNavigation(model: Ref<Portfolio>, syncURL: boolean, load: (qu
   }
 
   function visit(page: string, filter = 'All') {
-    Object.assign(model.value, { page, filter, drawer: false })
+    portfolio.visit(page, filter)
     writeURL()
     return reload()
   }
@@ -40,14 +44,12 @@ export function useNavigation(model: Ref<Portfolio>, syncURL: boolean, load: (qu
   }
 
   function togglePrivacy() {
-    model.value.hidden = !model.value.hidden
+    portfolio.togglePrivacy()
     writeURL()
   }
 
   function compare(symbol: string) {
-    const { compared } = model.value
-    if (compared.includes(symbol)) model.value.compared = compared.filter(s => s !== symbol)
-    else if (compared.length < 3) model.value.compared = [...compared, symbol]
+    portfolio.compare(symbol)
     writeURL()
   }
 
@@ -58,11 +60,7 @@ export function useNavigation(model: Ref<Portfolio>, syncURL: boolean, load: (qu
 
   // A new summary or a history entry can refer to a retired symbol.
   function pruneComparisons() {
-    const { positions, compared } = model.value
-    const listed = compared.filter(symbol => positions.some(p => p.symbol === symbol))
-    if (listed.length === compared.length) return
-    model.value.compared = listed
-    writeURL(true)
+    if (portfolio.pruneComparisons()) writeURL(true)
   }
   watch(() => model.value.positions, pruneComparisons)
 

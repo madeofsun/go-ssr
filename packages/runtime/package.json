@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./macros": { "types": "./macros.d.ts" },
     "./async": "./async.mjs",
     "./setup": "./setup.mjs",
     "./data": "./data.mjs",

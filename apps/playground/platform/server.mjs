@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import sirv from 'sirv'
-import { publicState, render } from '../dist/server/entry-server.js'
+import { publicState, renderPage } from '../dist/server/entry-server.js'
 
 const clientDir = new URL('../dist/client/', import.meta.url)
 const template = readFileSync(new URL('index.html', clientDir), 'utf8')
@@ -15,11 +15,11 @@ export function referenceServer(loadState) {
 
     try {
       const state = publicState(await loadState())
-      const html = await render(state)
+      const { html, stores } = await renderPage(state)
       // Keep user text inside the JSON script, including literal </script>.
-      const json = JSON.stringify(state).replaceAll('<', '\\u003c')
-      const page = template.replace(/<!--app-(html|state)-->/g,
-        (_, part) => part === 'html' ? html : json)
+      const json = value => JSON.stringify(value).replaceAll('<', '\\u003c')
+      const parts = { 'app-html': html, 'app-state': json(state), 'pinia-state': json(stores) }
+      const page = template.replace(/<!--(app-html|app-state|pinia-state)-->/g, (_, part) => parts[part])
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page)
     } catch (error) {
       console.error(error)

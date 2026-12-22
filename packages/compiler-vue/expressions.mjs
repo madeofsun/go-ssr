@@ -5,6 +5,19 @@ import { failure, located } from './diagnostics.mjs'
 export { expect, field, goType } from './types.mjs'
 export const contextAccess = Symbol('routine context read')
 
+export function storeMember(store, key, node) {
+  const value = store.store.get(key)
+  if (!value) throw failure(node, `Unknown Pinia state or getter ${key}. Actions are browser-only.`)
+  store.used = true
+  return member(store, key, value.type, store.code + '.' + value.path)
+}
+
+function readBinding(binding, node) {
+  if (binding.store) throw failure(node, 'Read a named Pinia state field or getter. A store is not a data record.')
+  if (binding.type === 'storeFactory') throw failure(node, 'Call the Pinia store factory directly in setup.')
+  binding.used = true
+}
+
 export function display(value, imports) {
   if (optionalScalar(value.type)) return `ssr.OptionalText(${value.code})`
   if (isLiteral(value.type)) return '""'
@@ -64,7 +77,7 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
           throw failure(node, 'A routine context cannot escape its loader.',
             'Pass data to the next loader. The compiler forwards the active context automatically.')
         }
-        binding.used = true
+        readBinding(binding, node)
         if (binding.ref) throw new Error(`Read ${node.name}.value in setup`)
         return read(binding)
       }
@@ -112,6 +125,9 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         return { type: 'bool', code: `slots.Has(${JSON.stringify(key)})` }
       }
       const local = node.object.type === 'Identifier' && scope.get(node.object.name)
+      const ownerStore = local || (node.object.type === 'MemberExpression' && !node.object.computed &&
+        node.object.object.name === '_ctx' && scope.get('_ctx')?.members?.get(node.object.property.name))
+      if (ownerStore?.store) return read(storeMember(ownerStore, key, node))
       if (local?.ref && key === 'value') {
         local.ref.used = true
         return read(local.ref)
@@ -119,7 +135,7 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
       if (local?.members) {
         const member = local.members.get(key)
         if (!member) throw new Error(`Unknown template binding ${key}`)
-        member.used = true
+        readBinding(member, node)
         return read(member)
       }
       const owner = sub(node.object)

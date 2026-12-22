@@ -1,11 +1,12 @@
 import { posix as path } from 'node:path'
 import { babelParse, MagicString, parse } from 'vue/compiler-sfc'
 import { condition, expect, expression, field, goType, resultBody } from './expressions.mjs'
+import { bindStore, compileStore, storeRefs } from './pinia.mjs'
 import { member } from './flow.mjs'
 import { union, isLiteral, isOptional } from './types.mjs'
 import { sourceFile } from './spread.mjs'
 import { recordCode } from './records.mjs'
-import { asyncModule, checkSource, clientOnly, dataModule, formatModule, vuetifyModule } from './boundaries.mjs'
+import { asyncModule, boundaryGraph, checkSource, clientOnly, dataModule, formatModule, vuetifyModule } from './boundaries.mjs'
 import { compileLoader, loaderEdits } from './loaders.mjs'
 import { variants } from './vuetify.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
@@ -191,6 +192,21 @@ function sharedModule(filename, source, common) {
   const exports = new Map()
   for (const node of script(source)) {
     diagnose(filename, source, () => {
+      if (env.store && node.type === 'ImportDeclaration') {
+        if (node.source.value === 'pinia' || node.source.value === 'vue') return
+        if (node.source.value === formatModule) return importFormats(node, env)
+        const target = path.join(path.dirname(filename), node.source.value)
+        const module = env.modules.get(target.endsWith('.ts') ? target : target + '.ts')
+        check(node.specifiers.length, 'Use named imports in a Pinia store', node)
+        for (const spec of node.specifiers) {
+          const value = module?.get(spec.imported?.name)
+          const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
+          if (typeOnly && typeof value === 'string') env.types.set(spec.local.name, value)
+          else if (!typeOnly && value?.type === 'async') env.scope.set(spec.local.name, value)
+          else throw failure(spec, 'Import a record with import type or a shared loader for initialize().')
+        }
+        return
+      }
       if (node.type === 'ImportDeclaration' && node.source.value === asyncModule) {
         const [spec] = node.specifiers
         check(node.specifiers.length === 1 && spec.imported?.name === 'Routine' &&
@@ -215,6 +231,10 @@ function sharedModule(filename, source, common) {
       } else {
         const variable = decl.type === 'VariableDeclaration' && decl.kind === 'const' &&
           decl.declarations.length === 1 && decl.declarations[0]
+        if (env.store && variable) {
+          exports.set(env.store.name, compileStore(env.store, env, typeOf, functionResult))
+          return
+        }
         if (env.query && variable?.init?.type === 'CallExpression' && variable.init.callee.name === env.query) {
           check(node !== decl, 'Queries must be exported constants')
           return declareQuery(variable, env)
@@ -274,6 +294,11 @@ function readImport(node, env) {
     }
     check(spec.type === 'ImportSpecifier', 'Expected named imports')
     const symbol = spec.imported.name
+    if (source === 'pinia') {
+      check(!typeOnly && symbol === 'storeToRefs', 'Import storeToRefs from pinia in shared setup', spec)
+      env.apis.set(name, symbol)
+      continue
+    }
     if (source === vuetifyModule) {
       check(!typeOnly && name === symbol && Object.hasOwn(variants, name) && !env.components[name],
         `Unsupported native Vuetify component: ${name}`)
@@ -410,10 +435,12 @@ function setupDeclaration(node, env) {
   const variable = node.type === 'VariableDeclaration' && node.kind === 'const' && node.declarations.length === 1
   const id = named ? node.id : variable ? node.declarations[0].id : null
   const init = named ? node : variable ? node.declarations[0].init : node.expression
-  check(!id || id.type === 'Identifier', 'Destructuring is unsupported')
   check(init, `Unsupported setup statement: ${node.type}`)
   const name = id?.name
   const callee = init.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name
+  if (env.apis.get(callee) === 'storeToRefs') return storeRefs(id, init, env)
+  if (env.scope.get(callee)?.type === 'storeFactory') return bindStore(env.scope.get(callee), id, init, env)
+  check(!id || id.type === 'Identifier', 'Destructuring is unsupported')
   if (env.apis.get(callee) === 'onErrorCaptured') {
     check(!name && env.capture?.call === init, 'Register onErrorCaptured directly in setup', init)
     return
@@ -494,17 +521,22 @@ function setupDeclaration(node, env) {
 
 export function prepareScripts(components, modules, models, imports) {
   const files = new Map()
-  const common = { imports, functions: new Set() }
   const shared = new Map()
+  const common = { imports, functions: new Set(), modules: shared }
+  const stores = [], graph = boundaryGraph()
   for (const [file, original] of Object.entries(modules)) {
-    const { source } = checkSource(file, original, 'ts')
+    const { source, store } = checkSource(file, original, 'ts', graph)
     const unit = sourceFile(models)
     files.set(file, unit)
-    shared.set(file, sharedModule(file, source, { ...common, ...unit }))
+    if (store) stores.push({ file, source, store, unit })
+    else shared.set(file, sharedModule(file, source, { ...common, ...unit }))
+  }
+  for (const { file, source, store, unit } of stores) {
+    shared.set(file, sharedModule(file, source, { ...common, ...unit, store }))
   }
   const prepared = {}
   for (const [name, component] of Object.entries(components)) {
-    const { source } = checkSource(component.filename, component.source, 'vue')
+    const { source } = checkSource(component.filename, component.source, 'vue', graph)
     const spec = { ...component, source, original: component.source }
     const unit = sourceFile(models)
     files.set(spec.filename, unit)
