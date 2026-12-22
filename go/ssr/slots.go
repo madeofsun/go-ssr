@@ -34,6 +34,7 @@ func (s Slots) Get(name string) func(string) {
 // While deciding whether to show a fallback, defer only leading comments.
 // Forwarded outlets share the queue. Real content commits all outer markers.
 type slotState struct {
+	element  bool
 	checking bool
 	markers  []string
 }
@@ -115,4 +116,58 @@ func commentsOnly(s string) bool {
 		s = strings.TrimSpace(rest)
 	}
 	return s == ""
+}
+
+// NamedSlots holds dynamic outlets with a common, checked props shape.
+type NamedSlots[T any] map[string]func(string, T)
+
+func (s NamedSlots[T]) Has(name string) bool { return s[name] != nil }
+
+func (s *Slots) Set(name string, render func(string)) {
+	for i, current := range *s {
+		if current.Name == name {
+			(*s)[i].Render = render
+			return
+		}
+	}
+	*s = append(*s, Slot{Name: name, Render: render})
+}
+
+// Transition wrappers render the inner slot without an extra fragment.
+func (b *Buffer) TransitionSlot(content func(string), scopeID string, fallback func()) {
+	if content == nil {
+		if fallback != nil {
+			fallback()
+		}
+		return
+	}
+	if scopeID != "" {
+		scopeID = " " + scopeID
+	}
+	previous, state := b.redirect, b.slotState
+	var part strings.Builder
+	b.redirect, b.slotState = &part, slotState{}
+	content(scopeID)
+	b.redirect, b.slotState = previous, state
+	s := part.String()
+	if strings.HasPrefix(s, FragmentStart) && strings.HasSuffix(s, FragmentEnd) {
+		s = s[len(FragmentStart) : len(s)-len(FragmentEnd)]
+	}
+	b.SlotText(s)
+}
+
+// Vue invokes the default slot of a dynamic HTML tag in VNode mode. The
+// mode follows forwarded slots even when the parent compiled separately.
+func (b *Buffer) ElementSlot(content func(string)) {
+	if content == nil {
+		return
+	}
+	previous := b.element
+	b.element = true
+	content("")
+	b.element = previous
+}
+
+func (b *Buffer) SlotShow(style Style) Attribute {
+	return Attribute{Name: "style", Style: style, Omit: b.element && style == nil}
 }

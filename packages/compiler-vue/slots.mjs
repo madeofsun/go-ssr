@@ -1,4 +1,3 @@
-import { properties } from './attributes.mjs'
 import { inferredRecord } from './spread.mjs'
 import { expect, field, goType } from './types.mjs'
 
@@ -8,18 +7,14 @@ import { expect, field, goType } from './types.mjs'
 export function slotContract(component, models) {
   const outlets = new Map()
   const scoped = new Map()
-  let dynamic = false
+  let dynamicType
   const name = 'slots' + component
 
-  function outlet(key, props, read) {
-    const pairs = properties(props)
-    if (key.type !== 'StringLiteral') {
-      dynamic = true
-      if (pairs.length || scoped.size) throw new Error('Dynamic slot outlets require unscoped slots')
-      return `slots.Get(${expect(read(key), 'string')})`
-    }
-    const slot = key.value
-    if (dynamic && pairs.length) throw new Error('Dynamic slot outlets require unscoped slots')
+  function outlet(key, entries, read) {
+    const pairs = [...entries]
+    const dynamic = key.type !== 'StringLiteral'
+    const slot = dynamic ? null : key.value
+    const nameCode = dynamic ? expect(read(key), 'string') : JSON.stringify(slot)
     const fields = Object.create(null)
     const values = new Map()
     for (const [k, expr] of pairs) {
@@ -33,14 +28,20 @@ export function slotContract(component, models) {
       values.set(col, expect(value, type))
     }
     const type = pairs.length ? inferredRecord(fields, models) : null
+    if ((dynamic && scoped.size) || (dynamic && type && [...outlets.keys()].some(k => k !== null)) ||
+        (!dynamic && (dynamicType || (type && outlets.has(null))))) {
+      throw new Error('Use separate components for dynamic and static scoped outlets')
+    }
     if (outlets.has(slot) && outlets.get(slot) !== type) {
       throw new Error(`Slot ${slot} must always provide the same fields in the same order and types`)
     }
     outlets.set(slot, type)
-    if (!type) return `slots.Get(${JSON.stringify(slot)})`
-    if (!scoped.has(slot)) scoped.set(slot, { id: 'render' + scoped.size, type })
+    if (!type) return `slots.Get(${nameCode})`
+    if (dynamic) dynamicType = type
+    else if (!scoped.has(slot)) scoped.set(slot, { id: 'render' + scoped.size, type })
     const args = Array.from(values, ([col, code]) => col + ': ' + code)
-    return `ssr.BindSlot(slots.${scoped.get(slot).id}, &${type.slice(1)}{${args.join(', ')}})`
+    const fn = dynamic ? `slots[${nameCode}]` : `slots.${scoped.get(slot).id}`
+    return `ssr.BindSlot(${fn}, &${type.slice(1)}{${args.join(', ')}})`
   }
 
   function declaration() {
@@ -60,6 +61,10 @@ export function slotContract(component, models) {
   }
 
   function provide(table) {
+    if (dynamicType) {
+      const entries = Array.from(table, ([key, fn]) => `${JSON.stringify(key)}: ${fn}`)
+      return entries.length ? `ssr.NamedSlots[${dynamicType}]{${entries.join(', ')}}` : 'nil'
+    }
     const plain = []
     const fields = []
     for (const [key, fn] of table) {
@@ -73,7 +78,9 @@ export function slotContract(component, models) {
     return `${name}{${fields.join(', ')}}`
   }
 
-  return { outlet, declaration, provide, scoped, get type() { return scoped.size ? name : 'ssr.Slots' } }
+  return { outlet, declaration, provide, scoped,
+    get dynamicType() { return dynamicType },
+    get type() { return dynamicType ? `ssr.NamedSlots[${dynamicType}]` : scoped.size ? name : 'ssr.Slots' } }
 }
 
 export function slotBindings(scope, param, type, code, models) {

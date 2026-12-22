@@ -53,9 +53,6 @@ function checkTemplate(node) {
       if (!/^[\w$]+(\.[\w$]+)*$/.test(prop.exp?.content ?? '')) fail('Expected a simple v-model field path')
     }
     if (prop.name === 'show' && (prop.arg || prop.modifiers.length)) fail('Expected plain v-show')
-    if (prop.name === 'slot' && prop.arg && !prop.arg.isStatic) {
-      fail('Expected a static slot name')
-    }
     if (prop.name === 'bind') {
       if (['TransitionGroup', 'transition-group'].includes(node.tag) && prop.arg?.content === 'tag') {
         fail('Use a static TransitionGroup tag')
@@ -242,7 +239,7 @@ function component(name, spec, components, models, imports, resolve) {
             extra.push([key, expr])
           }
         }
-        part = attrs.local(extra)
+        part = attrs.local(extra, slotDepth > 0)
         // Even a completely overwritten object is evaluated once.
         for (const { binding, rhs } of bindings) emit(binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`)
         for (const code of overwritten) emit(`_ = ${code}`)
@@ -311,21 +308,43 @@ function component(name, spec, components, models, imports, resolve) {
     const table = new Map()
     if (node.type === 'NullLiteral') return childSlots.provide(table)
     const start = lines.length
+    const [fixed, dynamic] = calls(node, '_createSlots') ? node.arguments : [node]
+    if (fixed.type !== 'ObjectExpression') throw new Error('Expected slot definitions')
+    const named = fixed.properties.some(p => p.computed) || dynamic?.elements.some(e => calls(e, '_renderList') ||
+      dynamicName(e))
+    function dynamicName(e) {
+      if (e.type === 'ConditionalExpression') return dynamicName(e.consequent) || dynamicName(e.alternate)
+      return e.type === 'ObjectExpression' && Object.fromEntries(properties(e)).name?.type !== 'StringLiteral'
+    }
+    const container = 'provided' + slotIndex
+    if (named) {
+      if (childSlots.scoped.size) throw new Error('Use dynamic scoped outlets for computed scoped slot names')
+      slotIndex++
+      emit(`${container} := ${childSlots.type}{}`)
+    }
+    const propType = key => childSlots.dynamicType ?? childSlots.scoped.get(key)?.type
     function register(key, fn, inner = scope) {
       const callback = calls(fn, '_withCtx') && fn.arguments[0]
       const branch = callback?.body?.body?.[0]
       // Vue emits both SSR and VNode implementations. Only lower the push branch.
       if (branch?.type !== 'IfStatement' || !identifier(branch.test, '_push') ||
           callback.params.length !== 4) throw new Error('Expected an SSR slot with one props parameter')
-      if (!table.has(key)) table.set(key, 'slot' + slotIndex++)
-      const type = childSlots.scoped.get(key)?.type
-      const code = table.get(key) + 'Props'
+      const type = propType(key)
+      const code = (named ? container : 'slot' + slotIndex) + 'Props'
       const bindings = slotBindings(inner, callback.params[0], type, code, models)
-      emit(`${table.get(key)} = func(slotScope string${type ? ', ' + code + ' ' + type : ''}) {`)
+      let assignment
+      if (named) {
+        const name = typeof key === 'string' ? quote(key) : expect(expression(key, inner, models, imports), 'string')
+        assignment = type ? `${container}[${name}] = ` : `${container}.Set(${name}, `
+      } else {
+        if (!table.has(key)) table.set(key, 'slot' + slotIndex++)
+        assignment = table.get(key) + ' = '
+      }
+      emit(`${assignment}func(slotScope string${type ? ', ' + code + ' ' + type : ''}) {`)
       slotDepth++
       statements(branch.consequent.body, bindings)
       slotDepth--
-      emit('}')
+      emit(named && !type ? '})' : '}')
     }
     function conditional(entry, inner = scope) {
       if (identifier(entry, 'undefined')) return
@@ -340,21 +359,28 @@ function component(name, spec, components, models, imports, resolve) {
         emit('}')
         return
       }
+      if (calls(entry, '_renderList')) {
+        return renderList(entry.arguments, inner, false, (body, local) => {
+          if (body.length !== 1 || body[0].type !== 'ReturnStatement') throw new Error('Expected v-for slot')
+          conditional(body[0].argument, local)
+        })
+      }
       const { name, fn } = Object.fromEntries(properties(entry))
-      if (name?.type !== 'StringLiteral') throw new Error('Expected a static slot name')
-      register(name.value, fn, inner)
+      register(name.type === 'StringLiteral' ? name.value : name, fn, inner)
     }
-    const [fixed, dynamic] = calls(node, '_createSlots') ? node.arguments : [node]
-    for (const [key, fn] of properties(fixed)) {
-      if (key !== '_') register(key, fn)
+    for (const prop of fixed.properties) {
+      if (prop.type !== 'ObjectProperty') throw new Error('Unsupported slot definition')
+      const key = prop.computed ? prop.key : prop.key.name ?? prop.key.value
+      if (key !== '_') register(key, prop.value)
     }
     if (dynamic) {
       if (dynamic.type !== 'ArrayExpression') throw new Error('Unsupported dynamic slots')
       for (const entry of dynamic.elements) conditional(entry)
     }
+    if (named) return container
     // Both branches of a conditional may provide the same named slot.
     lines.splice(start, 0, ...Array.from(table, ([key, name]) => {
-      const type = childSlots.scoped.get(key)?.type
+      const type = propType(key)
       return `var ${name} func(string${type ? ', ' + type : ''})`
     }))
     return childSlots.provide(table)
@@ -367,7 +393,7 @@ function component(name, spec, components, models, imports, resolve) {
     }
     const id = node.arguments[6]
     let forwarded = '""'
-    if (id) {
+    if (id && id.type !== 'NullLiteral') {
       const local = quote(scopeID + '-s')
       if (scopeID && id.value === scopeID + '-s') forwarded = local
       else if (slotDepth && identifier(id, '_scopeId')) forwarded = 'slotScope'
@@ -375,18 +401,23 @@ function component(name, spec, components, models, imports, resolve) {
                identifier(id.right, '_scopeId')) forwarded = local + ' + slotScope'
       else throw new Error('Unsupported slot scope')
     }
-    const render = contract.outlet(key, props, n => expression(n, scope, models, imports))
+    const local = new Map(scope)
+    const bindings = []
+    const pairs = expand(props, local, bindings)
+    const render = contract.outlet(key, pairs, n => expression(n, local, models, imports))
+    for (const { binding, rhs } of bindings) emit(`${binding.code} := ${rhs}`)
+    const method = calls(node, '_ssrRenderSlotInner') ? 'TransitionSlot' : 'Slot'
     const slot = `${render}, ${forwarded}`
-    if (fallback.type === 'NullLiteral') return emit(`out.Slot(${slot}, nil)`)
+    if (fallback.type === 'NullLiteral') return emit(`out.${method}(${slot}, nil)`)
     if (fallback.type !== 'ArrowFunctionExpression') throw new Error('Unsupported slot fallback')
-    emit(`out.Slot(${slot}, func() {`)
+    emit(`out.${method}(${slot}, func() {`)
     statements(fallback.body.body, scope)
     emit('})')
   }
 
-  function child(node, scope) {
+  function child(node, scope, selected) {
     const [ref, props, slots, parent, slotted] = node.arguments
-    const target = children.get(ref.name)
+    const target = selected ?? children.get(ref.name)
     if (!target || !identifier(parent, '_parent') || (slotted && !(slotDepth && identifier(slotted, '_scopeId')))) {
       throw new Error('Expected a static component')
     }
@@ -404,6 +435,50 @@ function component(name, spec, components, models, imports, resolve) {
     const input = type ? `, ${type}{${args.join(', ')}}` : ''
     const ids = [scopeID && 'Owner: ' + quote(scopeID), slotted && 'Slotted: slotScope'].filter(Boolean)
     emit(`render${target}With(out${input}, ${inherited}, ${provided}, ssr.Scope{${ids.join(', ')}})`)
+  }
+
+  // Compile a finite choice of targets. Every arm goes through prop and
+  // slot checking, even if a particular request never selects it.
+  function dynamicComponent(node, scope) {
+    const [, vnode, parent, slotted] = node.arguments
+    if (!calls(vnode, '_createVNode') || !calls(vnode.arguments[0], '_resolveDynamicComponent')) {
+      throw new Error('Expected a dynamic component')
+    }
+    const [selector, props, slots] = vnode.arguments
+    function select(value, local) {
+      current = value
+      if (value.type === 'ConditionalExpression') {
+        const guard = condition(value.test, local, models, imports)
+        emit(`if ${guard.code} {`)
+        select(value.consequent, branch(local, guard.yes))
+        emit('} else {')
+        select(value.alternate, branch(local, guard.no))
+        emit('}')
+        return
+      }
+      if (value.type === 'NullLiteral') return emit('out.WriteString(ssr.EmptyComment)')
+      if (value.type === 'MemberExpression' && identifier(value.object, '_ctx') && !value.computed) {
+        const target = value.property.name
+        if (setup?.children.has(target) || setup?.vuetify.has(target)) {
+          return child({ arguments: [null, props, slots, parent, slotted] }, local, target)
+        }
+      }
+      const tag = value.value
+      if (value.type !== 'StringLiteral' || !/^(?:div|p|span|section|article|aside|main|header|footer|nav|button|strong|em|small|h[1-6]|ul|ol|li)$/.test(tag)) {
+        throw new Error('Use imported components or supported literal HTML tags in :is, optionally selected with a ternary')
+      }
+      if (scopeID) throw new Error('Use an unscoped wrapper for dynamic HTML tags')
+      const { inherited, trailingScope } = inputs(props, local, null, true)
+      pending += '<' + tag
+      emit(trailingScope ? `out.RootAttrs(${inherited}, scopeIDs)` : `out.Attrs(${inherited})`)
+      pending += '>'
+      if (slots.type !== 'NullLiteral') {
+        const provided = slotTable(slots, local, slotContract(tag, models))
+        emit(`out.ElementSlot((${provided}).Get("default"))`)
+      }
+      pending += `</${tag}>`
+    }
+    select(selector.arguments[0], scope)
   }
 
   function pushTemplate(arg, scope, checking) {
@@ -429,7 +504,7 @@ function component(name, spec, components, models, imports, resolve) {
     return possibleComments
   }
 
-  function renderList([source, callback], scope, checking) {
+  function renderList([source, callback], scope, checking, renderBody = statements) {
     if (callback.type !== 'ArrowFunctionExpression') throw new Error('Expected a v-for callback')
     const [item, second, third] = callback.params
     const inner = new Map(scope)
@@ -494,7 +569,7 @@ function component(name, spec, components, models, imports, resolve) {
     }
     emit(`for ${index} := range ${list} {`)
     const header = lines.length - 1
-    statements(callback.body.body, inner, checking)
+    renderBody(callback.body.body, inner, checking)
     emit('}')
     if (!aliases.some(a => a.used)) lines[header] = `for range ${list} {`
   }
@@ -526,7 +601,23 @@ function component(name, spec, components, models, imports, resolve) {
         emit('}')
       } else if (calls(node.expression, '_ssrRenderList')) {
         renderList(node.expression.arguments, scope, checking)
-      } else if (calls(node.expression, '_ssrRenderSlot')) {
+      } else if (calls(node.expression, '_ssrRenderVNode')) {
+        if (checking) emit('out.SlotContent()')
+        dynamicComponent(node.expression, scope)
+      } else if (calls(node.expression, '_ssrRenderTeleport')) {
+        const [, render, to, disabled] = node.expression.arguments
+        const target = expect(expression(to, scope, models, imports), 'string')
+        const inline = expect(expression(disabled, scope, models, imports), 'bool')
+        if (checking) emit('out.SlotContent()')
+        emit(`out.Teleport(${target}, ${inline}, func() {`)
+        statements(render.body.body, scope, false)
+        emit('})')
+      } else if (calls(node.expression, '_ssrRenderSuspense')) {
+        const slots = Object.fromEntries(properties(node.expression.arguments[1]))
+        if (slots.default?.type !== 'ArrowFunctionExpression') throw new Error('Suspense requires a default slot')
+        // Buffered SSR resolves the default branch. The fallback runs in Vue during client navigation.
+        statements(slots.default.body.body, scope, checking)
+      } else if (calls(node.expression, '_ssrRenderSlot') || calls(node.expression, '_ssrRenderSlotInner')) {
         outlet(node.expression, scope)
       } else if (calls(node.expression, '_push')) {
         const [arg] = node.expression.arguments

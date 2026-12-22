@@ -16,6 +16,55 @@ const (
 type Buffer struct {
 	strings.Builder
 	slotState
+	redirect *strings.Builder
+	targets  map[string][]string
+}
+
+// Keep the identity of the buffer when changing destinations. A parent slot
+// callback may still hold the original pointer.
+func (b *Buffer) output() *strings.Builder {
+	if b.redirect != nil {
+		return b.redirect
+	}
+	return &b.Builder
+}
+
+func (b *Buffer) WriteString(s string) (int, error) { return b.output().WriteString(s) }
+func (b *Buffer) WriteByte(c byte) error            { return b.output().WriteByte(c) }
+func (b *Buffer) Write(p []byte) (int, error)       { return b.output().Write(p) }
+
+// Teleport reserves a position before rendering nested children at the same target.
+func (b *Buffer) Teleport(target string, disabled bool, render func()) {
+	b.WriteString("<!--teleport start-->")
+	if b.targets == nil {
+		b.targets = make(map[string][]string)
+	}
+	index := len(b.targets[target])
+	b.targets[target] = append(b.targets[target], "")
+	var part strings.Builder
+	part.WriteString("<!--teleport start anchor-->")
+	previous := b.redirect
+	if !disabled {
+		b.redirect = &part
+	}
+	render()
+	b.redirect = previous
+	part.WriteString("<!--teleport anchor-->")
+	b.targets[target][index] = part.String()
+	b.WriteString("<!--teleport end-->")
+}
+
+// Teleports returns rendered fragments keyed by selector. Only the host
+// application knows which selectors have real containers in its HTML shell.
+func (b *Buffer) Teleports() map[string]string {
+	if b.targets == nil {
+		return nil
+	}
+	result := make(map[string]string, len(b.targets))
+	for target, parts := range b.targets {
+		result[target] = strings.Join(parts, "")
+	}
+	return result
 }
 
 // Text escapes both text and attribute values using Vue's exact entities.

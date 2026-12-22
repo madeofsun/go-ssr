@@ -123,11 +123,17 @@ export function attributes(scope, models, imports) {
     return models.has(v.type) ? recordBinding(v, 'style') + '.String()' : expect(v, 'string')
   }
 
-  function entry(key, expr) {
+  function entry(key, expr, inSlot) {
     const name = attrName(key)
     const prefix = `Name: ${quote(name)}`
     if (name === 'class') return `{${prefix}, Value: ${classes(expr)}}`
-    if (name === 'style') return `{${prefix}, Style: ${style(expr)}}`
+    if (name === 'style') {
+      const css = style(expr)
+      // Vue uses its VNode branch inside a dynamic native element. There
+      // v-show contributes no style attribute at all when visible.
+      if (inSlot && css.startsWith('ssr.Show(')) return `out.SlotShow(${css})`
+      return `{${prefix}, Style: ${css}}`
+    }
     if (expr.type === 'NullLiteral') return `{${prefix}, Omit: true}`
     if (isBooleanAttr(name)) {
       if (expr.type === 'StringLiteral') return `{${prefix}}`
@@ -139,16 +145,16 @@ export function attributes(scope, models, imports) {
     return `{${prefix}, Value: ${display(v, imports)}}`
   }
 
-  function local(pairs) {
+  function local(pairs, inSlot = false) {
     const fields = pairs.filter(([key]) => !['key', 'ref', 'ref_for', 'ref_key'].includes(key) && !/^on[^a-z]/.test(key))
     if (!fields.length) return 'nil'
     if (!fields.some(([, expr]) => expr.optionalKey)) {
-      return literal('ssr.Attrs', fields.map(([key, expr]) => entry(key, expr)))
+      return literal('ssr.Attrs', fields.map(([key, expr]) => entry(key, expr, inSlot)))
     }
     // Missing spread keys must leave earlier attributes intact.
     const lines = fields.map(([key, expr]) => {
       const { optionalKey } = expr
-      const attr = entry(key, expr)
+      const attr = entry(key, expr, inSlot)
       const add = `result = append(result, ${attr.startsWith('{') ? 'ssr.Attribute' : ''}${attr})`
       return optionalKey ? `if ${optionalKey} != nil { ${add} }` : add
     })

@@ -16,6 +16,34 @@ import { checkMatrix } from './upstream.mjs'
 import * as formats from '../runtime/format.mjs'
 
 const examples = {
+  DynamicChoice: '<component :is="enabled ? LabelBox : OptionalBox" :label="text" class="selected"/>',
+  DynamicImported: '<component :is="PlainBox"><span>slot</span></component>',
+  DynamicDirectShow: '<component is="button" v-show="enabled">hi</component>',
+  DynamicShow: '<DynamicDiv><DynamicDiv v-show="enabled">hi</DynamicDiv></DynamicDiv>',
+  DynamicTag: `<component :is="'p'"><span>{{ text }}</span></component>`,
+  DynamicTags: `<component :is="enabled ? 'section' : 'article'" :title="text"><b>{{ count }}</b></component>`,
+  DynamicEmpty: '<component :is="enabled ? PlainBox : null"/>',
+  DynamicSlot: '<DynamicButton><PlainBox><div v-if="enabled">hi</div></PlainBox></DynamicButton>',
+  SlotRepeat: '<NamedList :names="labels"><template v-for="(key,index) in labels" #[key]="{ msg }">{{ msg }}{{ key }}{{ index }}{{ text }}</template></NamedList>',
+  SlotComputed: '<NamedList :names="labels"><template #[choice]="{msg}">{{ msg }}</template><template #red="p">{{ p.msg }}</template></NamedList>',
+  SlotRuntime: '<ChoiceBox :choice="other"><template #[other.title]>{{ text }}</template></ChoiceBox>',
+  SlotConditionalName: '<ChoiceBox :choice="other"><template v-if="enabled" #[other.title]>found</template></ChoiceBox>',
+  SlotBound: '<PropsBox :options="options" v-slot="{ title, label }">{{ title }} {{ label }}</PropsBox>',
+  SlotTransition: '<MotionBox><div v-if="enabled">visible</div></MotionBox>',
+  SlotTransitionGroup: '<GroupBox><p v-for="n in 2">{{ n }}</p></GroupBox>',
+  SlotInsideTransition: '<MotionBox><i>{{ text }}</i></MotionBox>',
+  SlotInsideGroup: '<GroupBox><i>first</i><b>second</b></GroupBox>',
+  SlotIfTransition: '<MotionIf :enabled="enabled"><p>{{ text }}</p></MotionIf>',
+  TeleportTarget: '<Teleport :to="enabled ? choice : kind"><b>{{ text }}</b></Teleport>',
+  TeleportDisabled: '<Teleport to="#side" disabled>fixed</Teleport><Teleport to="#side" :disabled="enabled">toggle</Teleport>',
+  TeleportContent: '<div><Teleport to="#side"><LabelBox :label="text"/></Teleport></div>',
+  TeleportInline: '<section><Teleport to="#side" disabled><i>{{ text }}</i></Teleport></section>',
+  TeleportMultiple: '<Teleport to="#a">one</Teleport><Teleport to="#b">two</Teleport><Teleport to="#a">{{ text }}</Teleport>',
+  TeleportNested: '<Teleport to="#a">one<Teleport to="#a">two</Teleport>three</Teleport>',
+  TeleportSlot: '<PortalBox>{{ formatFixed(count, 2) }} {{ text }}</PortalBox>',
+  SuspenseImplicit: '<Suspense><PlainBox>{{ text }}</PlainBox></Suspense>',
+  SuspenseExplicit: '<Suspense><template #default><b>{{ text }}</b></template><template #fallback>wait</template></Suspense>',
+
   // Text
   TextScalars: '<p>{{ count }} / {{ enabled }} / {{ text }}</p>',
   TextEncoded: '<span>&lt;note&gt; &amp; `code` ${literal}</span>',
@@ -286,6 +314,16 @@ const examples = {
 
 // Each pair shares a template. Vue receives runtime props, Go receives typed SFCs.
 const children = {
+  DynamicDiv: { template: '<component is="div"><slot/></component>' },
+  DynamicButton: { template: '<component is="button"><slot/></component>' },
+  NamedList: { props: ['names'], script: 'defineProps<{names: string[]}>()',
+    template: '<div v-for="name in names"><slot :name="name" msg="Hi">fallback</slot></div>' },
+  PropsBox: { props: ['options'], script: "import type { Options } from './data.go'; defineProps<{options: Options}>()",
+    template: '<slot v-bind="options"/>' },
+  MotionBox: { template: '<Transition><slot/></Transition>' },
+  MotionIf: { props: ['enabled'], script: 'defineProps<{enabled:boolean}>()', template: '<Transition><slot v-if="enabled"/></Transition>' },
+  GroupBox: { template: '<TransitionGroup tag="div"><slot/></TransitionGroup>' },
+  PortalBox: { template: '<Teleport to="#side"><slot/></Teleport>' },
   MessageBox: { template: '<div class="child"><slot name="heading"/><slot msg="from slot">missing</slot><b v-if="$slots.default">set</b></div>' },
   ScopeMessage: { template: '<div><slot msg="scoped"/></div>' },
   NumberBox: { template: '<slot name="foo" :p="1" bar="2"/>' },
@@ -385,7 +423,7 @@ before(async () => {
   const components = Object.fromEntries(templates.map(({ name, template }) => [name, {
     filename: name + '.go.vue',
     source: `<script setup lang="ts">
-      ${Object.keys(children).filter(key => template.includes('<' + key)).map(key => `import ${key} from './${key}.go.vue'`).join('\n')}
+      ${Object.keys(children).filter(key => template.includes(key)).map(key => `import ${key} from './${key}.go.vue'`).join('\n')}
       import type { Data } from './data.go'
       import { formatNumber, formatFixed, formatUTC } from '@vue-go/runtime/format'
       defineProps<Data>()</script><template>${template}</template>`,
@@ -430,12 +468,12 @@ before(async () => {
         var states []Data
         if err := json.NewDecoder(os.Stdin).Decode(&states); err != nil { panic(err) }
         views := []func(*ssr.Buffer, *Data){${templates.map(t => 'render' + t.name).join(',')}}
-        var output []string
+        var output []any
         for _, view := range views {
           for i := range states {
             var out ssr.Buffer
             view(&out, &states[i])
-            output = append(output, out.String())
+            output = append(output, []any{out.String(), out.Teleports()})
           }
         }
         if err := json.NewEncoder(os.Stdout).Encode(output); err != nil { panic(err) }
@@ -453,13 +491,14 @@ for (const [index, { name, template }] of templates.entries()) {
     for (const [i, state] of states.entries()) {
       const props = Object.fromEntries([...Object.keys(base), 'note', 'amount', 'alias', 'maybe', 'books', 'category'].map(key => [key, null]))
       const component = { props: { ...props, flag: Boolean },
-        template, setup: () => ({ ...formats }), compilerOptions: { comments: false } }
+        template, setup: () => ({ ...formats, ...children }), compilerOptions: { comments: false } }
       const app = createSSRApp({ ...component, ...scopedViews.get(name) }, state)
       for (const [key, { template, props, inheritAttrs }] of Object.entries(children)) {
         app.component(key, { template, props, inheritAttrs, ...scopedViews.get(key) })
       }
-      const expected = await renderToString(app)
-      assert.equal(results[index * states.length + i], expected, `${template} with input ${i}`)
+      const context = {}
+      const expected = await renderToString(app, context)
+      assert.deepEqual(results[index * states.length + i], [expected, context.teleports ?? null], `${template} with input ${i}`)
     }
   })
 }
