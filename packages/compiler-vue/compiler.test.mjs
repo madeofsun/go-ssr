@@ -153,3 +153,12 @@ for (const [outlet, param, error] of [
     } }), error)
   })
 }
+
+test('computed slot registration rejects incompatible outlet types', () => {
+  assert.throws(() => compile({ packageName: 'main', components: {
+    Parent: { filename: 'Parent.go.vue', bindings: { name: 'string' },
+      source: '<template><Child><template #[name]="{msg}">{{ msg }}</template></Child></template>' },
+    Child: { filename: 'Child.go.vue',
+      source: '<template><slot name="a" msg="hello"/><slot name="b" :msg="123"/></template>' },
+  } }), /single slot props shape/)
+})

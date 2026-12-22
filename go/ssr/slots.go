@@ -138,6 +138,8 @@ func (b *Buffer) TransitionSlot(content func(string), scopeID string, fallback f
 	if content == nil {
 		if fallback != nil {
 			fallback()
+		} else {
+			b.SlotText(EmptyComment)
 		}
 		return
 	}
@@ -152,6 +154,9 @@ func (b *Buffer) TransitionSlot(content func(string), scopeID string, fallback f
 	s := part.String()
 	if strings.HasPrefix(s, FragmentStart) && strings.HasSuffix(s, FragmentEnd) {
 		s = s[len(FragmentStart) : len(s)-len(FragmentEnd)]
+		if s == "" {
+			s = EmptyComment
+		}
 	}
 	b.SlotText(s)
 }

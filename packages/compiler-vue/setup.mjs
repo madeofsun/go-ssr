@@ -1,6 +1,6 @@
 import { posix as path } from 'node:path'
 import { babelParse, MagicString, parse } from 'vue/compiler-sfc'
-import { expect, expression, field, goType, resultBody } from './expressions.mjs'
+import { condition, expect, expression, field, goType, resultBody } from './expressions.mjs'
 import { member } from './flow.mjs'
 import { union, isLiteral, isOptional } from './types.mjs'
 import { recordCode } from './records.mjs'
@@ -443,6 +443,20 @@ function setupDeclaration(node, env) {
         check(expr.type === 'ArrowFunctionExpression' && !expr.params.length, 'Expected computed(() => expression)')
       }
     }
+    // Keep component references out of the data model. Only the selector
+    // boolean needs storage in Go. Both targets remain known to the compiler.
+    const choice = api === 'computed' ? expr.body : expr
+    const imported = n => n.type === 'Identifier' && (env.children.has(n.name) || env.vuetify.has(n.name))
+    if ((!api || api === 'computed') && choice?.type === 'ConditionalExpression' &&
+        imported(choice.consequent) && imported(choice.alternate)) {
+      check(!id.typeAnnotation && !init.typeParameters, 'Infer the component choice from its two imports', id)
+      const test = condition(choice.test, env.scope, env.models, env.imports)
+      const lazy = api === 'computed'
+      const binding = { code: lazy ? code + '()' : code, yes: choice.consequent.name, no: choice.alternate.name }
+      env.selectors.set(name, binding)
+      env.locals.push({ binding, code, rhs: lazy ? `ssr.Computed(func() bool { return ${test.code} })` : test.code })
+      return
+    }
     const annotation = api ? init.typeParameters?.params[0] : id.typeAnnotation?.typeAnnotation
     const annotated = annotation && typeOf(annotation, env.types)
     const declared = expr ? annotated : union([annotated, 'undefined'])
@@ -495,7 +509,7 @@ export function prepareScripts(components, modules, models, imports) {
     const env = {
       ...common, name, filename: spec.filename, components, modules: shared,
       types: new Map(), scope: new Map(), members: new Map(), apis: new Map(),
-      children: new Set(), vuetify: new Set(), locals: [],
+      children: new Set(), vuetify: new Set(), selectors: new Map(), locals: [],
     }
     for (const node of script(setup.content, setup.loc.start)) {
       diagnose(spec.filename, spec.original ?? spec.source, () => {
@@ -513,7 +527,7 @@ export function prepareScripts(components, modules, models, imports) {
         source: '<script setup lang="ts">defineOptions({inheritAttrs:false})</script><template><slot name="fallback"/></template>',
       }])
     }
-    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify, async: env.async } }
+    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify, selectors: env.selectors, async: env.async } }
   }
   return { declarations, prepared }
 }

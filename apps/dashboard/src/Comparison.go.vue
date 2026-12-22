@@ -6,8 +6,9 @@ import WeeklyContext from './WeeklyContext.go.vue'
 import ScenarioNote from './ScenarioNote.go.vue'
 import type { Position } from './portfolio.go'
 
-defineProps<{ items: Position[]; weekly: boolean }>()
+const props = defineProps<{ items: Position[]; weekly: boolean }>()
 defineEmits<{ remove: [symbol: string]; clear: [] }>()
+const note = computed(() => (props.weekly ? WeeklyContext : ScenarioNote))
 const change = ref(5)
 const factor = computed(() => change.value / 100)
 function impact(item: Position) {
@@ -41,7 +42,7 @@ function impact(item: Position) {
       </article>
     </TransitionGroup>
     <Suspense>
-      <component :is="weekly ? WeeklyContext : ScenarioNote" />
+      <component :is="note" />
       <template #fallback><p>Loading weekly performance…</p></template>
     </Suspense>
     <Teleport to="#comparison-status">

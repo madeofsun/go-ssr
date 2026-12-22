@@ -464,3 +464,25 @@ for (const [source, error] of [
     })
   })
 }
+
+test('computed component selectors compile both prop contracts without a runtime registry', t => {
+  const component = label => ({
+    filename: label + '.go.vue',
+    source: `<script setup lang="ts">defineProps<{ text: string }>()</script><template><b>${label} {{ text }}</b></template>`,
+  })
+  const build = binding => compile({ packageName: 'main', components: {
+    Pick: { filename: 'Pick.go.vue', source: `<script setup lang="ts">
+      import { computed } from 'vue'
+      import First from './First.go.vue'
+      import Second from './Second.go.vue'
+      const props = defineProps<{ enabled: boolean }>()
+      const view = computed(() => props.enabled ? First : Second)
+    </script><template><component :is="view" ${binding}/></template>` },
+    First: component('First'), Second: component('Second'),
+  } })
+  assert.throws(() => build(''), /Missing props for First/)
+  assert.equal(render(t, build('text="selected"'), `
+    renderPick(&out, &PickProps{Enabled:true})
+    renderPick(&out, &PickProps{})
+  `), '<b>First selected</b><b>Second selected</b>')
+})

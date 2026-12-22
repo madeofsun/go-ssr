@@ -1317,6 +1317,7 @@ func renderComparison(out *ssr.Buffer, props *ComparisonProps) {
 }
 
 func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Attrs, slots ssr.NamedSlots[*_spread13], scopeIDs ssr.Scope) {
+	vNote := ssr.Computed(func() bool { return props.Weekly })
 	vChange := 5
 	vFactor := ssr.Computed(func() float64 { return (ssr.Number(float64(vChange)) / float64(100)) })
 	vImpact := func(argItem *Position) string {
@@ -1383,7 +1384,7 @@ func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Att
 		out.WriteString("><i class=\"ico close\"></i></button></article>")
 	}
 	out.WriteString("</div>")
-	if props.Weekly {
+	if vNote() {
 		renderWeeklyContextWith(out, nil, nil, ssr.Scope{})
 	} else {
 		renderScenarioNoteWith(out, nil, nil, ssr.Scope{})

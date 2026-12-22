@@ -36,7 +36,7 @@ func (b *Buffer) Write(p []byte) (int, error)       { return b.output().Write(p)
 
 // Teleport reserves a position before rendering nested children at the same target.
 func (b *Buffer) Teleport(target string, disabled bool, render func()) {
-	b.WriteString("<!--teleport start-->")
+	b.slotMarker("<!--teleport start-->")
 	if b.targets == nil {
 		b.targets = make(map[string][]string)
 	}
@@ -44,15 +44,19 @@ func (b *Buffer) Teleport(target string, disabled bool, render func()) {
 	b.targets[target] = append(b.targets[target], "")
 	var part strings.Builder
 	part.WriteString("<!--teleport start anchor-->")
-	previous := b.redirect
-	if !disabled {
-		b.redirect = &part
+	if disabled {
+		render()
+	} else {
+		// Target content must not satisfy the source slot's fallback
+		// check. Only the two comment markers remain at the source.
+		previous, state := b.redirect, b.slotState
+		b.redirect, b.slotState = &part, slotState{}
+		render()
+		b.redirect, b.slotState = previous, state
 	}
-	render()
-	b.redirect = previous
 	part.WriteString("<!--teleport anchor-->")
 	b.targets[target][index] = part.String()
-	b.WriteString("<!--teleport end-->")
+	b.slotMarker("<!--teleport end-->")
 }
 
 // Teleports returns rendered fragments keyed by selector. Only the host

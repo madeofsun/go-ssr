@@ -319,12 +319,12 @@ function component(name, spec, components, models, imports, resolve) {
       return e.type === 'ObjectExpression' && Object.fromEntries(properties(e)).name?.type !== 'StringLiteral'
     }
     const container = 'provided' + slotIndex
-    if (named) {
-      if (childSlots.scoped.size) throw new Error('Use dynamic scoped outlets for computed scoped slot names')
+    const provider = named && childSlots.namedProvider(container)
+    if (provider) {
       slotIndex++
-      emit(`${container} := ${childSlots.type}{}`)
+      emit(`${container} := ${provider.declaration}{}`)
     }
-    const propType = key => childSlots.dynamicType ?? childSlots.scoped.get(key)?.type
+    const propType = key => provider?.type ?? childSlots.dynamicType ?? childSlots.scoped.get(key)?.type
     function register(key, fn, inner = scope) {
       const callback = calls(fn, '_withCtx') && fn.arguments[0]
       const branch = callback?.body?.body?.[0]
@@ -379,7 +379,7 @@ function component(name, spec, components, models, imports, resolve) {
       if (dynamic.type !== 'ArrayExpression') throw new Error('Unsupported dynamic slots')
       for (const entry of dynamic.elements) conditional(entry)
     }
-    if (named) return container
+    if (named) return provider.value
     // Both branches of a conditional may provide the same named slot.
     lines.splice(start, 0, ...Array.from(table, ([key, name]) => {
       const type = propType(key)
@@ -443,7 +443,7 @@ function component(name, spec, components, models, imports, resolve) {
 
   // Compile a finite choice of targets. Every arm goes through prop and
   // slot checking, even if a particular request never selects it.
-  function dynamicComponent(node, scope) {
+  function dynamicComponent(node, scope, checking) {
     const [, vnode, parent, slotted] = node.arguments
     if (!calls(vnode, '_createVNode') || !calls(vnode.arguments[0], '_resolveDynamicComponent')) {
       throw new Error('Expected a dynamic component')
@@ -460,12 +460,21 @@ function component(name, spec, components, models, imports, resolve) {
         emit('}')
         return
       }
-      if (value.type === 'NullLiteral') return emit('out.WriteString(ssr.EmptyComment)')
+      if (value.type === 'NullLiteral') return emit('out.SlotText(ssr.EmptyComment)')
+      if (checking) emit('out.SlotContent()')
       if (value.type === 'MemberExpression' && identifier(value.object, '_ctx') && !value.computed) {
         const target = value.property.name
-        if (setup?.children.has(target) || setup?.vuetify.has(target)) {
-          return child({ arguments: [null, props, slots, parent, slotted] }, local, target)
+        const component = name => child({ arguments: [null, props, slots, parent, slotted] }, local, name)
+        const choice = setup?.selectors.get(target)
+        if (choice) {
+          choice.used = true
+          emit(`if ${choice.code} {`)
+          component(choice.yes)
+          emit('} else {')
+          component(choice.no)
+          return emit('}')
         }
+        if (setup?.children.has(target) || setup?.vuetify.has(target)) return component(target)
       }
       const tag = value.value
       if (value.type !== 'StringLiteral' || !/^(?:div|p|span|section|article|aside|main|header|footer|nav|button|strong|em|small|h[1-6]|ul|ol|li)$/.test(tag)) {
@@ -606,15 +615,13 @@ function component(name, spec, components, models, imports, resolve) {
       } else if (calls(node.expression, '_ssrRenderList')) {
         renderList(node.expression.arguments, scope, checking)
       } else if (calls(node.expression, '_ssrRenderVNode')) {
-        if (checking) emit('out.SlotContent()')
-        dynamicComponent(node.expression, scope)
+        dynamicComponent(node.expression, scope, checking)
       } else if (calls(node.expression, '_ssrRenderTeleport')) {
         const [, render, to, disabled] = node.expression.arguments
         const target = expect(expression(to, scope, models, imports), 'string')
         const inline = expect(expression(disabled, scope, models, imports), 'bool')
-        if (checking) emit('out.SlotContent()')
         emit(`out.Teleport(${target}, ${inline}, func() {`)
-        statements(render.body.body, scope, false)
+        statements(render.body.body, scope, checking)
         emit('})')
       } else if (calls(node.expression, '_ssrRenderSuspense')) {
         const slots = Object.fromEntries(properties(node.expression.arguments[1]))

@@ -78,9 +78,25 @@ export function slotContract(component, models) {
     return `${name}{${fields.join(', ')}}`
   }
 
-  return { outlet, declaration, provide, scoped,
+  // A computed provider may also target static outlets. All possible
+  // destinations must agree on the callback signature before binding a loop.
+  function namedProvider(container) {
+    const shapes = new Set(outlets.values())
+    if (shapes.size > 1) throw new Error('Computed slot names require a single slot props shape')
+    const [type] = shapes
+    const entries = Array.from(scoped.keys(), key => [key, `${container}[${JSON.stringify(key)}]`])
+    return {
+      type,
+      declaration: type ? `ssr.NamedSlots[${type}]` : 'ssr.Slots',
+      value: entries.length ? provide(entries) : container,
+    }
+  }
+
+  return {
+    outlet, declaration, provide, scoped, namedProvider,
     get dynamicType() { return dynamicType },
-    get type() { return dynamicType ? `ssr.NamedSlots[${dynamicType}]` : scoped.size ? name : 'ssr.Slots' } }
+    get type() { return dynamicType ? `ssr.NamedSlots[${dynamicType}]` : scoped.size ? name : 'ssr.Slots' },
+  }
 }
 
 export function slotBindings(scope, param, type, code, models) {
