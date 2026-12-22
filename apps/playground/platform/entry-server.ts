@@ -1,7 +1,6 @@
-import { createMemoryHistory, createRouterMatcher } from 'vue-router'
+import { createMemoryHistory } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
-import { createApp } from './app'
-import { routes } from 'vue-router/auto-routes'
+import { createApp, createNavigation } from './app'
 import type { Book, ReadingList } from '../src/core/reading.go'
 
 type BookInput = { [K in keyof Book]?: Book[K] | null }
@@ -24,24 +23,33 @@ export function publicState({ books = [] }: { books?: readonly BookInput[] }): R
   }
 }
 
-const matcher = createRouterMatcher(routes, { strict: true, sensitive: true })
-
-export function matchPath(path: string) {
-  const match = matcher.resolve({ path }, { path: '/', name: undefined, params: {}, matched: [], meta: {} })
-  if (!match.name) return
-  // Reject malformed escapes consistently, including optional and catch-all params.
-  decodeURIComponent(path)
-  const { shelf, id } = match.params
-  if (typeof shelf !== 'string') return
-  return { name: match.name, shelf: decodeURIComponent(shelf), id: typeof id === 'string' ? decodeURIComponent(id) : undefined }
+// Resolve exactly once, before reading any page data. Reuse the same
+// request-local router and Pinia instances during component setup.
+export async function navigate(url: string, signal?: AbortSignal) {
+  decodeURIComponent(url.split('?')[0]!)
+  const navigation = createNavigation(createMemoryHistory(), undefined, signal)
+  const { router } = navigation
+  const failure = await router.push(url)
+  if (failure) return { status: 403 } as const
+  const route = router.currentRoute.value
+  if (!route.matched.length) return { status: 404 } as const
+  if (route.redirectedFrom) return { status: 302, location: route.fullPath } as const
+  const params: Record<string, string | string[]> = route.params
+  const { shelf, id } = params
+  if (typeof shelf !== 'string') return { status: 404 } as const
+  return {
+    status: 200, name: route.name, shelf, id,
+    async render(state: ReadingList) {
+      const html = await renderToString(createApp(state, navigation))
+      return { html, stores: navigation.pinia.state.value }
+    },
+  } as const
 }
 
 export async function renderPage(state: ReadingList, path = '/reading') {
-  const { app, pinia, router } = createApp(state, createMemoryHistory())
-  await router.push(path)
-  await router.isReady()
-  const html = await renderToString(app)
-  return { html, stores: pinia.state.value }
+  const page = await navigate(path)
+  if (page.status !== 200) throw new Error(`Navigation returned ${page.status} for ${path}`)
+  return page.render(state)
 }
 
 export async function render(state: ReadingList, path = '/reading') {

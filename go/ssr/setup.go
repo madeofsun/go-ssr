@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"vue-go-ssr/go/data"
+	"vue-go-ssr/go/router"
 )
 
 // Async components are evaluated in render order. Only explicitly parallel
@@ -22,9 +23,12 @@ type setupState struct {
 	next    int
 }
 
-// SetRequest supplies the request lifetime and transport to async setup.
-func (b *Buffer) SetRequest(ctx context.Context, client *data.Client) {
+// SetRequest returns the application context shared by route middleware and
+// async setup. Set Route first and keep this buffer for the entire request.
+func (b *Buffer) SetRequest(ctx context.Context, client *data.Client) context.Context {
+	ctx = router.WithApp(ctx, &router.App{Pinia: &b.Pinia, Client: client, Route: b.Route})
 	b.request = &setupState{ctx: ctx, client: client}
+	return ctx
 }
 
 // EnterSetup assigns each async parent its own child sequence. Browser

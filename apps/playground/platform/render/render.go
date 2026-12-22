@@ -2,9 +2,11 @@
 package render
 
 import (
+	"context"
+	"errors"
+
 	"vue-go-ssr/apps/playground/dist-go"
 	core "vue-go-ssr/apps/playground/dist-go/core"
-	"vue-go-ssr/go/router"
 	"vue-go-ssr/go/ssr"
 )
 
@@ -17,14 +19,21 @@ func render(out *ssr.Buffer, state core.ReadingList) {
 	vueApp.RenderApp(out, &state)
 }
 
-func Page(state core.ReadingList, route *router.Route) (string, map[string]any) {
-	out := ssr.Buffer{Route: route}
-	render(&out, state)
+func Page(out *ssr.Buffer, state core.ReadingList) (string, map[string]any) {
+	render(out, state)
 	return out.String(), out.Pinia.State()
 }
 
-func HTML(state core.ReadingList) string {
+// The benchmark uses the same fixed URL and guard pipeline as Node.
+func HTML(ctx context.Context, state core.ReadingList) (string, error) {
 	out := ssr.Buffer{Route: vueApp.MatchRoute("/reading")}
+	decision, err := out.Route.Navigate(out.SetRequest(ctx, nil), "")
+	if err != nil {
+		return "", err
+	}
+	if decision != nil {
+		return "", errors.New("unexpected benchmark navigation decision")
+	}
 	render(&out, state)
-	return out.String()
+	return out.String(), out.Err()
 }

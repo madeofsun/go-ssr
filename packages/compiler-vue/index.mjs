@@ -766,6 +766,7 @@ function lower({ records = {}, components = {}, modules = {}, pages }) {
       if (Object.hasOwn(components, name)) throw new Error(`Conflicting page component ${name}`)
     }
     components = { ...components, ...pages.components }
+    modules = { ...modules, ...pages.modules }
   }
   const imports = new Set()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))

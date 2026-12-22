@@ -1,10 +1,8 @@
-<route lang="json">
-{"name": "notFound", "props": true}
-</route>
-
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
 import type { Book } from '../../core/reading.go'
+
+definePage({ name: 'notFound', props: true })
 
 defineProps<{
   readonly shelf: string

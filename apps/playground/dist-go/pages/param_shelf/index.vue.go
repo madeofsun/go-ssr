@@ -28,7 +28,7 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 	slot0 = func(slotScope string) {
 		if len(props.Books) > 0 {
 			out.SlotContent()
-			out.WriteString("<h1 data-v-be5fe8b4")
+			out.WriteString("<h1 data-v-e87215ed")
 			out.WriteString(slotScope)
 			out.WriteString(">")
 			out.Text(func() string {
@@ -45,39 +45,39 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 	slot1 = func(slotScope string) {
 		if len(props.Books) > 0 {
 			out.SlotContent()
-			out.WriteString("<details class=\"settings\" data-v-be5fe8b4")
+			out.WriteString("<details class=\"settings\" data-v-e87215ed")
 			out.WriteString(slotScope)
-			out.WriteString("><summary data-v-be5fe8b4")
+			out.WriteString("><summary data-v-e87215ed")
 			out.WriteString(slotScope)
-			out.WriteString(">Display settings</summary><div data-v-be5fe8b4")
+			out.WriteString(">Display settings</summary><div data-v-e87215ed")
 			out.WriteString(slotScope)
-			out.WriteString("><label data-v-be5fe8b4")
+			out.WriteString("><label data-v-e87215ed")
 			out.WriteString(slotScope)
 			out.WriteString(">List title <input")
 			out.Attr("value", vListTitle)
-			out.WriteString(" maxlength=\"60\" data-v-be5fe8b4")
+			out.WriteString(" maxlength=\"60\" data-v-e87215ed")
 			out.WriteString(slotScope)
-			out.WriteString("></label><label data-v-be5fe8b4")
+			out.WriteString("></label><label data-v-e87215ed")
 			out.WriteString(slotScope)
-			out.WriteString(">List format <select data-v-be5fe8b4")
+			out.WriteString(">List format <select data-v-e87215ed")
 			out.WriteString(slotScope)
-			out.WriteString("><option value=\"plain\" data-v-be5fe8b4")
+			out.WriteString("><option value=\"plain\" data-v-e87215ed")
 			out.BoolAttr("selected", ssr.Scalar(vNumbering).Matches("plain"))
 			out.WriteString(slotScope)
-			out.WriteString(">Plain</option><option value=\"numbered\" data-v-be5fe8b4")
+			out.WriteString(">Plain</option><option value=\"numbered\" data-v-e87215ed")
 			out.BoolAttr("selected", ssr.Scalar(vNumbering).Matches("numbered"))
 			out.WriteString(slotScope)
-			out.WriteString(">Numbered</option></select></label><label data-v-be5fe8b4")
+			out.WriteString(">Numbered</option></select></label><label data-v-e87215ed")
 			out.WriteString(slotScope)
 			out.WriteString("><input type=\"checkbox\"")
 			out.DynamicModel("checkbox", ssr.Scalar(vShowAuthors), "undefined")
-			out.WriteString(" data-v-be5fe8b4")
+			out.WriteString(" data-v-e87215ed")
 			out.WriteString(slotScope)
 			var slot2 func(string)
 			out.WriteString("> Show authors</label>")
 			slot2 = func(slotScope string) {
 				out.SlotContent()
-				out.WriteString("<button type=\"button\" data-print-fallback disabled data-v-be5fe8b4")
+				out.WriteString("<button type=\"button\" data-print-fallback disabled data-v-e87215ed")
 				out.WriteString(slotScope)
 				out.WriteString(">Print list</button>")
 			}
@@ -89,7 +89,7 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 			out.SlotText("<!---->")
 		}
 		out.SlotContent()
-		out.WriteString("<ul data-v-be5fe8b4")
+		out.WriteString("<ul data-v-e87215ed")
 		out.WriteString(slotScope)
 		out.WriteString("><!--[-->")
 		items0 := vBooks()
@@ -99,27 +99,27 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 					return (ssr.Number(float64(i0)) + float64(1))
 				}
 				return float64(0)
-			}(), ShowAuthors: vShowAuthors}, nil, nil, ssr.Scope{Owner: "data-v-be5fe8b4", Slotted: slotScope})
+			}(), ShowAuthors: vShowAuthors}, nil, nil, ssr.Scope{Owner: "data-v-e87215ed", Slotted: slotScope})
 		}
 		out.WriteString("<!--]--></ul>")
 		if len(vBooks()) == 0 {
-			out.WriteString("<p data-v-be5fe8b4")
+			out.WriteString("<p data-v-e87215ed")
 			out.WriteString(slotScope)
 			out.WriteString(">No books to show.</p>")
 		} else {
 			out.WriteString("<!---->")
 		}
-		out.WriteString("<section class=\"sprints\" aria-labelledby=\"sprint-title\" data-v-be5fe8b4")
+		out.WriteString("<section class=\"sprints\" aria-labelledby=\"sprint-title\" data-v-e87215ed")
 		out.WriteString(slotScope)
-		out.WriteString("><h2 id=\"sprint-title\" data-v-be5fe8b4")
+		out.WriteString("><h2 id=\"sprint-title\" data-v-e87215ed")
 		out.WriteString(slotScope)
 		out.WriteString(">Reading sprints</h2>")
-		view3.RenderCounterWith(out, nil, nil, ssr.Scope{Owner: "data-v-be5fe8b4", Slotted: slotScope})
+		view3.RenderCounterWith(out, nil, nil, ssr.Scope{Owner: "data-v-e87215ed", Slotted: slotScope})
 		out.WriteString("<progress aria-label=\"Reading sprints completed\" max=\"5\"")
 		out.Attr("value", ssr.NumberString(vCounter.State.Count))
-		out.WriteString(" data-v-be5fe8b4")
+		out.WriteString(" data-v-e87215ed")
 		out.WriteString(slotScope)
-		out.WriteString("></progress><span data-v-be5fe8b4")
+		out.WriteString("></progress><span data-v-e87215ed")
 		out.WriteString(slotScope)
 		out.WriteString(">")
 		out.Text(func() string {
@@ -135,7 +135,7 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 			out.SlotContent()
 			out.WriteString("<button type=\"button\"")
 			out.Attr("aria-pressed", strconv.FormatBool(vUnreadOnly))
-			out.WriteString(" data-v-be5fe8b4")
+			out.WriteString(" data-v-e87215ed")
 			out.WriteString(slotScope)
 			out.WriteString(">Unread only</button>")
 		}
@@ -153,5 +153,5 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 		{Name: "header", Render: slot0},
 		{Name: "default", Render: slot1},
 		{Name: "actions", Render: slot3},
-	}, ssr.Scope{Owner: "data-v-be5fe8b4"})
+	}, ssr.Scope{Owner: "data-v-e87215ed"})
 }

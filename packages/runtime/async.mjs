@@ -10,14 +10,15 @@ export function bindLoader(body, entry = async () => {
   return entry
 }
 
-function createContext({ signal: parent } = {}) {
-  return makeContext(parent, new AbortController())
+function createContext({ signal: parent, app } = {}) {
+  return makeContext(parent, new AbortController(), app)
 }
 
-function makeContext(parent, owner) {
+function makeContext(parent, owner, app) {
   const active = parent ? AbortSignal.any([parent, owner.signal]) : owner.signal
   return Object.freeze({
     [signal]: active,
+    app,
     get cancelled() { return active.aborted },
     cancel() { owner.abort() },
   })
@@ -55,7 +56,7 @@ async function withTimeout(parent, ms, task) {
   const timeout = () => new DOMException('Routine deadline exceeded', 'TimeoutError')
   if (ms === 0) throw timeout()
   const owner = new AbortController()
-  const child = makeContext(active, owner)
+  const child = makeContext(active, owner, parent.app)
   const timer = setTimeout(() => owner.abort(timeout()), ms)
   child[signal].addEventListener('abort', () => clearTimeout(timer), { once: true })
   try {
@@ -88,7 +89,7 @@ async function parallel(parent, tasks) {
   const active = parent?.[signal]
   if (!active) throw new TypeError('Routine.parallel() requires a compiled shared loader')
   active.throwIfAborted()
-  const child = createContext({ signal: active })
+  const child = createContext({ signal: active, app: parent.app })
   let failed = false, failure
   try {
     // Each wrapper settles successfully so Promise.all joins even siblings

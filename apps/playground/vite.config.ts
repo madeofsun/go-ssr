@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [
     // Capture original sources for scoped CSS before the router injects props.
     boundaries,
-    VueRouter(routing()),
+    VueRouter(routing(undefined, boundaries.api.registerPages)),
     vue({ features: { componentIdGenerator: boundaries.api.componentIdGenerator } }),
   ],
   define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },

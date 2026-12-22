@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { posix as path, relative, sep } from 'node:path'
 import { createRouterMatcher } from 'vue-router'
-import { parse } from 'vue/compiler-sfc'
+import { babelParse, parse } from 'vue/compiler-sfc'
 import { properties } from './attributes.mjs'
 import { failure } from './diagnostics.mjs'
 
@@ -118,7 +118,61 @@ export function pagePart(part) {
     (rest || optionalRest ? 'catchall_' : 'param_') + (name || optional)
 }
 
+// Vue Router extracts the macro from the original SFC for the JS build.
+// Resolve direct imports without executing any application code.
+function pageMacro(filename, setup, modules, blocks) {
+  if (!setup) return
+  const { program } = babelParse(setup.content, { sourceType: 'module', plugins: ['typescript'] })
+  const calls = program.body.filter(n => n.expression?.callee?.name === 'definePage')
+  if (!calls.length) return
+  const call = calls[0].expression
+  if (blocks.length || calls.length !== 1 || call.arguments.length !== 1) throw failure(call, 'Use a single definePage() declaration without a route block')
+  const config = fields(call.arguments[0], ['name', 'props', 'meta'], 'definePage')
+  if (config.has('name') && (config.get('name').type !== 'StringLiteral' || !config.get('name').value)) {
+    throw failure(call, 'Use a literal page name')
+  }
+  if (config.has('props') && config.get('props').type !== 'BooleanLiteral') throw failure(call, 'Use boolean page props')
+  const imports = new Map()
+  const meta = config.get('meta')
+  const list = meta && fields(meta, ['middleware'], 'page meta').get('middleware')
+  if (list) {
+    if (list.type !== 'ArrayExpression') throw failure(list, 'Use a static middleware array')
+    for (const id of list.elements) {
+      const decl = id?.type === 'Identifier' && program.body.find(n => n.type === 'ImportDeclaration' &&
+        n.importKind !== 'type' && n.specifiers.length === 1 && n.specifiers[0].type === 'ImportDefaultSpecifier' &&
+        n.specifiers[0].local.name === id.name)
+      const file = decl && path.join(path.dirname(filename), decl.source.value.replace(/\.ts$/, '') + '.ts')
+      if (!file || !decl.source.value.startsWith('.') || !Object.hasOwn(modules, file) || file.endsWith('.global.go.ts')) {
+        throw failure(id ?? list, 'Import named middleware directly from src/middleware/*.go.ts')
+      }
+      imports.set(id.name, file)
+    }
+  }
+  return imports
+}
+
+function scanMiddleware(root) {
+  const dir = path.join(root, 'src/middleware')
+  const modules = {}
+  if (existsSync(dir)) {
+    for (const name of readdirSync(dir).sort()) {
+      if (!name.endsWith('.go.ts')) continue
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\.global)?\.go\.ts$/.test(name)) {
+        throw new Error(`Invalid middleware filename ${name}`)
+      }
+      modules['src/middleware/' + name] = readFileSync(path.join(dir, name), 'utf8')
+    }
+  }
+  return modules
+}
+
+export function middlewareName(file) {
+  const stem = path.basename(file, '.go.ts')
+  return 'Middleware' + stem.replace(/(^|[-_.]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())
+}
+
 export function fileRoutes(root, tree) {
+  const modules = scanMiddleware(root)
   const routes = []
   const components = {}
   function visit(page) {
@@ -148,7 +202,8 @@ export function fileRoutes(root, tree) {
       const component = 'Page' + parts.map(part => pagePart(part)
         .replace(/(^|[-_]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())).join('')
       if (components[component]) throw new Error(`Conflicting page component name with ${components[component].filename}`)
-      components[component] = { filename, source }
+      const macro = pageMacro(filename, descriptor.scriptSetup, modules, blocks)
+      components[component] = { filename, source, macro }
       addRoute(routes, {
         name: page.name, pattern: page.fullPath, component, file: filename,
         props: !!page.props.default,
@@ -160,15 +215,22 @@ export function fileRoutes(root, tree) {
   }
   const records = tree.children.map(visit)
   if (!routes.length) throw new Error('Expected at least one *.go.vue page under src/pages')
-  return { routes: rank(routes, records), components }
+  const ordered = rank(routes, records)
+  const globals = Object.keys(modules).filter(name => name.endsWith('.global.go.ts'))
+  const rules = new Map(ordered.map(r => [r.name, [...(components[r.component].macro?.values() ?? [])]]))
+  for (const r of ordered) {
+    r.middleware = [...new Set([...globals, ...r.ancestors.flatMap(name => rules.get(name)), ...rules.get(r.name)])]
+  }
+  return { routes: ordered, components, modules }
 }
 
 export function routeTable(routes, components) {
   const strings = items => `[]string{${items.map(quote).join(', ')}}`
-  const records = routes.map(({ name, component, file, segments, pattern, ancestors, index, parentKeys }) => {
+  const records = routes.map(({ name, component, file, segments, pattern, ancestors, index, parentKeys, middleware }) => {
     if (components[component]?.filename !== file) throw new Error(`Unregistered route component ${component} from ${file}`)
     const fields = [`Name: ${quote(name)}`, `Pattern: ${quote(pattern)}`, `Segments: ${strings(segments)}`]
     if (ancestors.length) fields.push(`Ancestors: ${strings(ancestors)}`)
+    if (middleware?.length) fields.push(`Middleware: []router.Middleware{${middleware.map(middlewareName).join(', ')}}`)
     if (index) fields.push('Index: true')
     if (parentKeys) fields.push(`ParentKeys: ${parentKeys}`)
     return `{${fields.join(', ')}},`
@@ -237,18 +299,23 @@ export function linkProps(routes, outlets, props, slots, compile) {
   if (!keys.includes('default') || keys.some(k => k !== 'default' && k !== '_')) throw new Error('RouterLink requires a default slot only')
   const to = fields(props, ['to', 'key'], 'RouterLink').get('to')
   if (!to) throw new Error('RouterLink requires a named :to destination')
-  const dest = fields(to, ['name', 'params'], 'RouterLink destination')
+  return destination(to, routes, outlets, compile, 'RouterLink')
+}
+
+export function destination(to, routes, outlets, compile, label) {
+  const dest = fields(to, ['name', 'params'], label + ' destination')
   const route = routes.find(r => r.name === dest.get('name')?.value)
-  if (!route) throw new Error('RouterLink needs a known literal route name')
+  if (!route) throw failure(to, label + ' needs a known literal route name')
   const keysByName = new Map(route.keys.map(key => [key.name, key]))
-  const params = dest.has('params') ? fields(dest.get('params'), [...keysByName.keys()], 'RouterLink params') : new Map()
+  const params = dest.has('params') ? fields(dest.get('params'), [...keysByName.keys()], label + ' params') : new Map()
   for (const { name, optional, repeatable } of route.keys) {
     if (optional) continue
     const value = params.get(name)
-    if (value?.value === '' || value?.elements?.length === 0) throw new Error(`Empty RouterLink param ${name}`)
-    if (!value && !locations(routes, outlets).every(r => r.keys.some(k => k.name === name && !k.optional && k.repeatable === repeatable))) {
-      throw new Error(`Missing RouterLink param ${name}`)
-    }
+    if (value?.value === '' || value?.elements?.length === 0) throw new Error(`Empty ${label} param ${name}`)
+    if (value) continue
+    const inherited = label === 'RouterLink' && locations(routes, outlets).every(r =>
+      r.keys.some(k => k.name === name && !k.optional && k.repeatable === repeatable))
+    if (!inherited) throw failure(to, `Missing ${label} param ${name}`)
   }
   const pairs = Array.from(params, ([key, value]) => {
     const param = keysByName.get(key)

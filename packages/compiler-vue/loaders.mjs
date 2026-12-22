@@ -1,6 +1,7 @@
 import { MagicString } from 'vue/compiler-sfc'
 import { asyncModule } from './boundaries.mjs'
 import { condition, contextAccess, expression } from './expressions.mjs'
+import { destination } from './router.mjs'
 import { branch } from './flow.mjs'
 import { failure, located } from './diagnostics.mjs'
 import { allows, baseType, expect, field, goType, isLiteral, union } from './types.mjs'
@@ -20,6 +21,13 @@ export function loaderEdits(source, filename) {
       const end = block ? ');' : '));'
       if (fn.body.end === decl.end) js.appendLeft(decl.end, end)
       else js.overwrite(fn.body.end, decl.end, end)
+    },
+    middleware(fn) {
+      const args = [ctx, ...fn.params.map(p => p.name)].join(', ')
+      js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async (${args}) => `)
+    },
+    store(call) {
+      js.appendLeft(call.end - 1, ctx + '.app.pinia')
     },
     initialize(fn) {
       js.appendLeft(fn.body.start + 1, `\nconst ${ctx} = ${routine}.createContext()\n`)
@@ -119,11 +127,35 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
   return { type: 'async', code, params, result }
 }
 
+export function compileMiddleware(fn, code, env, resolve) {
+  requireNode(fn?.type === 'ArrowFunctionExpression' && fn.async && !fn.typeParameters && !fn.returnType &&
+    fn.params.length <= 2 && fn.params.every(p => p.type === 'Identifier' && !p.typeAnnotation && !p.optional),
+    fn, 'Use defineRouteMiddleware(async (to, from) => { ... }) with inferred parameters and no next callback.')
+  const scope = new Map(env.scope)
+  if (env.routine) scope.set(env.routine, { type: 'routine' })
+  env.models.set('*router.Location', {
+    name: 'string', path: 'string', fullPath: 'string', params: 'router.Values', query: 'router.Values',
+  })
+  fn.params.forEach((p, index) => {
+    requireNode(!scope.has(p.name), p, 'Use a distinct middleware parameter name')
+    scope.set(p.name, index ? { type: '*router.Location|undefined', code: 'from' } : { type: '*router.Location', code: 'to' })
+  })
+  env.imports.add('context')
+  env.imports.add('vue-go-ssr/go/data')
+  env.imports.add('vue-go-ssr/go/router')
+  env.edits?.middleware(fn)
+  let next = 0
+  const { body } = compileBody(fn, scope, env, resolve, () => next++, undefined, true)
+  env.declarations.push(`func ${code}(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {
+${body}
+}`)
+}
+
 // Task bodies use the same control flow as loaders. Share the name supply
 // so nested tasks can capture outer locals without accidentally shadowing them.
-function compileBody(fn, scope, env, resolve, fresh, slot) {
+function compileBody(fn, scope, env, resolve, fresh, slot, middleware = false) {
   const lines = []
-  const declared = resultType(fn, resolve) ?? slot?.type
+  const declared = middleware ? '*router.Decision' : resultType(fn, resolve) ?? slot?.type
   let result = declared, current = fn, hasTry = false
 
   // A protected block can fall through, return from the loader or propagate
@@ -152,6 +184,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
     env.edits?.task(task)
     const child = new Map(bindings)
     for (const [id, binding] of child) {
+      if (binding.store) child.set(id, { type: 'capturedStore' })
       if (binding.type === 'context') child.set(id, { type: 'outerContext' })
     }
     const { result, body } = compileBody(task, child, env, resolve, fresh, slot)
@@ -257,7 +290,27 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
     return { type, code: local }
   }
 
+  function decision(node, bindings, inner) {
+    if (!node) return 'nil'
+    if (node.type === 'ObjectExpression') {
+      requireNode(env.routes, node, 'Register scanned pages with vueGoBoundaries to validate named redirects.')
+      const [name, params] = destination(node, env.routes, null, (item, type) =>
+        expect(expression(item, bindings, env.models, env.imports, false, type), type), 'redirect')
+      return `&router.Decision{Name: ${name}, Params: ${params}}`
+    }
+    const value = evaluate(node, undefined, bindings, inner)
+    if (value.type === 'undefined' || value.type === 'void') return 'nil'
+    if (value.type === 'bool') return `router.Allow(${value.code})`
+    if (value.type === 'string') return `&router.Decision{Path: ${value.code}}`
+    throw failure(node, 'Return a boolean, an internal path, a named route or nothing from middleware.')
+  }
+
   function finish(node, bindings, inner) {
+    if (middleware) {
+      const code = decision(node, bindings, inner)
+      lines.push(() => success(inner, code))
+      return
+    }
     const value = node ? evaluate(node, declared, bindings, inner) : { type: 'void' }
     const type = value.type === 'int' ? 'float64' : value.type
     requireNode(type !== 'function', current, 'Expected a typed async data result')
@@ -362,6 +415,17 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
         requireNode(item.id.type === 'Identifier', item.id, 'Use a named const in a loader')
         const id = item.id.name
         requireNode(!scope.has(id), item, 'Use a distinct local name in a loader')
+        const factory = item.init.type === 'CallExpression' && scope.get(item.init.callee.name)
+        if (factory?.type === 'storeFactory') {
+          requireNode(middleware && !item.id.typeAnnotation && !item.init.arguments.length && !item.init.typeParameters,
+            item.init, 'Use const store = useStore() in sequential middleware. Pass data to concurrent tasks.')
+          const code = 'store' + fresh()
+          const binding = { type: 'store', store: factory.storeFields, code }
+          scope.set(id, binding)
+          env.edits?.store(item.init)
+          lines.push(() => `${binding.used ? code + ' :=' : '_ ='} ${factory.code}(router.AppFrom(ctx).Pinia)`)
+          continue
+        }
         const hint = item.id.typeAnnotation && resolve(item.id.typeAnnotation.typeAnnotation)
         if (contextRead(item.init, scope, env)) {
           requireNode(!hint, item, 'Let TypeScript infer the routine context')

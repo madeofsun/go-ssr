@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { posix as path } from 'node:path'
 import { widgetImport, plainVue } from './client-only.mjs'
 import { boundaryGraph, checkEdge, checkSource, clean, side } from './boundaries.mjs'
@@ -7,7 +8,7 @@ import { transformLoaders, transformSetup } from './setup.mjs'
 // Enforce the resolved graph too. This covers extensionless paths, aliases,
 // dynamic chunks, and raw imports even if a transform creates the edge.
 export function vueGoBoundaries() {
-  let root, target
+  let root, target, pageRoutes
   const clientImports = new Map()
   const originals = new Map()
   const widgets = new Set()
@@ -32,6 +33,7 @@ export function vueGoBoundaries() {
     enforce: 'pre',
     // Vue hashes the source for scoped CSS. Use the same input on both builds.
     api: {
+      registerPages(pages) { pageRoutes = pages.routes },
       componentIdGenerator(file, source, production, hash) {
         return hash(file + (production ? originals.get(file) ?? source : ''))
       },
@@ -69,7 +71,11 @@ export function vueGoBoundaries() {
           return edits.result()
         }
         if (store || routes) return input !== code ? { code: input, map: null } : undefined
-        return transformLoaders(file, source, input) ?? (input !== code ? { code: input, map: null } : undefined)
+        return transformLoaders(file, source, input, dep => {
+          const filename = path.join(root, dep)
+          this.addWatchFile(filename)
+          return readFileSync(filename, 'utf8')
+        }, pageRoutes) ?? (input !== code ? { code: input, map: null } : undefined)
       }
     },
     async resolveId(source, importer, options) {

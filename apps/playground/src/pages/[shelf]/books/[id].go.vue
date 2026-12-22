@@ -1,12 +1,10 @@
-<route lang="json">
-{"name": "book", "props": true}
-</route>
-
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Book } from '../../../core/reading.go'
 import Counter from '../../../components/Counter.go.vue'
 import { formatRating } from '../../../utils/format.go'
+
+definePage({ name: 'book', props: true })
 
 const props = defineProps<{ readonly books: readonly Book[]; readonly id: string; readonly shelf: string }>()
 const selection = computed(() => props.books.filter(book => book.id === props.id))

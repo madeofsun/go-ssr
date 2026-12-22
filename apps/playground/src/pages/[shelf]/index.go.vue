@@ -1,7 +1,3 @@
-<route lang="json">
-{"name": "list", "props": true}
-</route>
-
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useCounterStore } from '../../stores/counter.go'
@@ -11,6 +7,9 @@ import BookRow from '../../components/BookRow.go.vue'
 import Counter from '../../components/Counter.go.vue'
 import ReadingCard from '../../components/ReadingCard.go.vue'
 import { visibleBooks, type ShelfProps } from '../../core/reading.go'
+import { onBeforeRouteLeave } from 'vue-router'
+
+definePage({ name: 'list', props: true })
 
 const props = defineProps<ShelfProps>()
 const unreadOnly = ref(false)
@@ -19,6 +18,11 @@ const showAuthors = ref(true)
 const numbering = ref('plain')
 const books = computed(() => visibleBooks(props.books, unreadOnly.value))
 const counter = useCounterStore()
+
+onBeforeRouteLeave(() => {
+  if (listTitle.value !== 'Reading list') return window.confirm('Discard your custom list title?')
+  return true
+})
 </script>
 
 <template>

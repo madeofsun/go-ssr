@@ -40,8 +40,13 @@ func serve() error {
 			http.NotFound(w, r)
 			return
 		}
+		html, err := render.HTML(r.Context(), p.State)
+		if err != nil {
+			http.Error(w, "render failed", http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, p.Head, render.HTML(p.State), p.Tail)
+		fmt.Fprint(w, p.Head, html, p.Tail)
 	}))
 }
 

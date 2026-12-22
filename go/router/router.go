@@ -18,6 +18,7 @@ type Record struct {
 	Ancestors  []string
 	Index      bool
 	ParentKeys int
+	Middleware []Middleware
 }
 
 type segment struct {
@@ -65,6 +66,7 @@ func NewTable(records []Record) *Table {
 
 type Route struct {
 	Name    string
+	Path    string
 	Params  map[string]string
 	Lists   map[string][]string
 	table   *Table
@@ -96,7 +98,7 @@ func (t *Table) Match(path string) *Route {
 		if values == nil {
 			continue
 		}
-		r := &Route{Name: m.Name, table: t, current: m}
+		r := &Route{Name: m.Name, Path: path, table: t, current: m}
 		for _, part := range m.parts {
 			if !part.param {
 				continue

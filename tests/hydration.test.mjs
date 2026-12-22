@@ -250,3 +250,71 @@ for (const mode of ['Vue', 'Go']) {
     }
   })
 }
+
+for (const mode of ['Vue', 'Go']) {
+  test(`${mode} navigation middleware before data, on hydration and on reused pages`, async t => {
+    let origin = nativeURL
+    let loads = 0
+    if (mode === 'Vue') {
+      const server = referenceServer(shelf => {
+        loads++
+        return cases.find(c => c.name === shelf)?.state
+      })
+      t.after(() => server.close())
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      origin = `http://127.0.0.1:${server.address().port}`
+    }
+    for (const [path, status, location = null] of [
+      ['/library', 302, '/reading'],
+      ['/reading/progress/typo', 302, '/reading/progress'],
+      ['/a%2Fb/progress/old', 302, '/a%2Fb/progress'],
+      ['/reading/progress?requireGoal=1', 403],
+      ['/missing/progress?requireGoal=%31&requireGoal=0', 403],
+    ]) {
+      const response = await fetch(origin + path, { redirect: 'manual' })
+      assert.equal(response.status, status, path)
+      assert.equal(response.headers.get('location'), location)
+      assert.doesNotMatch(await response.text(), /pinia-state|id="app"/)
+    }
+    assert.equal(loads, 0)
+    const page = await browser.newPage()
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    const issues = []
+    page.on('pageerror', e => issues.push(e.message))
+    page.on('console', m => {
+      if (['warning', 'error'].includes(m.type())) issues.push(m.text())
+    })
+    await page.goto(origin + '/reading/progress/unread')
+    await page.waitForFunction(() => !!document.querySelector('#app').__vue_app__)
+    const push = target => page.evaluate(async path => {
+      const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router
+      const failure = await router.push(path)
+      return [!!failure, router.currentRoute.value.fullPath]
+    }, target)
+    assert.deepEqual(await push('/reading/progress/typo'), [false, '/reading/progress'])
+    assert.deepEqual(await push('/reading/progress?requireGoal=1'), [true, '/reading/progress'])
+    assert.deepEqual(await push('/empty'), [true, '/reading/progress'])
+    for (let i = 0; i < 5; i++) await page.getByRole('button', { name: 'Log 2 minutes' }).click()
+    assert.deepEqual(await push('/reading/progress?requireGoal=1'), [false, '/reading/progress?requireGoal=1'])
+    assert.equal((await fetch(origin + '/reading/progress?requireGoal=1')).status, 403)
+
+    await page.getByRole('link', { name: 'Reading list' }).click()
+    await page.locator('summary').click()
+    await page.getByLabel('List title').fill('Keep this edit')
+    page.once('dialog', dialog => dialog.dismiss())
+    assert.deepEqual(await push('/reading/progress'), [true, '/reading'])
+    page.once('dialog', dialog => dialog.accept())
+    assert.deepEqual(await push('/reading/progress'), [false, '/reading/progress'])
+
+    // Change the URL after the server approves it, before the client starts.
+    // Hydration must independently evaluate middleware with the restored store.
+    await page.addInitScript(() => history.replaceState(null, '', '/reading/progress?requireGoal=1'))
+    const response = await page.goto(origin + '/reading/progress')
+    assert.equal(response.status(), 200)
+    assert.match(await response.text(), /Reading progress/)
+    await page.getByText('Navigation blocked.').waitFor()
+    assert.deepEqual(issues, [])
+  })
+}

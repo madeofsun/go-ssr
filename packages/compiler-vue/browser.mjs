@@ -4,6 +4,7 @@ import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
 import { checkBinding, clientMacro, widgetImport, misplacedWidget } from './client-only.mjs'
 import { failure } from './diagnostics.mjs'
 
+const navigationHooks = new Set(['onBeforeRouteLeave', 'onBeforeRouteUpdate'])
 const lifecycle = new Set([
   'onMounted', 'onBeforeMount', 'onUpdated', 'onBeforeUpdate',
   'onUnmounted', 'onBeforeUnmount', 'onActivated', 'onDeactivated',
@@ -181,7 +182,8 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
       for (const spec of stmt.specifiers) {
         const name = spec.local.name
         const symbol = spec.imported?.name ?? spec.imported?.value
-        if (setup && stmt.source.value === 'vue' && lifecycle.has(symbol)) hooks.add(name)
+        if (setup && ((stmt.source.value === 'vue' && lifecycle.has(symbol)) ||
+            (stmt.source.value === 'vue-router' && navigationHooks.has(symbol)))) hooks.add(name)
         checkBinding(spec.local)
         register(name, stmt, new Map(), { spec, widget })
       }

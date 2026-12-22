@@ -7,13 +7,17 @@ import (
 	"testing"
 
 	"vue-go-ssr/go/data"
+	"vue-go-ssr/go/router"
 )
 
 func TestSetupFrames(t *testing.T) {
 	var out Buffer
 	ctx := t.Context()
 	client := new(data.Client)
-	out.SetRequest(ctx, client)
+	ctx = out.SetRequest(ctx, client)
+	if app := router.AppFrom(ctx); app.Pinia != &out.Pinia || app.Client != client {
+		t.Fatal("wrong app")
+	}
 	load := func(v string) {
 		got := Await(&out, "text", func(c context.Context, d *data.Client) (string, error) {
 			if c != ctx || d != client {

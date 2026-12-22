@@ -4,15 +4,16 @@
 package vueApp
 
 import (
+	view1 "vue-go-ssr/apps/playground/dist-go/middleware"
 	"vue-go-ssr/go/router"
 )
 
 var routeTable = router.NewTable([]router.Record{
-	{Name: "list", Pattern: "^/([^/]+?)$", Segments: []string{":shelf"}, Ancestors: []string{"shelf"}, Index: true, ParentKeys: 1},
-	{Name: "shelf", Pattern: "^/([^/]+?)$", Segments: []string{":shelf"}},
-	{Name: "book", Pattern: "^/([^/]+?)/books/([^/]+?)$", Segments: []string{":shelf", "books", ":id"}, Ancestors: []string{"shelf"}, ParentKeys: 1},
-	{Name: "progress", Pattern: "^/([^/]+?)/progress(?:/([^/]+?))?$", Segments: []string{":shelf", "progress", ":section?"}, Ancestors: []string{"shelf"}, ParentKeys: 1},
-	{Name: "notFound", Pattern: "^/([^/]+?)/(.*)$", Segments: []string{":shelf", ":path(.*)"}, Ancestors: []string{"shelf"}, ParentKeys: 1},
+	{Name: "list", Pattern: "^/([^/]+?)$", Segments: []string{":shelf"}, Ancestors: []string{"shelf"}, Middleware: []router.Middleware{view1.MiddlewareLegacyGlobal, view1.MiddlewareValidateShelf}, Index: true, ParentKeys: 1},
+	{Name: "shelf", Pattern: "^/([^/]+?)$", Segments: []string{":shelf"}, Middleware: []router.Middleware{view1.MiddlewareLegacyGlobal, view1.MiddlewareValidateShelf}},
+	{Name: "book", Pattern: "^/([^/]+?)/books/([^/]+?)$", Segments: []string{":shelf", "books", ":id"}, Ancestors: []string{"shelf"}, Middleware: []router.Middleware{view1.MiddlewareLegacyGlobal, view1.MiddlewareValidateShelf}, ParentKeys: 1},
+	{Name: "progress", Pattern: "^/([^/]+?)/progress(?:/([^/]+?))?$", Segments: []string{":shelf", "progress", ":section?"}, Ancestors: []string{"shelf"}, Middleware: []router.Middleware{view1.MiddlewareLegacyGlobal, view1.MiddlewareValidateShelf, view1.MiddlewareValidateProgress}, ParentKeys: 1},
+	{Name: "notFound", Pattern: "^/([^/]+?)/(.*)$", Segments: []string{":shelf", ":path(.*)"}, Ancestors: []string{"shelf"}, Middleware: []router.Middleware{view1.MiddlewareLegacyGlobal, view1.MiddlewareValidateShelf}, ParentKeys: 1},
 })
 
 func MatchRoute(path string) *router.Route {

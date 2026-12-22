@@ -13,6 +13,7 @@ export function storeMember(store, key, node) {
 }
 
 function readBinding(binding, node) {
+  if (binding.type === 'capturedStore') throw failure(node, 'Read Pinia before starting a concurrent task and capture the data instead.')
   if (binding.store) throw failure(node, 'Read a named Pinia state field or getter. A store is not a data record.')
   if (binding.type === 'storeFactory') throw failure(node, 'Call the Pinia store factory directly in setup.')
   binding.used = true
@@ -114,6 +115,9 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
     case 'MemberExpression': {
       if (node.computed) break
       const key = node.property.name
+      if (key === 'SSR' && node.object.type === 'MemberExpression' && !node.object.computed &&
+          node.object.property.name === 'env' && node.object.object.type === 'MetaProperty' &&
+          node.object.object.meta.name === 'import') return { type: 'bool', code: 'true' }
       if (scope.has(contextAccess) && (node.object.type === 'Identifier'
         ? scope.get(node.object.name)?.type === 'context'
         : scope.get(contextAccess)(node.object))) {
@@ -140,6 +144,9 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
       }
       const owner = sub(node.object)
       const { type, code } = owner
+      if (type === 'router.Values') {
+        return read(member(owner, key, 'string|undefined', `${code}.Get(${JSON.stringify(key)})`))
+      }
       if (key === 'length') {
         if (isArray(type)) return { type: 'int', code: `len(${code})` }
         if (type === 'string') return { type: 'int', code: `ssr.StringLen(${code})` }

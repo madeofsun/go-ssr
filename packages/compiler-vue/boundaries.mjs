@@ -10,6 +10,7 @@ import { checkSharedOperation, setupEffects } from './safety.mjs'
 export { clientOnly }
 
 export const formatModule = '@vue-go/runtime/format'
+export const routerModule = '@vue-go/runtime/router'
 export const asyncModule = '@vue-go/runtime/async'
 export const dataModule = '@vue-go/runtime/data'
 export const vuetifyModule = 'vuetify/components'
@@ -71,7 +72,7 @@ export function checkEdge(filename, target, location, { resolved, browser, widge
   if (to !== 'shared' && to !== from) {
     fail(`${from} code cannot import ${to}-only module ${target}`)
   }
-  if (!browser && !resolved && nativeSource(filename) && !['vue', 'pinia', 'vue-router', formatModule, dataModule, asyncModule, clientOnly, vuetifyModule].includes(target)) {
+  if (!browser && !resolved && nativeSource(filename) && !['vue', 'pinia', 'vue-router', formatModule, dataModule, asyncModule, routerModule, clientOnly, vuetifyModule].includes(target)) {
     if (!target.startsWith('.')) {
       fail(`Unsupported import: shared dependency ${target} needs a paired Go implementation`)
     }

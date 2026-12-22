@@ -1,12 +1,11 @@
-<route lang="json">
-{"name": "progress", "props": true}
-</route>
-
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { Book } from '../../../core/reading.go'
 import Counter from '../../../components/Counter.go.vue'
+import validateProgress from '../../../middleware/validateProgress.go'
+
+definePage({ name: 'progress', props: true, meta: { middleware: [validateProgress] } })
 
 const props = defineProps<{
   readonly shelf: string

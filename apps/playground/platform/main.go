@@ -85,12 +85,28 @@ func playground() (http.Handler, error) {
 			http.NotFound(w, r)
 			return
 		}
+		out := &ssr.Buffer{Route: route}
+		ctx := out.SetRequest(r.Context(), nil)
+		decision, err := route.Navigate(ctx, r.URL.RawQuery)
+		if err != nil {
+			http.Error(w, "Navigation failed", http.StatusInternalServerError)
+			return
+		}
+		if decision != nil {
+			if decision.Blocked {
+				w.WriteHeader(http.StatusForbidden)
+			} else {
+				w.Header().Set("Location", decision.Path)
+				w.WriteHeader(http.StatusFound)
+			}
+			return
+		}
 		data, ok := shelves[route.Params["shelf"]]
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		html, stores := render.Page(data.state, route)
+		html, stores := render.Page(out, data.state)
 		payload, err := json.Marshal(stores)
 		if err != nil {
 			http.Error(w, "cannot prepare store data", http.StatusInternalServerError)

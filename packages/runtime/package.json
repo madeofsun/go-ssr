@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./macros": { "types": "./macros.d.ts" },
+    "./router": "./router.mjs",
     "./async": "./async.mjs",
     "./setup": "./setup.mjs",
     "./data": "./data.mjs",

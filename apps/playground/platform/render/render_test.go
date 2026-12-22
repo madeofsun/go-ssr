@@ -41,7 +41,7 @@ func TestRender(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, _ := Page(readList(t, file), vueApp.MatchRoute("/"+name)); got != string(want) {
+			if got, _ := Page(&ssr.Buffer{Route: vueApp.MatchRoute("/" + name)}, readList(t, file)); got != string(want) {
 				t.Errorf("Go:  %s\nVue: %s", got, want)
 			}
 		})
@@ -167,10 +167,18 @@ func BenchmarkRender(b *testing.B) {
 	for _, state := range []core.ReadingList{{}, reading, large} {
 		b.Run(strconv.Itoa(len(state.Books)), func(b *testing.B) {
 			b.ReportAllocs()
-			b.SetBytes(int64(len(HTML(state))))
+			ctx := b.Context()
+			html, err := HTML(ctx, state)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.SetBytes(int64(len(html)))
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				result = HTML(state)
+				result, err = HTML(ctx, state)
+				if err != nil {
+					b.Fatal(err)
+				}
 			}
 		})
 	}
