@@ -2,7 +2,7 @@
 
 The playground serves the same Vue client from two SSR implementations. Vue 3.5.26
 provides the reference in Node. The [compiler](packages/compiler-vue)
-generates [native Go types and functions](apps/playground/dist-go/templates_gen.go)
+generates [native Go types and functions](apps/playground/dist-go)
 from App.go.vue, ReadingCard.go.vue, BookRow.go.vue and reading.go.ts. The binary embeds the Vite browser assets and public
 fixture data. It runs without a server-side JavaScript engine.
 
@@ -23,12 +23,25 @@ at the project root so tools can discover it automatically.
 | Playground | [Reading list and presentation helpers](apps/playground/src) | [Go and Node previews, browser startup and code generation](apps/playground/platform) |
 | Portfolio service | [Sample data and portfolio selection](apps/portfolio-service/src) | [Dataset generation and HTTP server](apps/portfolio-service/platform) |
 
-The [dashboard](apps/dashboard/dist-go/dashboard_gen.go) and
-[playground](apps/playground/dist-go/templates_gen.go) keep only generated Go sources
-in each project's `dist-go/` directory. Both apps name their generated Go package
-`vueApp`. Commit these files with their source.
-Go request and rendering adapters live in `platform/render/`.
-Only the selected root component exports a Go render function.
+The [dashboard](apps/dashboard/dist-go) and [playground](apps/playground/dist-go)
+mirror registered shared sources in `dist-go/`. The top-level Go package remains
+`vueApp`. Commit generated files with their sources and keep handwritten Go in
+`platform/`. Browser-only components, ordinary TypeScript, CSS and assets stay
+in the Vite build.
+
+| Shared source | Generated Go |
+| --- | --- |
+| [src/Root.go.vue](apps/dashboard/src/Root.go.vue) | [dist-go/Root.vue.go](apps/dashboard/dist-go/Root.vue.go) |
+| [src/portfolio.go.ts](apps/dashboard/src/portfolio.go.ts) | [dist-go/portfolio.ts.go](apps/dashboard/dist-go/portfolio.ts.go) |
+| `src/components/Card.go.vue` | `dist-go/components/Card.vue.go` |
+
+Register native inputs in the project's `platform/generate.mjs`. Each generated
+file names its source and contains that source's declarations and functions.
+Only selected roots expose a public render entry point. Go treats subdirectories
+as separate packages, so the compiler generates imports for cross-directory
+references. Keep package dependencies acyclic. For example, put models used by
+both `src/Root.go.vue` and `src/components/Card.go.vue` in `src/shared/`.
+
 Vite writes browser and reference SSR bundles to `dist/client/` and
 `dist/server/` beside `dist-go/`. The portfolio service writes `dist/data.json`.
 Each project's `embed.go` declares which files to include in its Go binary.
@@ -200,7 +213,7 @@ export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio |
 The `snapshot` helper checks the page, positions and assets, then combines
 the summary, `selectedRange` and nullable chart into a `Portfolio`.
 The [compiler](packages/compiler-vue/setup.mjs) generates a typed Go query,
-a path constant and a [native loader](apps/dashboard/dist-go/dashboard_gen.go).
+a path constant and a [native loader](apps/dashboard/dist-go/portfolio.ts.go).
 The [HTTP handler](apps/dashboard/platform/http.go) loads once before rendering
 with the incoming request context.
 
@@ -561,13 +574,15 @@ DASHBOARD_BROWSER=webkit npm run test:dashboard
    the output buffer and passes the request data to the generated root component.
 2. At build time Vue compiles each template to its SSR render function. The
    [generator](packages/compiler-vue/index.mjs) parses that function as an AST,
-   translates supported operations into Go and runs gofmt. Vue controls whitespace,
+   translates supported operations into Go and [links and formats each file](packages/compiler-vue/gofiles/main.go). Vue controls whitespace,
    escaping of static text, fragment markers and conditional comments. Keep Vue's
    compiler and runtime pinned together because the generator depends on the
    emitted helper calls.
-3. Run `npm run generate` after Vue or shared TypeScript edits. Keep the generated Go file with
-   the source. `npm run check:generated` fails if it is stale and leaves it untouched.
-   Go-only tests can use the generated file without Vite or Node.
+3. After editing shared sources, run `npm run generate` for the playground or
+   `npm --prefix apps/dashboard run generate` for the dashboard. Generation updates
+   changed files and removes obsolete compiler output. Substitute `check:generated`
+   for `generate` to report missing, changed and obsolete files without writing to
+   `dist-go/`. Go tests can use the generated packages without Vite or Node.
 
 ### Supported TypeScript
 
@@ -709,7 +724,7 @@ absent Boolean component props to false. Nested record fields retain their
 missing state.
 
 Native rendering accepts typed Go models directly. JSON conversion occurs at
-input and hydration boundaries. The [generated structs](apps/playground/dist-go/templates_gen.go)
+input and hydration boundaries. The [generated structs](apps/playground/dist-go/reading.ts.go)
 use ordinary typed fields and JSON tags. Use [`ssr.UnmarshalFresh`](go/ssr/record.go)
 when decoding a new payload into a record, especially when reusing a destination.
 

@@ -42,26 +42,28 @@ export function recordFields(models, type) {
   return fields
 }
 
-// Inferred combinations are local Go structs. They never cross a JSON
-// boundary and require neither reflection nor a runtime property map.
-export function inferredRecord(fields, models) {
-  const shape = JSON.stringify(fields)
-  for (const [type, existing] of models) {
-    if (type.startsWith('*_spread') && JSON.stringify(existing) === shape) return type
-  }
-  const type = '*_spread' + models.size
-  models.set(type, fields)
-  return type
-}
-
-export function localRecords(models) {
+// Every file can see the same named types. Intern inferred structs only in
+// their defining file, so an identical slot shape elsewhere never creates
+// a dependency on an unrelated package.
+export function sourceFile(records = new Map()) {
   const declarations = []
-  for (const [type, fields] of models) {
-    if (!type.startsWith('*_spread')) continue
-    const members = Object.entries(fields).map(([key, t]) => field(key) + ' ' + goType(t))
-    declarations.push(`type ${type.slice(1)} struct {\n${members.join('\n')}\n}`)
+  const shapes = new Map()
+  const models = {
+    get: name => records.get(name),
+    has: name => records.has(name),
+    set: (name, fields) => records.set(name, fields),
+    infer(fields) {
+      const shape = JSON.stringify(fields)
+      if (shapes.has(shape)) return shapes.get(shape)
+      const type = '*_spread' + records.size
+      shapes.set(shape, type)
+      records.set(type, fields)
+      const members = Object.entries(fields).map(([key, t]) => field(key) + ' ' + goType(t))
+      declarations.push(`type ${type.slice(1)} struct {\n${members.join('\n')}\n}`)
+      return type
+    },
   }
-  return declarations
+  return { declarations, models, renders: [] }
 }
 
 export function objectValue(node, evaluate, models, declared) {
@@ -93,7 +95,7 @@ export function objectValue(node, evaluate, models, declared) {
   }
   const first = steps[0]
   const same = first?.source && Object.keys(fields).every(k => Object.hasOwn(first.source, k))
-  const type = target ? hint : same ? first.value.type : inferredRecord(fields, models)
+  const type = target ? hint : same ? first.value.type : models.infer(fields)
   const result = models.get(type)
   for (const [key, t] of Object.entries(result)) {
     if (!Object.hasOwn(fields, key) && !allows(t, 'undefined')) throw new Error(`Missing record field ${key}`)

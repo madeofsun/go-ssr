@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { compile, runGenerator } from '@vue-go/compiler-vue'
+import { readFileSync } from 'node:fs'
+import { compileFiles, runGenerator, writeGenerated } from '@vue-go/compiler-vue'
 
 const root = new URL('../', import.meta.url)
 const read = (file) => readFileSync(new URL(file, root), 'utf8')
@@ -8,8 +8,9 @@ function component(name) {
   return { filename, source: read(filename) }
 }
 runGenerator(() => {
-  const go = compile({
+  const files = compileFiles({
     packageName: 'vueApp',
+    importPath: 'vue-go-ssr/apps/dashboard/dist-go',
     modules: { 'src/portfolio.go.ts': read('src/portfolio.go.ts') },
     components: {
       Root: { ...component('Root'), exported: true },
@@ -20,11 +21,5 @@ runGenerator(() => {
       ScenarioNote: component('ScenarioNote'),
     },
   })
-  const output = new URL('../dist-go/dashboard_gen.go', import.meta.url)
-  if (process.argv.includes('--check')) {
-    if (go !== readFileSync(output, 'utf8')) throw new Error('Stale dashboard Go source')
-  } else {
-    mkdirSync(new URL('.', output), { recursive: true })
-    writeFileSync(output, go)
-  }
+  writeGenerated(new URL('../dist-go/', import.meta.url), files, { check: process.argv.includes('--check') })
 })

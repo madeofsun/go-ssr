@@ -1,4 +1,3 @@
-import { inferredRecord } from './spread.mjs'
 import { expect, field, goType } from './types.mjs'
 
 // A child determines the types available to its parent's slot callbacks.
@@ -27,7 +26,7 @@ export function slotContract(component, models) {
       fields[k] = type
       values.set(col, expect(value, type))
     }
-    const type = pairs.length ? inferredRecord(fields, models) : null
+    const type = pairs.length ? models.infer(fields) : null
     if ((dynamic && scoped.size) || (dynamic && type && [...outlets.keys()].some(k => k !== null)) ||
         (!dynamic && (dynamicType || (type && outlets.has(null))))) {
       throw new Error('Use separate components for dynamic and static scoped outlets')
@@ -38,7 +37,7 @@ export function slotContract(component, models) {
     outlets.set(slot, type)
     if (!type) return `slots.Get(${nameCode})`
     if (dynamic) dynamicType = type
-    else if (!scoped.has(slot)) scoped.set(slot, { id: 'render' + scoped.size, type })
+    else if (!scoped.has(slot)) scoped.set(slot, { id: 'Render' + scoped.size, type })
     const args = Array.from(values, ([col, code]) => col + ': ' + code)
     const fn = dynamic ? `slots[${nameCode}]` : `slots.${scoped.get(slot).id}`
     return `ssr.BindSlot(${fn}, &${type.slice(1)}{${args.join(', ')}})`

@@ -57,7 +57,7 @@ round. Its p99 is close to the slowest load in each round. Use a longer
 One load returns a complete Overview snapshot for the six-month range. The
 [sequential baseline](../../apps/dashboard/src/portfolio.go.ts) awaits the
 summary and then the chart. The live loader starts both with `Routine.parallel`.
-Both [generated Go functions](../../apps/dashboard/dist-go/dashboard_gen.go)
+Both [generated Go functions](../../apps/dashboard/dist-go/portfolio.ts.go)
 use the same HTTP queries, 2 s and 500 ms deadlines, validation, optional
 chart recovery and snapshot construction.
 

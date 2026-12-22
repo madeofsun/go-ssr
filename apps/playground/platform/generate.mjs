@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { compile, runGenerator } from '@vue-go/compiler-vue'
+import { readFileSync } from 'node:fs'
+import { compileFiles, runGenerator, writeGenerated } from '@vue-go/compiler-vue'
 
 function source(filename) {
   return readFileSync(new URL('../' + filename, import.meta.url), 'utf8')
@@ -10,8 +10,9 @@ function component(filename) {
 }
 
 runGenerator(() => {
-  const go = compile({
+  const files = compileFiles({
     packageName: 'vueApp',
+    importPath: 'vue-go-ssr/apps/playground/dist-go',
     modules: { 'src/reading.go.ts': source('src/reading.go.ts') },
     components: {
       App: { ...component('src/App.go.vue'), exported: true },
@@ -19,12 +20,5 @@ runGenerator(() => {
       BookRow: component('src/BookRow.go.vue'),
     },
   })
-
-  const output = new URL('../dist-go/templates_gen.go', import.meta.url)
-  if (process.argv.includes('--check')) {
-    if (readFileSync(output, 'utf8') !== go) throw new Error('Stale Go source. Run npm run generate')
-  } else {
-    mkdirSync(new URL('.', output), { recursive: true })
-    writeFileSync(output, go)
-  }
+  writeGenerated(new URL('../dist-go/', import.meta.url), files, { check: process.argv.includes('--check') })
 })

@@ -3,6 +3,7 @@ import { babelParse, MagicString, parse } from 'vue/compiler-sfc'
 import { condition, expect, expression, field, goType, resultBody } from './expressions.mjs'
 import { member } from './flow.mjs'
 import { union, isLiteral, isOptional } from './types.mjs'
+import { sourceFile } from './spread.mjs'
 import { recordCode } from './records.mjs'
 import { asyncModule, checkSource, clientOnly, dataModule, formatModule, vuetifyModule } from './boundaries.mjs'
 import { compileLoader, loaderEdits } from './loaders.mjs'
@@ -244,7 +245,7 @@ function sharedModule(filename, source, common) {
 export function transformLoaders(filename, source) {
   const edits = loaderEdits(source, filename)
   sharedModule(filename, source, {
-    edits, models: new Map(), imports: new Set(), declarations: [], functions: new Set(),
+    ...sourceFile(), edits, imports: new Set(), functions: new Set(),
   })
   return edits.result()
 }
@@ -256,6 +257,7 @@ function readImport(node, env) {
     const [spec] = node.specifiers
     check(node.specifiers.length === 1 && spec.type === 'ImportDefaultSpecifier' && spec.local.name === 'ClientOnly' &&
       node.importKind !== 'type' && !env.components.ClientOnly, 'Import the runtime default as ClientOnly')
+    env.clientOnly = true
     env.children.add('ClientOnly')
     return
   }
@@ -482,20 +484,21 @@ function setupDeclaration(node, env) {
 }
 
 export function prepareScripts(components, modules, models, imports) {
-  const declarations = []
-  const common = { models, imports, declarations, functions: new Set() }
+  const files = new Map()
+  const common = { imports, functions: new Set() }
   const shared = new Map()
   for (const [file, source] of Object.entries(modules)) {
     checkSource(file, source, 'ts')
-    shared.set(file, sharedModule(file, source, common))
+    const unit = sourceFile(models)
+    files.set(file, unit)
+    shared.set(file, sharedModule(file, source, { ...common, ...unit }))
   }
   const prepared = {}
-  const pending = Object.entries(components).map(([name, spec]) => {
-    const { source } = checkSource(spec.filename, spec.source, 'vue')
-    return [name, { ...spec, source, original: spec.source }]
-  })
-  let hasClientOnly = false
-  for (const [name, spec] of pending) {
+  for (const [name, component] of Object.entries(components)) {
+    const { source } = checkSource(component.filename, component.source, 'vue')
+    const spec = { ...component, source, original: component.source }
+    const unit = sourceFile(models)
+    files.set(spec.filename, unit)
     const { descriptor, errors } = parse(spec.source, { filename: spec.filename })
     if (errors.length) throw errors[0]
     const setup = descriptor.scriptSetup
@@ -507,7 +510,7 @@ export function prepareScripts(components, modules, models, imports) {
       continue
     }
     const env = {
-      ...common, name, filename: spec.filename, components, modules: shared,
+      ...common, ...unit, name, filename: spec.filename, components, modules: shared,
       types: new Map(), scope: new Map(), members: new Map(), apis: new Map(),
       children: new Set(), vuetify: new Set(), selectors: new Map(), locals: [],
     }
@@ -519,15 +522,7 @@ export function prepareScripts(components, modules, models, imports) {
       }, node)
     }
     const { props, members, locals, children, inheritAttrs, vuetify } = env
-    if (children.has('ClientOnly') && !components.ClientOnly && !hasClientOnly) {
-      // The initial browser render and both SSR targets use the fallback slot.
-      hasClientOnly = true
-      pending.push(['ClientOnly', {
-        filename: clientOnly,
-        source: '<script setup lang="ts">defineOptions({inheritAttrs:false})</script><template><slot name="fallback"/></template>',
-      }])
-    }
-    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify, selectors: env.selectors, async: env.async } }
+    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify, clientOnly: env.clientOnly, selectors: env.selectors, async: env.async } }
   }
-  return { declarations, prepared }
+  return { files, prepared }
 }

@@ -2,7 +2,6 @@ import { MagicString } from 'vue/compiler-sfc'
 import { asyncModule } from './boundaries.mjs'
 import { condition, contextAccess, expression } from './expressions.mjs'
 import { branch } from './flow.mjs'
-import { inferredRecord } from './spread.mjs'
 import { failure, located } from './diagnostics.mjs'
 import { allows, baseType, expect, field, goType, isLiteral, union } from './types.mjs'
 
@@ -213,7 +212,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot) {
     for (const [key, type] of Object.entries(fields ?? {})) {
       requireNode(Object.hasOwn(shape, key) || allows(type, 'undefined'), call, 'Missing parallel result ' + key)
     }
-    const type = discard ? 'void' : target ?? inferredRecord(shape, env.models)
+    const type = discard ? 'void' : target ?? env.models.infer(shape)
     if (!discard) lines.push(`${group} := &${type.slice(1)}{}`)
     lines.push(() => `if err := routine.Parallel(ctx,\n${callbacks.join(',\n')},\n); err != nil { ${fail(inner)} }`)
     return { type, code: group }
