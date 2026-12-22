@@ -3,9 +3,11 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
 import Dashboard from './Dashboard.go.vue'
 import { portfolio, money } from './data'
+import { useSetupBoundary } from '@vue-go/runtime/setup'
 import { Routine, type RoutineController } from '@vue-go/runtime/async'
 import { loadDashboard, loadPerformance, type Portfolio, type Position, type Trade } from './portfolio.go'
 
+useSetupBoundary()
 const props = defineProps<{ initialState: Portfolio; syncURL?: boolean }>()
 const model = ref({ ...props.initialState })
 const holdings = ref(props.initialState.positions.map((p) => ({ ...p })))

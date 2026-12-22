@@ -1,7 +1,16 @@
-import { inject, provide, onScopeDispose } from 'vue'
+import { inject, provide, onErrorCaptured, onScopeDispose } from 'vue'
 import { Routine } from './async.mjs'
 
 const scope = Symbol('Vue Go async setup')
+const disposed = Symbol('disposed async setup')
+
+// Vue reports rejected setup promises even after unmount. Catch only our
+// own cancellation signal, leaving application and transport errors alone.
+export function useSetupBoundary() {
+  onErrorCaptured(error => {
+    if (error === disposed) return false
+  })
+}
 
 // Install for each application. Copy the top level so that consuming a
 // hydration value never changes a caller's snapshot or another app.
@@ -25,6 +34,11 @@ export function useSetup(component) {
       delete values[key]
       return result
     }
-    return await Routine.run(ctx, loader, ...args)
+    try {
+      return await Routine.run(ctx, loader, ...args)
+    } catch (error) {
+      if (ctx.cancelled && error?.name === 'AbortError') throw disposed
+      throw error
+    }
   }
 }
