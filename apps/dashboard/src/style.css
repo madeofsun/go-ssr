@@ -925,6 +925,18 @@ body .export {
 .projections .red {
   color: #b2353a;
 }
+#comparison-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.weekly-context strong {
+  margin-right: 8px;
+  color: var(--green);
+}
 .comparison p {
   color: #536861;
   font-size: 12px;

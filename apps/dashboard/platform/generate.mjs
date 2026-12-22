@@ -15,6 +15,8 @@ runGenerator(() => {
       Dashboard: { ...component('Dashboard'), exported: true },
       AssetRows: component('AssetRows'),
       Comparison: component('Comparison'),
+      WeeklyContext: component('WeeklyContext'),
+      ScenarioNote: component('ScenarioNote'),
     },
   })
   const output = new URL('../dist-go/dashboard_gen.go', import.meta.url)

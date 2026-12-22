@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { before, after, test } from 'node:test'
 import { chromium, firefox, webkit } from 'playwright'
 import { checkEmbeddedAssets, checkNotices } from '../../../tests/embedded-assets.mjs'
-import { render } from '../dist/server/entry-server.js'
+import { renderPage } from '../dist/server/entry-server.js'
 
 const processes = []
 let origin, browser
@@ -41,8 +41,11 @@ after(async () => {
 
 async function checkHTML(html) {
   const state = JSON.parse(html.match(/id="portfolio">(.+?)<\/script>/)[1])
-  const expected = await render(state)
-  const actual = html.split('<div id="app">')[1].split('</div>\n</body>')[0]
+  const setup = JSON.parse(html.match(/id="setup-data">(.+?)<\/script>/)?.[1] ?? '{}')
+  const { html: expected, teleports } = await renderPage(state, setup)
+  const [actual, destination] = html.split('<div id="app">')[1].split('</div>\n  <div id="comparison-status" role="status" aria-atomic="true">')
+  const status = destination.split('</div>\n</body>')[0]
+  assert.deepEqual(status ? { '#comparison-status': status } : {}, teleports)
   if (actual !== expected) {
     let i = 0
     while (actual[i] === expected[i]) i++
@@ -83,7 +86,7 @@ async function controlledDashboard(t, intercept) {
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => {
-    if (/hydrat|mismatch/i.test(m.text())) errors.push(m.text())
+    if (/hydrat|mismatch|unhandled|AbortError/i.test(m.text())) errors.push(m.text())
   })
   const button = name => page.getByRole('button', { name, exact: true })
   return { url, page, requests, errors, button }
@@ -139,6 +142,8 @@ test('standalone client and native responses before JS', async (t) => {
   assert.equal(await page.locator('.balance-main h2').innerText(), '$125,733.36')
   await page.goto(origin + '/holdings?compare=AAPL,NVDA')
   assert.equal(await page.locator('.projections article').count(), 2)
+  assert.match(await page.locator('.weekly-context').innerText(), /Portfolio last week/)
+  assert.match(await page.locator('#comparison-status').textContent(), /Comparing 2 of 3/)
   assert.equal(await page.locator('.compare-toggle[aria-pressed=true]').count(), 2)
   assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
   for (const invalid of ['', 'AAPL,AAPL', 'AAPL,NVDA,BTC,ETH', 'AAPL&compare=BTC', 'UNKNOWN']) {
@@ -297,7 +302,7 @@ async function openPortfolio(t, path, options = {}) {
     if (url.pathname.startsWith('/api/')) requests.push(url.pathname + url.search)
   })
   await page.addInitScript(() => document.addEventListener('readystatechange', () => {
-    if (document.readyState === 'interactive') window.initialNodes = [...document.querySelectorAll('#app *')]
+    if (document.readyState === 'interactive') window.initialNodes = [...document.querySelectorAll('#app *, #comparison-status *')]
   }))
   const response = await page.goto(origin + path)
   assert.equal(response.status(), 200)
@@ -305,7 +310,7 @@ async function openPortfolio(t, path, options = {}) {
   if (path !== '/client') {
     await checkHTML(await response.text())
     assert.ok(await page.evaluate(() => {
-      const current = document.querySelectorAll('#app *')
+      const current = document.querySelectorAll('#app *, #comparison-status *')
       return current.length > 0 && current.length === window.initialNodes.length &&
         window.initialNodes.every((node, i) => node === current[i])
     }), 'hydration must keep every server-rendered element')
@@ -437,6 +442,7 @@ for (const path of ['/?compare=AAPL,NVDA', '/client']) {
     assert.ok(await page.getByRole('dialog').isHidden())
     await slider.press('Home')
     assert.equal(await slider.inputValue(), '-20')
+    assert.match(await page.locator('#comparison-status').textContent(), /Comparing 3 of 3 assets at -20%/)
     assert.match(await apple.innerText(), /\$205\.17 → \$164\.14/)
     assert.match(await apple.innerText(), /−\$5252\.35/)
     assert.equal(await page.locator('.balance-main h2').innerText(), '$125,733.36')
@@ -461,6 +467,7 @@ for (const path of ['/?compare=AAPL,NVDA', '/client']) {
     } else assert.equal(page.url(), origin + '/client')
     await button('Clear all').click()
     assert.ok(await slider.isHidden())
+    assert.equal(await page.locator('#comparison-status span').count(), 0)
     assert.ok(await button('Compare BTC').isEnabled())
     assert.equal(new URL(page.url()).searchParams.has('compare'), false)
     assert.equal(requests.length, startup)
@@ -623,7 +630,7 @@ test('markup-like service text stays literal in JSON, scoped cells and the hydra
   await page.locator('.asset').first().click()
   assert.ok((await page.locator('.popup').innerText()).includes(name))
   assert.equal(await page.locator('#unexpected').count(), 0)
-  assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings'])
+  assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings', '/api/portfolio/trend?range=1W'])
   assert.deepEqual(errors, [])
 })
 
@@ -643,5 +650,67 @@ test('client-only startup can recover from a required service failure', async t 
   await page.locator('.plot svg').waitFor()
   await button('Compare AAPL').click()
   assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
+  assert.deepEqual(errors, [])
+})
+
+test('async setup hydrates the public result once and remounts with fresh data', async t => {
+  const { trends } = JSON.parse(readFileSync('apps/portfolio-service/dist/data.json', 'utf8'))
+  let percent = '2.42% </script><b id="injected">bad</b>'
+  const { url, page, errors, requests, button } = await controlledDashboard(t, (req, res) => {
+    if (!req.url.endsWith('trend?range=1W')) return
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ ...trends['1W'], percent, privateField: 'do-not-serialize' }))
+    return true
+  })
+  const response = await page.goto(url + '/holdings?compare=AAPL')
+  const html = await response.text()
+  await checkHTML(html)
+  assert.doesNotMatch(html, /do-not-serialize/)
+  const data = await page.locator('#setup-data').textContent()
+  assert.deepEqual(Object.values(JSON.parse(data)), [percent])
+  assert.equal(await page.locator('#injected').count(), 0)
+  assert.ok((await page.locator('.weekly-context').innerText()).includes(percent))
+  assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings', '/api/portfolio/trend?range=1W'])
+  await button('Clear all').click()
+  percent = '3.10%'
+  await button('Compare AAPL').click()
+  await page.locator('.weekly-context').filter({ hasText: percent }).waitFor()
+  assert.equal(requests.length, 3)
+  assert.deepEqual(errors, [])
+})
+
+test('Suspense shows the pending branch and recovers a failed comparison query', { timeout: 10000 }, async t => {
+  const started = Promise.withResolvers()
+  const { url, page, errors, button } = await controlledDashboard(t, (req, res) => {
+    if (!req.url.endsWith('trend?range=1W')) return
+    started.resolve(res)
+    return true
+  })
+  await page.goto(url + '/holdings')
+  await button('Compare AAPL').click()
+  const response = await started.promise
+  await page.getByText('Loading weekly performance…').waitFor()
+  response.writeHead(503).end('private error')
+  await page.getByText('Weekly performance unavailable').waitFor()
+  assert.equal(await page.locator('.projections article').count(), 1)
+  assert.deepEqual(errors, [])
+})
+
+test('removing an async comparison cancels the pending service request', { timeout: 10000 }, async t => {
+  const started = Promise.withResolvers()
+  const stopped = Promise.withResolvers()
+  const { url, page, errors, button } = await controlledDashboard(t, (req, res) => {
+    if (!req.url.endsWith('trend?range=1W')) return
+    started.resolve()
+    res.on('close', () => stopped.resolve())
+    return true
+  })
+  await page.goto(url + '/holdings')
+  await button('Compare AAPL').click()
+  await started.promise
+  await button('Clear all').click()
+  await stopped.promise
+  await page.locator('#comparison-status span').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.weekly-context').count(), 0)
   assert.deepEqual(errors, [])
 })

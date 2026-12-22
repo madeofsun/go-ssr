@@ -211,10 +211,16 @@ const visible = computed(() =>
         <Comparison
           v-if="comparison.length > 0"
           :items="comparison"
-          :hidden="hidden"
+          :weekly="page === 'Holdings'"
           @remove="$emit('action', 'compare', $event)"
           @clear="$emit('action', 'clearComparison')"
-        />
+        >
+          <template v-for="position in comparison" #[position.symbol]="{ amount, down }">
+            <small v-if="hidden">Position change · •••</small>
+            <small v-else-if="position.units === 0">No position</small>
+            <small v-else :class="{ red: down }">Position change · {{ amount }}</small>
+          </template>
+        </Comparison>
         <VTable class="holdings">
           <thead>
             <tr>

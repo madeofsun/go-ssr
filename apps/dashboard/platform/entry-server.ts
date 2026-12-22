@@ -1,9 +1,18 @@
 import { createSSRApp } from 'vue'
 import { createVuetify } from 'vuetify'
-import { renderToString } from 'vue/server-renderer'
+import { renderToString, type SSRContext } from 'vue/server-renderer'
+import { provideSetup } from '@vue-go/runtime/setup'
 import Root from '../src/Root.vue'
 import type { Portfolio } from '../src/portfolio.go'
 
-export function render(initialState: Portfolio) {
-  return renderToString(createSSRApp(Root, { initialState }).use(createVuetify({ ssr: true })))
+export async function renderPage(initialState: Portfolio, setup?: Record<string, unknown>) {
+  const app = createSSRApp(Root, { initialState }).use(createVuetify({ ssr: true }))
+  provideSetup(app, setup)
+  const context: SSRContext = {}
+  const html = await renderToString(app, context)
+  return { html, teleports: context.teleports ?? {} }
+}
+
+export async function render(initialState: Portfolio) {
+  return (await renderPage(initialState)).html
 }

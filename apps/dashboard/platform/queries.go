@@ -17,9 +17,9 @@ import (
 var pages = map[string]string{"/": "Overview", "/holdings": "Holdings", "/watchlist": "Watchlist", "/transactions": "Transactions"}
 
 func liveDashboard(client *data.Client) (http.Handler, error) {
-	mux, err := dashboard(func(ctx context.Context, q renderer.PortfolioQuery) (*renderer.Portfolio, error) {
+	mux, err := dashboardWithClient(func(ctx context.Context, q renderer.PortfolioQuery) (*renderer.Portfolio, error) {
 		return renderer.LoadDashboard(ctx, client, &q)
-	})
+	}, client)
 	if err != nil {
 		return nil, err
 	}

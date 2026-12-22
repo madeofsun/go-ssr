@@ -2,9 +2,11 @@
 import { computed, ref } from 'vue'
 import { formatFixed } from '@vue-go/runtime/format'
 import { VAvatar } from 'vuetify/components'
+import WeeklyContext from './WeeklyContext.go.vue'
+import ScenarioNote from './ScenarioNote.go.vue'
 import type { Position } from './portfolio.go'
 
-defineProps<{ items: Position[]; hidden: boolean }>()
+defineProps<{ items: Position[]; weekly: boolean }>()
 defineEmits<{ remove: [symbol: string]; clear: [] }>()
 const change = ref(5)
 const factor = computed(() => change.value / 100)
@@ -31,15 +33,19 @@ function impact(item: Position) {
         <div>
           <strong v-text="item.symbol" />
           <span>${{ formatFixed(item.price, 2) }} → ${{ formatFixed(item.price * (1 + factor), 2) }}</span>
-          <small v-if="hidden">Position change · •••</small>
-          <small v-else-if="item.units === 0">No position</small>
-          <small v-else :class="{ red: change < 0 }">Position change · {{ impact(item) }}</small>
+          <slot :name="item.symbol" :amount="impact(item)" :down="change < 0" />
         </div>
         <button type="button" :aria-label="'Remove ' + item.symbol" @click="$emit('remove', item.symbol)">
           <i class="ico close"></i>
         </button>
       </article>
     </TransitionGroup>
-    <p>Hypothetical prices. Your holdings and cash stay unchanged.</p>
+    <Suspense>
+      <component :is="weekly ? WeeklyContext : ScenarioNote" />
+      <template #fallback><p>Loading weekly performance…</p></template>
+    </Suspense>
+    <Teleport to="#comparison-status">
+      <span>Comparing {{ items.length }} of 3 assets at {{ change }}% price change.</span>
+    </Teleport>
   </section>
 </template>

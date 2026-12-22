@@ -15,11 +15,16 @@ import (
 	renderer "vue-go-ssr/apps/dashboard/dist-go"
 	"vue-go-ssr/apps/dashboard/platform/render"
 	static "vue-go-ssr/go/assets"
+	"vue-go-ssr/go/data"
 )
 
 type loader func(context.Context, renderer.PortfolioQuery) (*renderer.Portfolio, error)
 
 func dashboard(load loader) (*http.ServeMux, error) {
+	return dashboardWithClient(load, nil)
+}
+
+func dashboardWithClient(load loader, upstream *data.Client) (*http.ServeMux, error) {
 	client, err := fs.Sub(assets.Files, "dist/client")
 	if err != nil {
 		return nil, err
@@ -30,7 +35,8 @@ func dashboard(load loader) (*http.ServeMux, error) {
 	}
 	before, mount, hasState := strings.Cut(string(shell), "<!--app-state-->")
 	mount, after, hasHTML := strings.Cut(mount, "<!--app-html-->")
-	if !hasState || !hasHTML {
+	status, after, hasStatus := strings.Cut(after, "<!--app-status-->")
+	if !hasState || !hasHTML || !hasStatus {
 		return nil, fmt.Errorf("missing dashboard mount point")
 	}
 	bundles, err := static.New(client)
@@ -89,6 +95,23 @@ func dashboard(load loader) (*http.ServeMux, error) {
 			}
 			state.Compared = symbols
 		}
+		doc, err := render.Page(r.Context(), upstream, state)
+		if r.Context().Err() != nil {
+			return
+		}
+		if err != nil {
+			unavailable(w, err)
+			return
+		}
+		var setup string
+		if doc.Setup != nil {
+			raw, err := json.Marshal(doc.Setup)
+			if err != nil {
+				http.Error(w, "cannot prepare setup data", 500)
+				return
+			}
+			setup = `<script type="application/json" id="setup-data">` + string(raw) + `</script>`
+		}
 		payload, err := json.Marshal(state)
 		if err != nil {
 			http.Error(w, "cannot prepare public state", 500)
@@ -97,7 +120,7 @@ func dashboard(load loader) (*http.ServeMux, error) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// encoding/json escapes <, > and & by default, including </script>.
 		fmt.Fprint(w, before, `<script type="application/json" id="portfolio">`, string(payload),
-			`</script>`, mount, render.HTML(state), after)
+			`</script>`, setup, mount, doc.HTML, status, doc.Status, after)
 	})
 	return mux, nil
 }

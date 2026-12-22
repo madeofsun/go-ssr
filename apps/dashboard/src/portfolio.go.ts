@@ -136,3 +136,9 @@ export async function loadDashboardSequential(params: PortfolioQuery): Promise<P
   const chart = await loadPerformance(params.range)
   return snapshot(summary, params, chart)
 }
+
+// Comparison needs only the public percentage, not a second chart in the hydration payload.
+export async function loadWeekPercent(): Promise<string> {
+  const trend = await loadPerformance('1W')
+  return trend ? trend.percent : ''
+}

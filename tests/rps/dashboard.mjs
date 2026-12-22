@@ -8,7 +8,7 @@ import { render } from '../../apps/dashboard/dist/server/entry-server.js'
 import { benchmark, env } from './http.mjs'
 
 const template = readFileSync('apps/dashboard/dist/client/index.html', 'utf8')
-const [head, mount, tail] = template.split(/<!--app-(?:state|html)-->/)
+const [head, mount, tail] = template.replace('<!--app-status-->', '').split(/<!--app-(?:state|html)-->/)
 const fixture = JSON.parse(readFileSync('apps/portfolio-service/dist/data.json', 'utf8')).state
 const go = spawn('./dist/dashboard-rps', ['-addr', '127.0.0.1:0'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
 const output = createInterface({ input: go.stdout })
