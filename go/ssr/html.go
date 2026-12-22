@@ -18,6 +18,7 @@ type Buffer struct {
 	slotState
 	redirect *strings.Builder
 	targets  map[string][]string
+	request  *setupState
 }
 
 // Keep the identity of the buffer when changing destinations. A parent slot

@@ -1,5 +1,5 @@
 import { posix as path } from 'node:path'
-import { babelParse, parse } from 'vue/compiler-sfc'
+import { babelParse, MagicString, parse } from 'vue/compiler-sfc'
 import { expect, expression, field, goType, resultBody } from './expressions.mjs'
 import { member } from './flow.mjs'
 import { union, isLiteral, isOptional } from './types.mjs'
@@ -228,7 +228,8 @@ function sharedModule(filename, source, common) {
         if (fn.async) {
           const loader = compileLoader(decl, fn, name, code, env, t => typeOf(t, env.types))
           env.scope.set(name, loader)
-          return // Async functions cannot be imported into synchronous setup.
+          if (node !== decl) exports.set(name, loader)
+          return
         }
         value = pureFunction(fn, env, code)
         env.scope.set(name, value)
@@ -289,7 +290,7 @@ function readImport(node, env) {
     else {
       check(!typeOnly, 'Cannot call a type-only import')
       env.scope.set(name, value)
-      env.members.set(name, value)
+      if (value.type !== 'async') env.members.set(name, value)
     }
   }
 }
@@ -338,6 +339,63 @@ function immediateWatch(call, env) {
   env.locals.push({ statement: `${ref.code} = func(watched ${goType(input.type)}) ${goType(ref.type)} { return ${rhs} }(${input.code})` })
 }
 
+// Keep Vue's top-level await in the SFC so its own compiler restores
+// the component instance across awaits in the browser and reference SSR.
+export function transformSetup(filename, source) {
+  const block = parse(source, { filename }).descriptor.scriptSetup
+  if (!block || !block.content.includes('await')) return
+  const js = new MagicString(source)
+  let prefix = '__vueGoSetup'
+  while (source.includes(prefix)) prefix += '_'
+  for (const statement of script(block.content, block.loc.start)) {
+    if (statement.type !== 'VariableDeclaration') continue
+    for (const { id, init } of statement.declarations) {
+      if (init?.type !== 'AwaitExpression') continue
+      const call = init.argument
+      check(id.type === 'Identifier' && call.type === 'CallExpression' && call.callee.type === 'Identifier',
+        'Use const value = await loader(...) in async setup', init)
+      if (!js.hasChanged()) {
+        js.appendLeft(block.loc.start.offset, `import { useSetup as ${prefix}Use } from '@vue-go/runtime/setup'\n`)
+        js.appendLeft(statement.start, `const ${prefix} = ${prefix}Use(${JSON.stringify(filename)})\n`)
+      }
+      const args = call.arguments.map(arg => source.slice(arg.start, arg.end))
+      js.overwrite(call.start, call.end, `${prefix}(${[JSON.stringify(id.name), call.callee.name, ...args].join(', ')})`)
+    }
+  }
+  if (js.hasChanged()) return { code: js.toString(), map: js.generateMap({ source: filename, hires: true }) }
+}
+
+function awaitSetup(init, id, code, env) {
+  const call = init.argument
+  const loader = call.type === 'CallExpression' && call.callee.type === 'Identifier' && env.scope.get(call.callee.name)
+  check(loader?.type === 'async' && !call.typeParameters, 'Await a directly imported shared loader in setup', init)
+  const { result, params } = loader
+  check(result !== 'void' && !result.includes('undefined') && !result.includes('_spread'),
+    'Setup loaders must return public JSON data. Use a scalar, a named record, an array or a nullable object', init)
+  check(!id.typeAnnotation || typeOf(id.typeAnnotation.typeAnnotation, env.types) === result,
+    'Setup annotation must match the loader result', id)
+  check(params.length === call.arguments.length, `Expected ${params.length} loader arguments`, call)
+  const args = params.map((type, i) => expect(initializer(call.arguments[i], type, env, env.scope), type))
+  if (!env.async) {
+    env.async = true
+    env.locals.push({ statement: `defer out.EnterSetup(${JSON.stringify(env.filename)})()` })
+  }
+  const run = `${loader.code}(${['ctx', 'client', ...args].join(', ')})`
+  const body = result.startsWith('[]')
+    ? `value, err := ${run}
+       if value == nil { value = ${result}{} }
+       return value, err`
+    : 'return ' + run
+  env.locals.push({ statement: `${code} := ssr.Await(out, ${JSON.stringify(id.name)}, func(ctx context.Context, client *data.Client) (${goType(result)}, error) {
+    ${body}
+  })
+  if out.Err() != nil { return }
+  _ = ${code}` })
+  const binding = constant(result, code)
+  env.scope.set(id.name, binding)
+  env.members.set(id.name, binding)
+}
+
 function setupDeclaration(node, env) {
   const named = node.type === 'FunctionDeclaration'
   const variable = node.type === 'VariableDeclaration' && node.kind === 'const' && node.declarations.length === 1
@@ -369,6 +427,7 @@ function setupDeclaration(node, env) {
   }
   check(name, 'Only const declarations and defineProps are allowed in setup')
   const code = 'v' + field(name)
+  if (init.type === 'AwaitExpression') return awaitSetup(init, id, code, env)
   const api = env.apis.get(callee)
   let binding, rhs
   if (named || init.type === 'ArrowFunctionExpression') {
@@ -454,7 +513,7 @@ export function prepareScripts(components, modules, models, imports) {
         source: '<script setup lang="ts">defineOptions({inheritAttrs:false})</script><template><slot name="fallback"/></template>',
       }])
     }
-    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify } }
+    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify, async: env.async } }
   }
   return { declarations, prepared }
 }

@@ -1,6 +1,6 @@
 import { posix as path } from 'node:path'
 import { checkEdge, checkSource, clean, side } from './boundaries.mjs'
-import { transformLoaders } from './setup.mjs'
+import { transformLoaders, transformSetup } from './setup.mjs'
 
 // Enforce the resolved graph too. This covers extensionless paths, aliases,
 // dynamic chunks, and raw imports even if a transform creates the edge.
@@ -43,9 +43,14 @@ export function vueGoBoundaries() {
       const { source, imports } = checkSource(file, code)
       if (target === 'client') {
         clientImports.set(file, new Set([...imports].map(node => node.source.value)))
-      } else if (source !== code) {
-        originals.set(file, code)
-        return { code: source, map: null }
+      }
+      if (file.endsWith('.go.vue')) {
+        const input = target === 'client' ? code : source
+        const transformed = transformSetup(file, input)
+        if (transformed || input !== code) {
+          originals.set(file, code)
+          return transformed ?? { code: input, map: null }
+        }
       }
       if (file.endsWith('.go.ts')) return transformLoaders(file, code)
     },

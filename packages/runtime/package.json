@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./async": "./async.mjs",
+    "./setup": "./setup.mjs",
     "./data": "./data.mjs",
     "./format": "./format.mjs",
     "./ClientOnly.vue": "./ClientOnly.vue"

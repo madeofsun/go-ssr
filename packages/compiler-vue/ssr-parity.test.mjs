@@ -16,6 +16,11 @@ import { checkMatrix } from './upstream.mjs'
 import * as formats from '../runtime/format.mjs'
 
 const examples = {
+  AsyncSetup: '<div><AsyncBox :label="text"/></div>',
+  AsyncPortal: '<AsyncPortalBox :label="text"/>',
+  AsyncSuspense: '<Suspense><AsyncBox :label="text"/><template #fallback>loading</template></Suspense>',
+  AsyncPair: '<Suspense><div><AsyncBox :label="text"/><AsyncBox :label="choice"/></div><template #fallback>loading</template></Suspense>',
+  AsyncHeader: '<Suspense><AsyncLayout><template v-if="enabled" #header>{{ text }}</template></AsyncLayout></Suspense>',
   DynamicChoice: '<component :is="enabled ? LabelBox : OptionalBox" :label="text" class="selected"/>',
   DynamicImported: '<component :is="PlainBox"><span>slot</span></component>',
   DynamicDirectShow: '<component is="button" v-show="enabled">hi</component>',
@@ -313,7 +318,19 @@ const examples = {
 }
 
 // Each pair shares a template. Vue receives runtime props, Go receives typed SFCs.
+const asyncSetup = {
+  props: ['label'],
+  script: `import { message } from './async.go'
+    const props = defineProps<{label:string}>()
+    const first = await message(props.label)
+    const result = await message(first)`,
+  setup: async props => ({ result: props.label + '!!' }),
+}
 const children = {
+  AsyncBox: { ...asyncSetup, template: '<div>{{ result }}</div>' },
+  AsyncPortalBox: { ...asyncSetup, template: '<Teleport to="#side"><b>{{ result }}</b></Teleport>' },
+  AsyncLayout: { script: `import { message } from './async.go'; const title = await message('missing')`,
+    setup: async () => ({ title: 'missing!' }), template: '<div><slot name="header">{{ title }}</slot></div>' },
   DynamicDiv: { template: '<component is="div"><slot/></component>' },
   DynamicButton: { template: '<component is="button"><slot/></component>' },
   NamedList: { props: ['names'], script: 'defineProps<{names: string[]}>()',
@@ -456,14 +473,15 @@ before(async () => {
   } finally {
     rmSync(modules, { recursive: true, force: true })
   }
-  const generated = compile({ packageName: 'main', modules: { 'data.go.ts': schema }, components })
+  const generated = compile({ packageName: 'main', modules: { 'data.go.ts': schema,
+    'async.go.ts': `export async function message(value: string) { return value + '!' }` }, components })
   const dir = mkdtempSync(join(tmpdir(), 'vue-parity-'))
   try {
     const file = join(dir, 'main.go')
     const views = join(dir, 'views.go')
     writeFileSync(views, generated)
     writeFileSync(file, `package main
-      import ("encoding/json"; "os"; "vue-go-ssr/go/ssr")
+      import ("context"; "encoding/json"; "os"; "vue-go-ssr/go/ssr")
       func main() {
         var states []Data
         if err := json.NewDecoder(os.Stdin).Decode(&states); err != nil { panic(err) }
@@ -472,7 +490,9 @@ before(async () => {
         for _, view := range views {
           for i := range states {
             var out ssr.Buffer
+            out.SetRequest(context.Background(), nil)
             view(&out, &states[i])
+            if err := out.Err(); err != nil { panic(err) }
             output = append(output, []any{out.String(), out.Teleports()})
           }
         }
@@ -493,8 +513,8 @@ for (const [index, { name, template }] of templates.entries()) {
       const component = { props: { ...props, flag: Boolean },
         template, setup: () => ({ ...formats, ...children }), compilerOptions: { comments: false } }
       const app = createSSRApp({ ...component, ...scopedViews.get(name) }, state)
-      for (const [key, { template, props, inheritAttrs }] of Object.entries(children)) {
-        app.component(key, { template, props, inheritAttrs, ...scopedViews.get(key) })
+      for (const [key, { template, props, setup, inheritAttrs }] of Object.entries(children)) {
+        app.component(key, { template, props, setup, inheritAttrs, ...scopedViews.get(key) })
       }
       const context = {}
       const expected = await renderToString(app, context)

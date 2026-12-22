@@ -302,6 +302,8 @@ function component(name, spec, components, models, imports, resolve) {
     throw new Error(`Unsupported SSR binding: ${node.callee?.name ?? node.type}`)
   }
 
+  let needsSuspense = setup?.async
+  let suspenseDepth = 0
   let slotDepth = 0
   let slotIndex = 0
   function slotTable(node, scope, childSlots) {
@@ -429,7 +431,9 @@ function component(name, spec, components, models, imports, resolve) {
       return emit(`vuetify.${target}(out, ${quote(variant)}, ${attrs}, ${provided})`)
     }
     const { args, inherited } = inputs(props, scope, target)
-    const provided = slotTable(slots, scope, resolve(target).contract)
+    const childComponent = resolve(target)
+    if (!suspenseDepth && childComponent.needsSuspense) needsSuspense = true
+    const provided = slotTable(slots, scope, childComponent.contract)
     const childSetup = components[target].setup
     const type = childSetup ? childSetup.props?.replace(/^\*/, '&') : target + 'Bindings'
     const input = type ? `, ${type}{${args.join(', ')}}` : ''
@@ -616,7 +620,9 @@ function component(name, spec, components, models, imports, resolve) {
         const slots = Object.fromEntries(properties(node.expression.arguments[1]))
         if (slots.default?.type !== 'ArrowFunctionExpression') throw new Error('Suspense requires a default slot')
         // Buffered SSR resolves the default branch. The fallback runs in Vue during client navigation.
+        suspenseDepth++
         statements(slots.default.body.body, scope, checking)
+        suspenseDepth--
       } else if (calls(node.expression, '_ssrRenderSlot') || calls(node.expression, '_ssrRenderSlotInner')) {
         outlet(node.expression, scope)
       } else if (calls(node.expression, '_push')) {
@@ -636,6 +642,7 @@ function component(name, spec, components, models, imports, resolve) {
   const scope = new Map([['_ctx', ctx]])
   try {
     statements(body, scope)
+    if (needsSuspense && spec.exported) throw new Error('Wrap async setup in a <Suspense> ancestor before exporting the render root')
   } catch (error) {
     error.sourceLoc = location(error.sourceLoc?.start ?? current?.loc?.start)
     throw error
@@ -650,7 +657,7 @@ function component(name, spec, components, models, imports, resolve) {
     `render${name}With(out${pass}, nil, ${contract.provide([])}, ssr.Scope{})`, '}', '',
     contract.declaration(),
     `func render${name}With(out *ssr.Buffer${input}, attrs ssr.Attrs, slots ${contract.type}, scopeIDs ssr.Scope) {`)
-  return { code: lines.join('\n'), contract }
+  return { code: lines.join('\n'), contract, needsSuspense }
 }
 
 export function compile({ packageName, records = {}, components = {}, modules = {} }) {

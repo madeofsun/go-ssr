@@ -36,6 +36,9 @@ func NewClient(origin string, timeout time.Duration) (*Client, error) {
 // Get is called by generated clients. Only the declared query parameters are
 // sent upstream. Cookies, authorization headers and raw URLs are never copied.
 func Get[T any](ctx context.Context, client *Client, path string, params url.Values) (*T, error) {
+	if client == nil {
+		return nil, errors.New("query requires a data client")
+	}
 	u := client.origin
 	u.Path, u.RawQuery = path, params.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
