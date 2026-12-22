@@ -12,7 +12,8 @@ runGenerator(() => {
     packageName: 'renderer',
     modules: { 'src/portfolio.go.ts': read('src/portfolio.go.ts') },
     components: {
-      Dashboard: { ...component('Dashboard'), exported: true },
+      Root: { ...component('Root'), exported: true },
+      Dashboard: component('Dashboard'),
       AssetRows: component('AssetRows'),
       Comparison: component('Comparison'),
       WeeklyContext: component('WeeklyContext'),

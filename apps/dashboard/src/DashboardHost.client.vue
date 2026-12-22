@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
-import Dashboard from './Dashboard.go.vue'
+import Root from './Root.go.vue'
 import { portfolio, money } from './data'
 import { useSetupBoundary } from '@vue-go/runtime/setup'
 import { Routine, type RoutineController } from '@vue-go/runtime/async'
@@ -325,111 +325,105 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div :data-refresh="status || undefined" @pointermove="hover">
-    <Dashboard v-bind="model" @action="action" />
-    <div v-if="status" class="data-status" role="status">
-      <template v-if="status === 'failed'">
-        Refresh failed. Showing previous data. <button @click="reload">Retry</button>
-      </template>
-      <template v-else-if="status === 'chart'">Refreshing chart…</template>
-      <template v-else>Refreshing portfolio…</template>
-    </div>
-    <VDialog v-if="dialog" :model-value="true" max-width="420" @update:model-value="dialog = ''">
-      <VCard class="popup">
-        <div class="section-title">
-          <h2>{{ title[dialog] }}</h2>
-          <VBtn variant="text" class="small-icon" aria-label="Close" @click="dialog = ''"
-            ><i class="ico close"></i
-          ></VBtn>
-        </div>
-        <template v-if="dialog === 'search'">
-          <input v-model="query" autofocus aria-label="Asset search" placeholder="Search by name or symbol" />
-          <button v-for="a in results" :key="a.symbol" class="choice" @click="action('asset', a.symbol)">
-            <VAvatar :class="['token', a.symbol]"><i></i></VAvatar>{{ a.name }}<small>{{ a.symbol }}</small>
-          </button>
-          <p v-if="!results.length">No matching assets.</p>
-        </template>
-        <template v-else-if="dialog === 'trade'">
-          <form @submit.prevent="record">
-            <label
-              >Transaction type<select v-model="side">
-                <option>Buy</option>
-                <option>Sell</option>
-              </select></label
-            >
-            <label
-              >Asset<select v-model="ticker">
-                <option v-for="p in holdings" :key="p.symbol" :value="p.symbol">
-                  {{ p.symbol }} · {{ p.name }}
-                </option>
-              </select></label
-            >
-            <label
-              >Quantity<input v-model="units" type="number" step="any" min="0" placeholder="0.00" required
-            /></label>
-            <p v-if="model.hidden">Balances hidden</p>
-            <p v-else>
-              {{
-                side === 'Buy' ? 'Available cash · ' + money(funds) : 'Available units · ' + position.units
-              }}
-            </p>
+  <Root :model="model" :status="status" @action="action" @retry="reload" @pointermove="hover">
+    <template v-if="dialog" #dialog>
+      <VDialog :model-value="true" max-width="420" @update:model-value="dialog = ''">
+        <VCard class="popup">
+          <div class="section-title">
+            <h2>{{ title[dialog] }}</h2>
+            <VBtn variant="text" class="small-icon" aria-label="Close" @click="dialog = ''"
+              ><i class="ico close"></i
+            ></VBtn>
+          </div>
+          <template v-if="dialog === 'search'">
+            <input v-model="query" autofocus aria-label="Asset search" placeholder="Search by name or symbol" />
+            <button v-for="a in results" :key="a.symbol" class="choice" @click="action('asset', a.symbol)">
+              <VAvatar :class="['token', a.symbol]"><i></i></VAvatar>{{ a.name }}<small>{{ a.symbol }}</small>
+            </button>
+            <p v-if="!results.length">No matching assets.</p>
+          </template>
+          <template v-else-if="dialog === 'trade'">
+            <form @submit.prevent="record">
+              <label
+                >Transaction type<select v-model="side">
+                  <option>Buy</option>
+                  <option>Sell</option>
+                </select></label
+              >
+              <label
+                >Asset<select v-model="ticker">
+                  <option v-for="p in holdings" :key="p.symbol" :value="p.symbol">
+                    {{ p.symbol }} · {{ p.name }}
+                  </option>
+                </select></label
+              >
+              <label
+                >Quantity<input v-model="units" type="number" step="any" min="0" placeholder="0.00" required
+              /></label>
+              <p v-if="model.hidden">Balances hidden</p>
+              <p v-else>
+                {{
+                  side === 'Buy' ? 'Available cash · ' + money(funds) : 'Available units · ' + position.units
+                }}
+              </p>
+              <div class="choice">
+                Total<strong>{{ money(Number(units) * position.price) }}</strong>
+              </div>
+              <p v-if="error" role="alert">{{ error }}</p>
+              <VBtn type="submit" class="primary-btn" variant="flat">Save transaction</VBtn>
+              <small>Simulated trades last until you reload this page.</small>
+            </form>
+          </template>
+          <p v-else-if="dialog === 'unavailable'">This asset is no longer available.</p>
+          <template v-else-if="dialog === 'asset'">
             <div class="choice">
-              Total<strong>{{ money(Number(units) * position.price) }}</strong>
+              <VAvatar :class="['token', ticker]"><i></i></VAvatar>{{ position.name
+              }}<strong>{{ ticker }}</strong>
             </div>
-            <p v-if="error" role="alert">{{ error }}</p>
-            <VBtn type="submit" class="primary-btn" variant="flat">Save transaction</VBtn>
-            <small>Simulated trades last until you reload this page.</small>
-          </form>
-        </template>
-        <p v-else-if="dialog === 'unavailable'">This asset is no longer available.</p>
-        <template v-else-if="dialog === 'asset'">
-          <div class="choice">
-            <VAvatar :class="['token', ticker]"><i></i></VAvatar>{{ position.name
-            }}<strong>{{ ticker }}</strong>
-          </div>
-          <div class="choice">
-            Price<strong>{{ money(position.price) }}</strong>
-          </div>
-          <div class="choice">
-            Quantity<strong>{{ model.hidden ? '•••' : position.units }}</strong>
-          </div>
-          <div class="choice">
-            Market value<strong>{{ model.hidden ? '•••' : money(position.price * position.units) }}</strong>
-          </div>
-          <VBtn variant="text" @click="toggle(position)">{{
-            position.watched ? 'Remove from watchlist' : 'Add to watchlist'
-          }}</VBtn>
-          <VBtn class="primary-btn" variant="flat" @click="action('trade')">Add transaction</VBtn>
-        </template>
-        <template v-else-if="dialog === 'allocation'">
-          <div v-for="s in model.segments" :key="s.name" class="choice">
-            <i :style="{ background: s.color }"></i>{{ s.name }} · {{ s.share
-            }}<strong>{{ model.hidden ? '•••' : s.value }}</strong>
-          </div>
-        </template>
-        <template v-else-if="dialog === 'filter'">
-          <button
-            v-for="group in ['All', 'Stocks', 'ETFs', 'Crypto']"
-            :key="group"
-            class="choice"
-            @click="action('filterBy', group)"
-          >
-            {{ group }}<strong v-if="model.filter === group">✓</strong>
-          </button>
-        </template>
-        <template v-else-if="dialog === 'notifications'">
-          <p>June 30, 2025</p>
-          <p>Your June portfolio summary is ready. Download a CSV of your holdings to review the month.</p>
-          <VBtn class="primary-btn" variant="flat" @click="downloadHoldings">Download holdings</VBtn>
-        </template>
-        <template v-else>
-          <div class="choice"><VAvatar class="person">JD</VAvatar>Jamie Davis</div>
-          <p>Personal demo portfolio · USD</p>
-          <VBtn class="primary-btn" variant="flat" @click="action('privacy')"
-            >{{ model.hidden ? 'Show' : 'Hide' }} balances</VBtn
-          >
-        </template>
-      </VCard>
-    </VDialog>
-  </div>
+            <div class="choice">
+              Price<strong>{{ money(position.price) }}</strong>
+            </div>
+            <div class="choice">
+              Quantity<strong>{{ model.hidden ? '•••' : position.units }}</strong>
+            </div>
+            <div class="choice">
+              Market value<strong>{{ model.hidden ? '•••' : money(position.price * position.units) }}</strong>
+            </div>
+            <VBtn variant="text" @click="toggle(position)">{{
+              position.watched ? 'Remove from watchlist' : 'Add to watchlist'
+            }}</VBtn>
+            <VBtn class="primary-btn" variant="flat" @click="action('trade')">Add transaction</VBtn>
+          </template>
+          <template v-else-if="dialog === 'allocation'">
+            <div v-for="s in model.segments" :key="s.name" class="choice">
+              <i :style="{ background: s.color }"></i>{{ s.name }} · {{ s.share
+              }}<strong>{{ model.hidden ? '•••' : s.value }}</strong>
+            </div>
+          </template>
+          <template v-else-if="dialog === 'filter'">
+            <button
+              v-for="group in ['All', 'Stocks', 'ETFs', 'Crypto']"
+              :key="group"
+              class="choice"
+              @click="action('filterBy', group)"
+            >
+              {{ group }}<strong v-if="model.filter === group">✓</strong>
+            </button>
+          </template>
+          <template v-else-if="dialog === 'notifications'">
+            <p>June 30, 2025</p>
+            <p>Your June portfolio summary is ready. Download a CSV of your holdings to review the month.</p>
+            <VBtn class="primary-btn" variant="flat" @click="downloadHoldings">Download holdings</VBtn>
+          </template>
+          <template v-else>
+            <div class="choice"><VAvatar class="person">JD</VAvatar>Jamie Davis</div>
+            <p>Personal demo portfolio · USD</p>
+            <VBtn class="primary-btn" variant="flat" @click="action('privacy')"
+              >{{ model.hidden ? 'Show' : 'Hide' }} balances</VBtn
+            >
+          </template>
+        </VCard>
+      </VDialog>
+    </template>
+  </Root>
 </template>

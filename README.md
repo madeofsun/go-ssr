@@ -26,7 +26,7 @@ at the project root so tools can discover it automatically.
 The [dashboard](apps/dashboard/dist-go/dashboard_gen.go) and
 [playground](apps/playground/dist-go/templates_gen.go) keep only generated Go sources
 in each project's `dist-go/` directory. Commit these files with their source.
-The handwritten render wrappers and their tests live in `platform/render/`.
+Go request and rendering adapters live in `platform/render/`.
 Only the selected root component exports a Go render function.
 Vite writes browser and reference SSR bundles to `dist/client/` and
 `dist/server/` beside `dist-go/`. The portfolio service writes `dist/data.json`.
@@ -86,7 +86,7 @@ serves the requested representation directly from the embedded filesystem.
 
 ## Vuetify dashboard
 
-The [portfolio dashboard](apps/dashboard/src/Dashboard.go.vue) uses two Go
+The [portfolio dashboard](apps/dashboard/src/Root.go.vue) uses two Go
 processes. Build both and start the [sample service](apps/portfolio-service/platform/main.go)
 in one terminal.
 
@@ -119,6 +119,12 @@ or [watchlist](http://127.0.0.1:4181/watchlist). With JavaScript enabled, Vue
 hydrates the page. Search, CSV export, watchlist edits and simulated trades
 run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 
+[Root.go.vue](apps/dashboard/src/Root.go.vue) defines the initial layout, refresh
+messages and optional dialog slot. Both the Go and Vue reference servers
+render this component. The [browser host](apps/dashboard/src/DashboardHost.client.vue)
+hydrates it with the same initial state, handles events and supplies the
+Vuetify dialog only when opened.
+
 ### Comparing assets
 
 Open [Holdings with three assets selected](http://127.0.0.1:4181/holdings?compare=AAPL,NVDA,BTC).
@@ -132,7 +138,7 @@ hydration, use the **Price change** slider to model a move between −20% and
 - [Comparison.go.vue](apps/dashboard/src/Comparison.go.vue) uses a numeric
   range model, a computed factor and a typed presentation function. Both
   targets start at +5%. The slider stays local to the mounted component.
-- [Root.vue](apps/dashboard/src/Root.vue) manages browser history and
+- [DashboardHost.client.vue](apps/dashboard/src/DashboardHost.client.vue) manages browser history and
   simulated trades. On Holdings, opening the comparison also loads the
   weekly portfolio change. Filters, masking and moving the slider stay local.
   The SSR route stores up to three distinct symbols in
@@ -213,7 +219,7 @@ Keep secrets out of the response type.
 [Browser startup](apps/dashboard/platform/entry-client.ts) reuses the embedded
 state even when the chart is missing. Hydration issues no queries. The
 client-only route runs the loader on startup. On page or range changes, including
-through browser history, [Root.vue](apps/dashboard/src/Root.vue) calls the
+through browser history, [DashboardHost.client.vue](apps/dashboard/src/DashboardHost.client.vue) calls the
 [JS client](packages/runtime/data.mjs) and aborts superseded requests.
 
 ```ts

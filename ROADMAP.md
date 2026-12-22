@@ -120,21 +120,24 @@ and sends a live announcement to `#comparison-status` outside the app.
 loader for Holdings. The browser checks include a slow query, recovery, removal
 during a request, reuse of initial data and a fresh request after remount.
 
-#### What the handwritten wrapper owns
+#### Shared dashboard root
 
-[Root.vue](apps/dashboard/src/Root.vue) owns browser history, downloads, dialogs
-and simulated edits. Its initial DOM is a `<div>` containing the generated
-dashboard, then a comment for the absent request status and one for the closed
-dialog. [render.Page](apps/dashboard/platform/render/render.go) writes the opening
-tag, calls `RenderDashboard` and appends `<!----><!----></div>`. The
-[HTTP handler](apps/dashboard/platform/http.go) separately inserts the page,
-escaped public JSON and the Teleport destination into the Vite shell.
+[Root.go.vue](apps/dashboard/src/Root.go.vue) owns the outer container,
+dashboard, refresh status and optional dialog slot. The Go compiler generates
+`RenderRoot`, including the conditional comments Vue needs for hydration.
+The [Node reference](apps/dashboard/platform/entry-server.ts) renders the same
+component with an empty status and no dialog.
 
-A new initial sibling, a different root attribute or an initially open dialog
-would require the Go wrapper to change too. Keep this boundary small. Compare
-the complete initial markup with Vue and assert DOM identity through hydration.
-If the root gains more initial states, move that layout to a generated
-`*.go.vue` shell and keep browser effects in the host.
+[DashboardHost.client.vue](apps/dashboard/src/DashboardHost.client.vue) mounts
+the shared root with the initial portfolio. It handles browser history, downloads,
+simulated edits and retries, and supplies the named slot when a dialog opens.
+The browser suite checks that hydration preserves the root children, including
+comment nodes, and that refresh states and dialogs work after hydration.
+
+[render.Page](apps/dashboard/platform/render/render.go) supplies the request
+context and collects HTML, setup data and Teleport output. The
+[HTTP handler](apps/dashboard/platform/http.go) places them in the Vite shell.
+Root layout changes only require editing the Vue template and regenerating Go.
 
 #### Which Vue gaps matter for this pilot?
 

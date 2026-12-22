@@ -516,6 +516,39 @@ func LoadWeekPercent(ctx context.Context, client *data.Client) (string, error) {
 	}(), nil
 }
 
+type RootProps struct {
+	Model  *Portfolio `json:"model"`
+	Status string     `json:"status"`
+}
+
+func (v *RootProps) UnmarshalJSON(data []byte) error {
+	return v.UnmarshalFreshJSON(data)
+}
+
+func (v *RootProps) UnmarshalFreshJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return fmt.Errorf("expected a RootProps object")
+	}
+	type plain RootProps
+	var next plain
+	if err := json.Unmarshal(data, &next); err != nil {
+		return err
+	}
+	if next.Model == nil {
+		return fmt.Errorf("missing required object model")
+	}
+	*v = RootProps(next)
+	return nil
+}
+
+func (v RootProps) MarshalJSON() ([]byte, error) {
+	if v.Model == nil {
+		return nil, fmt.Errorf("missing required object model")
+	}
+	type plain RootProps
+	return json.Marshal(plain(v))
+}
+
 type AssetRowsProps struct {
 	Items    []Asset  `json:"items"`
 	Compared []string `json:"compared"`
@@ -605,17 +638,55 @@ type _spread10 struct {
 	Chart   *Trend
 }
 
-type _spread13 struct {
+type _spread14 struct {
 	Amount string
 	Down   bool
 }
 
-type _spread14 struct {
+type _spread15 struct {
 	Asset    *Asset
 	Selected bool
 }
 
-func RenderDashboard(out *ssr.Buffer, props *Portfolio) {
+func RenderRoot(out *ssr.Buffer, props *RootProps) {
+	renderRootWith(out, props, nil, nil, ssr.Scope{})
+}
+
+func renderRootWith(out *ssr.Buffer, props *RootProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+	out.WriteString("<div")
+	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{ssr.OptionalAttr("data-refresh", func() *string {
+		if props.Status != "" {
+			return ssr.Some[string](props.Status)
+		}
+		return (*string)(nil)
+	}())}, attrs), scopeIDs)
+	out.WriteString(">")
+	bound0 := props.Model
+	renderDashboardWith(out, &Portfolio{Positions: bound0.Positions, Cash: bound0.Cash, Balance: bound0.Balance, Assets: bound0.Assets, Trades: bound0.Trades, Segments: bound0.Segments, Donut: bound0.Donut, SelectedRange: bound0.SelectedRange, Trend: bound0.Trend, Ranges: bound0.Ranges, Page: bound0.Page, Filter: bound0.Filter, Compared: bound0.Compared, Hidden: bound0.Hidden, Drawer: bound0.Drawer, Unread: bound0.Unread}, nil, nil, ssr.Scope{})
+	if props.Status != "" {
+		out.WriteString("<div class=\"data-status\" role=\"status\">")
+		if props.Status == "failed" {
+			out.WriteString("<!--[--> Refresh failed. Showing previous data. <button>Retry</button><!--]-->")
+		} else {
+			if props.Status == "chart" {
+				out.WriteString("<!--[-->Refreshing chart…<!--]-->")
+			} else {
+				out.WriteString("<!--[-->Refreshing portfolio…<!--]-->")
+			}
+		}
+		out.WriteString("</div>")
+	} else {
+		out.WriteString("<!---->")
+	}
+	if slots.Has("dialog") {
+		out.Slot(slots.Get("dialog"), "", nil)
+	} else {
+		out.WriteString("<!---->")
+	}
+	out.WriteString("</div>")
+}
+
+func renderDashboard(out *ssr.Buffer, props *Portfolio) {
 	renderDashboardWith(out, props, nil, nil, ssr.Scope{})
 }
 
@@ -1003,10 +1074,10 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 			})
 			out.WriteString("</div></div>")
 			if len(vComparison()) > 0 {
-				provided12 := ssr.NamedSlots[*_spread13]{}
+				provided12 := ssr.NamedSlots[*_spread14]{}
 				items5 := vComparison()
 				for i5 := range items5 {
-					provided12[items5[i5].Symbol] = func(slotScope string, provided12Props *_spread13) {
+					provided12[items5[i5].Symbol] = func(slotScope string, provided12Props *_spread14) {
 						if props.Hidden {
 							out.SlotContent()
 							out.WriteString("<small")
@@ -1056,9 +1127,9 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 				out.WriteString(slotScope)
 				out.WriteString(">Last 7 days</th><th")
 				out.WriteString(slotScope)
-				var slot14 func(string, *_spread14)
+				var slot14 func(string, *_spread15)
 				out.WriteString(">Compare</th></tr></thead>")
-				slot14 = func(slotScope string, slot14Props *_spread14) {
+				slot14 = func(slotScope string, slot14Props *_spread15) {
 					out.SlotContent()
 					out.WriteString("<td")
 					out.WriteString(slotScope)
@@ -1279,7 +1350,7 @@ func renderAssetRows(out *ssr.Buffer, props *AssetRowsProps) {
 
 type slotsAssetRows struct {
 	ssr.Slots
-	render0 func(string, *_spread14)
+	render0 func(string, *_spread15)
 }
 
 func (s slotsAssetRows) Has(key string) bool {
@@ -1295,7 +1366,7 @@ func renderAssetRowsWith(out *ssr.Buffer, props *AssetRowsProps, attrs ssr.Attrs
 	out.WriteString(">")
 	for i0 := range props.Items {
 		out.WriteString("<tr>")
-		out.Slot(ssr.BindSlot(slots.render0, &_spread14{Asset: &props.Items[i0], Selected: slices.Contains(props.Compared, props.Items[i0].Symbol)}), "", nil)
+		out.Slot(ssr.BindSlot(slots.render0, &_spread15{Asset: &props.Items[i0], Selected: slices.Contains(props.Compared, props.Items[i0].Symbol)}), "", nil)
 		out.WriteString("<td><button type=\"button\" class=\"compare-toggle\"")
 		out.Attr("aria-label", ("Compare " + props.Items[i0].Symbol))
 		out.Attr("aria-pressed", strconv.FormatBool(slices.Contains(props.Compared, props.Items[i0].Symbol)))
@@ -1316,7 +1387,7 @@ func renderComparison(out *ssr.Buffer, props *ComparisonProps) {
 	renderComparisonWith(out, props, nil, nil, ssr.Scope{})
 }
 
-func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Attrs, slots ssr.NamedSlots[*_spread13], scopeIDs ssr.Scope) {
+func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Attrs, slots ssr.NamedSlots[*_spread14], scopeIDs ssr.Scope) {
 	vNote := ssr.Computed(func() bool { return props.Weekly })
 	vChange := 5
 	vFactor := ssr.Computed(func() float64 { return (ssr.Number(float64(vChange)) / float64(100)) })
@@ -1378,7 +1449,7 @@ func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Att
 		out.WriteString(" → $")
 		out.Fixed(float64(ssr.Number(props.Items[i0].Price)*(ssr.Number(float64(1))+vFactor())), float64(2))
 		out.WriteString("</span>")
-		out.Slot(ssr.BindSlot(slots[props.Items[i0].Symbol], &_spread13{Amount: vImpact(&props.Items[i0]), Down: (vChange < 0)}), "", nil)
+		out.Slot(ssr.BindSlot(slots[props.Items[i0].Symbol], &_spread14{Amount: vImpact(&props.Items[i0]), Down: (vChange < 0)}), "", nil)
 		out.WriteString("</div><button type=\"button\"")
 		out.Attr("aria-label", ("Remove " + props.Items[i0].Symbol))
 		out.WriteString("><i class=\"ico close\"></i></button></article>")

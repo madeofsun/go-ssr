@@ -219,12 +219,16 @@ test('returning from Holdings waits for Overview before offering a retry', { tim
   await button('Overview').click()
   const summary = await pending.promise
   await page.getByText('Refreshing portfolio…').waitFor()
+  const root = page.locator('#app > :first-child')
+  assert.equal(await root.getAttribute('data-refresh'), 'loading')
   assert.ok(await page.locator('.chart-missing').isHidden())
   summary.writeHead(503).end()
   await button('Retry').waitFor()
+  assert.equal(await root.getAttribute('data-refresh'), 'failed')
   assert.ok(await button('Retry chart').isHidden())
   await button('Retry').click()
   await page.locator('.plot svg').waitFor()
+  assert.equal(await root.getAttribute('data-refresh'), null)
   assert.deepEqual(errors, [])
 })
 
@@ -246,6 +250,8 @@ test('changing ranges cancels a pending chart retry', { timeout: 10000 }, async 
   await page.goto(url)
   await button('Retry chart').click()
   await started.promise
+  assert.equal(await page.locator('#app > :first-child').getAttribute('data-refresh'), 'chart')
+  assert.equal(await page.locator('.data-status').textContent(), 'Refreshing chart…')
   await button('1Y').click()
   await stopped.promise
   await page.locator('.plot svg').waitFor()
@@ -312,7 +318,10 @@ async function openPortfolio(t, path, options = {}) {
     if (url.pathname.startsWith('/api/')) requests.push(url.pathname + url.search)
   })
   await page.addInitScript(() => document.addEventListener('readystatechange', () => {
-    if (document.readyState === 'interactive') window.initialNodes = [...document.querySelectorAll('#app *, #comparison-status *')]
+    if (document.readyState !== 'interactive') return
+    window.initialNodes = [...document.querySelectorAll('#app *, #comparison-status *')]
+    const root = document.querySelector('#app > :first-child')
+    if (root) window.initialRootChildren = [...root.childNodes]
   }))
   const response = await page.goto(origin + path)
   assert.equal(response.status(), 200)
@@ -324,6 +333,11 @@ async function openPortfolio(t, path, options = {}) {
       return current.length > 0 && current.length === window.initialNodes.length &&
         window.initialNodes.every((node, i) => node === current[i])
     }), 'hydration must keep every server-rendered element')
+    assert.ok(await page.evaluate(() => {
+      const current = document.querySelector('#app > :first-child').childNodes
+      return current.length === window.initialRootChildren.length &&
+        window.initialRootChildren.every((node, i) => node === current[i])
+    }), 'hydration must keep the original root children, including conditional comments')
     assert.deepEqual(requests, [])
   } else {
     assert.deepEqual([...requests].sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=6M'])
