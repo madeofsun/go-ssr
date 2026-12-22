@@ -10,6 +10,7 @@ import { babelParse } from 'vue/compiler-sfc'
 const file = new URL('../../tests/vue-ssr.md', import.meta.url)
 const url = `https://github.com/vuejs/core/blob/v${version}/packages/`
 const digest = value => createHash('sha256').update(value).digest('hex')
+const nodeStreamModes = new Set(['renderToNodeStream', 'pipeToNodeWritable'])
 
 export function discover(root) {
   const cases = []
@@ -28,9 +29,10 @@ export function discover(root) {
         assert.equal(node.expressions.length, 0, `Review dynamic test in ${path}`)
         return node.quasis[0].value.cooked
       }
-      // render.spec.ts registers one suite per invocation of testRender.
+      // Vue repeats the same tests for each output API. Keep new modes visible for review.
       const modes = program.body.filter(s => s.expression?.callee?.name === 'testRender')
         .map(s => title(s.expression.arguments[0]))
+      const trackedModes = modes.filter(mode => !nodeStreamModes.has(mode))
       function visit(body, parents) {
         for (const statement of body) {
           const call = statement.expression
@@ -50,14 +52,14 @@ export function discover(root) {
       if (modes.length) {
         const suite = program.body.find(s => s.type === 'FunctionDeclaration' && s.id.name === 'testRender')
         const describe = suite.body.body.find(s => s.expression?.callee?.name === 'describe').expression
-        for (const mode of modes) visit(describe.arguments[1].body.body, [mode])
+        for (const mode of trackedModes) visit(describe.arguments[1].body.body, [mode])
       } else {
         visit(program.body, [])
       }
       // Fail closed on new registration patterns such as test.each or test.skip.
       const count = source.match(/^\s*(?:test|it)\s*\(/gm)?.length ?? 0
       assert.ok(count && !/^\s*(?:test|it|describe)\s*\./m.test(source), `Review test format in ${path}`)
-      assert.equal(cases.length - start, count * (modes.length || 1), `Review registration in ${path}`)
+      assert.equal(cases.length - start, count * (modes.length ? trackedModes.length : 1), `Review registration in ${path}`)
     }
   }
   return cases
@@ -85,6 +87,8 @@ function report(cases) {
   const lines = [
     `# Vue ${version} SSR compatibility`, '',
     'Each row represents one upstream test in its output mode. The line number links to Vue.',
+    'Node.js stream modes (`renderToNodeStream` and `pipeToNodeWritable`) are outside the',
+    'project scope. The matrix counts their shared tests once under `renderToString`.', '',
     'Passing means a unique [local template](../packages/compiler-vue/ssr-parity.test.mjs) exercises',
     'the behavior and must match Vue HTML in all four input states. Compiler rows compare',
     'observable output. Vue itself checks JavaScript snapshots and internal helpers too.', '',

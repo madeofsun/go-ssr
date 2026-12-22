@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { hash } from 'node:crypto'
 import { before, test } from 'node:test'
-import { createSSRApp } from 'vue'
+import { createSSRApp, inject, onErrorCaptured, ref } from 'vue'
 import { compileTemplate } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 import { compile } from './index.mjs'
@@ -21,6 +21,10 @@ const examples = {
   AsyncSuspense: '<Suspense><AsyncBox :label="text"/><template #fallback>loading</template></Suspense>',
   AsyncPair: '<Suspense><div><AsyncBox :label="text"/><AsyncBox :label="choice"/></div><template #fallback>loading</template></Suspense>',
   AsyncHeader: '<Suspense><AsyncLayout><template v-if="enabled" #header>{{ text }}</template></AsyncLayout></Suspense>',
+  SuspenseReject: '<Suspense><BoundaryBox/><template #fallback>pending</template></Suspense>',
+  SuspensePartial: '<Suspense><div><AsyncBox :label="text"/><BoundaryBox/></div></Suspense>',
+  SuspenseRejectInside: '<Suspense><div><AsyncBox :label="text"/><Suspense><div><BoundaryBox/></div></Suspense></div></Suspense>',
+  SuspenseRejectOutside: '<Suspense><div><BoundaryBox/><Suspense><div><AsyncBox :label="text"/></div></Suspense></div></Suspense>',
   DynamicChoice: '<component :is="enabled ? LabelBox : OptionalBox" :label="text" class="selected"/>',
   DynamicImported: '<component :is="PlainBox"><span>slot</span></component>',
   DynamicDirectShow: '<component is="button" v-show="enabled">hi</component>',
@@ -124,6 +128,15 @@ const examples = {
   ElementText: '<div v-text="text"/>',
   TextareaText: '<textarea v-text="text"/>',
   ElementTextarea: '<div><textarea :value="text"></textarea></div>',
+  TextareaDynamic: '<textarea v-bind="field">fallback &amp; text</textarea>',
+  TextareaRoot: '<textarea :value="text">fallback</textarea>',
+  TextareaLiteral: '<textarea value="a&gt;b"/>',
+  TextareaForward: '<AreaBox :value="text" title="incoming"/>',
+  TextareaList: '<section><textarea v-for="row in rows" v-bind="{value: row.title}"/></section>',
+  HtmlElement: '<section v-html="markup"/>',
+  HtmlAndText: '<main><span v-html="markup"/><b>{{ markup }}</b><i v-text="markup"/></main>',
+  HtmlTextarea: '<textarea v-html="markup"/>',
+  HtmlOptional: '<div><span v-html="note"/><p v-html="enabled ? markup : empty"/></div>',
   ElementOmitted: '<section ref="panel" ref_key="panel" ref_for :key="text" @click="enabled = false" title="panel" />',
   ElementStaticFlags: '<input disabled checked="checked" readonly>',
   ElementSimple: '<div><p></p><p/></div>',
@@ -146,6 +159,9 @@ const examples = {
   RenderAttrsEmpty: '<p :title="empty"><i :title="empty"/></p>',
   RenderAttrsNullable: '<div :title="note"><span :title="note">{{ note }}</span></div>',
   RenderAttrsNames: '<label :htmlFor="text" :readOnly="enabled" :data-count="count">Field</label>',
+  SvgAttributeNames: '<div><svg :viewBox="text" :preserveAspectRatio="choice"><linearGradient :gradientUnits="kind"/><use :xlink:href="note"/></svg></div>',
+  SvgRootMerge: '<svg :viewBox="text" :preserveAspectRatio="choice"/>',
+  SvgSpread: '<div><svg v-bind="{viewBox: text}"/></div>',
   RenderAttrsClassString: '<div :class="text"><span :class="text"/></div>',
   RenderAttrsNormal: '<i id="local" :title="text"/>',
   RenderAttrsFalsy: '<i :data-active="enabled" :title="note"/>',
@@ -335,7 +351,32 @@ const asyncSetup = {
     const result = await message(first)`,
   setup: async props => ({ result: props.label + '!!' }),
 }
+const captureCount = Symbol('captureCount')
 const children = {
+  BoundaryBox: {
+    script: `import { ref, onErrorCaptured } from 'vue'
+      import RejectBox from './RejectBox.go.vue'
+      const failed = ref(false)
+      onErrorCaptured(() => { failed.value = true; return false })`,
+    template: '<RejectBox v-if="!failed"/>',
+    setup() {
+      const failed = ref(false)
+      const captured = inject(captureCount)
+      onErrorCaptured(error => {
+        captured.push(error.message)
+        failed.value = true
+        return false
+      })
+      return { failed }
+    },
+  },
+  RejectBox: {
+    script: `import { reject } from './async.go'
+      const ready = await reject()`,
+    template: '<b v-if="ready">loaded</b>',
+    async setup() { throw new Error('rejected') },
+  },
+  AreaBox: { template: `<textarea :value="'local'"/>` },
   AsyncBox: { ...asyncSetup, template: '<div>{{ result }}</div>' },
   AsyncPortalBox: { ...asyncSetup, template: '<Teleport to="#side"><b>{{ result }}</b></Teleport>' },
   AsyncLayout: { script: `import { message } from './async.go'; const title = await message('missing')`,
@@ -398,6 +439,7 @@ const children = {
 }
 
 const base = { text: '  A < "B" & C  ', empty: '', count: 0, enabled: false, rows: [],
+  field: {}, markup: '<em data-kind="test">A &amp; B</em>',
   options: { label: 'Option <1>', title: 'Help' }, other: { title: 'Updated' }, switches: {},
   decoration: { class: 'panel', style: 'font-size:12px' }, extra: [{ name: 'last' }],
   radio: { type: 'radio', value: 'yes' },
@@ -407,9 +449,9 @@ const base = { text: '  A < "B" & C  ', empty: '', count: 0, enabled: false, row
   choice: 'yes', kind: 'text', numbers: [], labels: [] }
 const states = [
   base,
-  { ...base, books: [], selected: { name: 'other' }, alias: 'backup', decimal: -2.55, epoch: -1,
+  { ...base, field: { value: '<a> & "b"' }, markup: '', books: [], selected: { name: 'other' }, alias: 'backup', decimal: -2.55, epoch: -1,
     count: 2.5, kind: 'radio', numbers: [0, 1], labels: ['red'] },
-  { ...base, note: '', amount: 0, flag: false, alias: '', maybe: '', decimal: 1e-7, epoch: 1709164800001,
+  { ...base, field: { value: '' }, note: '', amount: 0, flag: false, alias: '', maybe: '', decimal: 1e-7, epoch: 1709164800001,
     switches: { flag: false }, other: { title: '', id: '' },
     category: { name: '' }, books: [{ name: 'one' }], text: '', enabled: true, kind: 'checkbox', choice: '', numbers: [1] },
   { ...base, note: 'x&y', amount: 3.125, flag: true, alias: 'x&y', maybe: 'X', decimal: 1e21, epoch: 253402300799999,
@@ -429,7 +471,9 @@ const schema = `
   export interface Decoration { class: string; style: string }
   export interface Radio { type: string; value: string }
   export interface CSS { color: string }
+  export interface Field { value?: string }
   export interface Data {
+    field: Field; markup: string
     css: CSS
     radio: Radio
     options: Options; other: Other; switches: Switches; decoration: Decoration; extra: readonly Item[]
@@ -486,7 +530,9 @@ before(async () => {
     rmSync(modules, { recursive: true, force: true })
   }
   const generated = compile({ packageName: 'main', modules: { 'data.go.ts': schema,
-    'async.go.ts': `export async function message(value: string) { return value + '!' }` }, components })
+    'async.go.ts': `import { Routine } from '@vue-go/runtime/async'
+      export async function message(value: string) { return value + '!' }
+      export async function reject() { return await Routine.withTimeout(0, async () => true) }` }, components })
   const dir = mkdtempSync(join(tmpdir(), 'vue-parity-'))
   try {
     const file = join(dir, 'main.go')
@@ -525,11 +571,21 @@ for (const [index, { name, template }] of templates.entries()) {
       const component = { props: { ...props, flag: Boolean },
         template, setup: () => ({ ...formats, ...children }), compilerOptions: { comments: false } }
       const app = createSSRApp({ ...component, ...scopedViews.get(name) }, state)
+      const captured = []
+      app.provide(captureCount, captured)
+      // Vue still visits the child's template after the rejected setup.
+      // Its missing flag produces a comment, matching the native fallback.
+      if (template.includes('BoundaryBox')) {
+        app.config.warnHandler = message => {
+          assert.match(message, /Property "ready" was accessed during render but is not defined/)
+        }
+      }
       for (const [key, { template, props, setup, inheritAttrs }] of Object.entries(children)) {
         app.component(key, { template, props, setup, inheritAttrs, ...scopedViews.get(key) })
       }
       const context = {}
       const expected = await renderToString(app, context)
+      assert.deepEqual(captured, template.includes('BoundaryBox') ? ['rejected'] : [])
       assert.deepEqual(results[index * states.length + i], [expected, context.teleports ?? null], `${template} with input ${i}`)
     }
   })

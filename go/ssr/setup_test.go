@@ -77,3 +77,97 @@ func TestSetupFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestCaptureIsolatesOutputsAndSiblingKeys(t *testing.T) {
+	var out Buffer
+	out.SetRequest(t.Context(), nil)
+	load := func(value string, err error) {
+		defer out.EnterSetup("item")()
+		out.WriteString(Await(&out, "label", func(context.Context, *data.Client) (string, error) {
+			return value, err
+		}))
+	}
+	portal := func(text string) {
+		out.Teleport("#status", false, func() { out.WriteString(text) })
+	}
+	load("first", nil)
+	portal("one")
+	out.Capture("panel", func(failed bool) {
+		if failed {
+			t.Fatal("inner failure reached outer boundary")
+		}
+		load("second", nil)
+		portal("two")
+		out.Capture("nested", func(failed bool) {
+			if failed {
+				load("fallback", nil)
+				portal("three")
+				return
+			}
+			load("discard", nil)
+			portal("discard")
+			load("", errors.New("private upstream error"))
+		})
+		load("third", nil)
+	})
+	load("last", nil)
+	const marker = "<!--teleport start--><!--teleport end-->"
+	if out.Err() != nil || out.String() != "first"+marker+"second"+marker+"fallback"+marker+"thirdlast" {
+		t.Fatal(out.Err(), out.String())
+	}
+	want := ""
+	for _, s := range []string{"one", "two", "three"} {
+		want += "<!--teleport start anchor-->" + s + "<!--teleport anchor-->"
+	}
+	if out.Teleports()["#status"] != want {
+		t.Fatal(out.Teleports())
+	}
+	if !reflect.DeepEqual(out.SetupData(), map[string]any{
+		"/0@item:label": "first", "/1@panel/0@item:label": "second",
+		"/1@panel/1@nested:!failed": true, "/1@panel/1@nested/0@item:label": "fallback",
+		"/1@panel/2@item:label": "third", "/2@item:label": "last",
+	}) {
+		t.Fatal(out.SetupData())
+	}
+}
+
+func TestCapturePropagatesFallbackFailure(t *testing.T) {
+	var out Buffer
+	out.SetRequest(t.Context(), nil)
+	out.Capture("outer", func(failed bool) {
+		if failed {
+			out.WriteString("outer")
+			return
+		}
+		out.Capture("inner", func(bool) {
+			out.WriteString("discard")
+			Await(&out, "load", func(context.Context, *data.Client) (string, error) {
+				return "", errors.New("failed again")
+			})
+		})
+	})
+	if out.Err() != nil || out.String() != "outer" ||
+		!reflect.DeepEqual(out.SetupData(), map[string]any{"/0@outer:!failed": true}) {
+		t.Fatal(out.Err(), out.String(), out.SetupData())
+	}
+}
+
+func TestCaptureDoesNotRecoverCancellation(t *testing.T) {
+	var out Buffer
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	out.SetRequest(ctx, nil)
+	out.Capture("panel", func(failed bool) {
+		if failed {
+			t.Fatal("rendered a fallback after cancellation")
+		}
+		out.WriteString("discard")
+		Await(&out, "load", func(context.Context, *data.Client) (string, error) {
+			cancel()
+			return "data", nil
+		})
+	})
+	if !errors.Is(out.Err(), context.Canceled) || out.String() != "" || out.SetupData() != nil {
+		t.Fatal(out.Err(), out.String(), out.SetupData())
+	}
+}

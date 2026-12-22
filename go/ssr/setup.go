@@ -3,7 +3,10 @@ package ssr
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 
 	"vue-go-ssr/go/data"
 )
@@ -38,6 +41,64 @@ func (b *Buffer) EnterSetup(component string) func() {
 	return func() { s.path, s.next = path, next+1 }
 }
 
+// Capture isolates one component's descendants. Slot callbacks retain the
+// original buffer pointer, so redirect all three outputs on that buffer.
+// Only a failed setup triggers another render. Panics are never recovered.
+func (b *Buffer) Capture(component string, render func(failed bool)) {
+	if b.Err() != nil {
+		return
+	}
+	if b.request == nil {
+		// Static renders need no hydration state. An async child without
+		// SetRequest remains a configuration error.
+		render(false)
+		return
+	}
+	defer b.EnterSetup(component)()
+	s := b.request
+	redirect, slots, targets, results := b.redirect, b.slotState, b.targets, s.results
+	var staged strings.Builder
+	b.redirect, b.targets, s.results = &staged, nil, nil
+	b.markers = slices.Clone(b.markers)
+	render(false)
+	children, values := b.targets, s.results
+	b.redirect, b.targets, s.results = redirect, targets, results
+	if b.Err() != nil {
+		b.slotState = slots
+		if s.ctx.Err() != nil || errors.Is(s.err, context.Canceled) {
+			return
+		}
+		// Replay only the fallback. No error details or values from the
+		// discarded subtree may reach the hydration snapshot.
+		s.err, s.next = nil, 0
+		s.publish(s.path+":!failed", true)
+		render(true)
+		return
+	}
+	b.WriteString(staged.String())
+	if len(children) > 0 {
+		if b.targets == nil {
+			b.targets = children
+		} else {
+			for target, parts := range children {
+				b.targets[target] = append(b.targets[target], parts...)
+			}
+		}
+	}
+	if s.results == nil {
+		s.results = values
+	} else {
+		maps.Copy(s.results, values)
+	}
+}
+
+func (s *setupState) publish(key string, value any) {
+	if s.results == nil {
+		s.results = make(map[string]any)
+	}
+	s.results[key] = value
+}
+
 // Await publishes only successful public setup values. Callers must check
 // Err before sending any bytes, including Teleport targets or setup data.
 func Await[T any](b *Buffer, binding string, load func(context.Context, *data.Client) (T, error)) T {
@@ -57,10 +118,7 @@ func Await[T any](b *Buffer, binding string, load func(context.Context, *data.Cl
 		s.err = err
 		return zero
 	}
-	if s.results == nil {
-		s.results = make(map[string]any)
-	}
-	s.results[s.path+":"+binding] = value
+	s.publish(s.path+":"+binding, value)
 	return value
 }
 

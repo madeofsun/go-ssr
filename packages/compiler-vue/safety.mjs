@@ -42,8 +42,7 @@ export function checkSharedOperation(node, location, initializers) {
   }
 }
 
-// This is the only supported write during native setup. Use the same
-// callback shape in the source check and in the typed setup compiler.
+// Check the callback shape before permitting a single write in setup.
 export function watchParts(call) {
   const [source, callback, options] = call.arguments
   const option = options?.properties?.[0]
@@ -67,11 +66,38 @@ export function watchParts(call) {
   return { source, callback, write }
 }
 
-export function watchInitializers(program) {
+// A boundary gets one private flag, declared immediately before the hook.
+// The server can then evaluate the fallback with the flag already set,
+// just as the browser does when it receives a failed hydration frame.
+function captureParts(call, previous, apis) {
+  const callback = call.arguments[0]
+  const body = callback?.body?.body
+  const write = body?.[0]?.expression
+  const left = write?.left
+  if (call.arguments.length !== 1 || callback?.type !== 'ArrowFunctionExpression' ||
+      callback.async || callback.params.length || body?.length !== 2 ||
+      write?.type !== 'AssignmentExpression' || write.operator !== '=' ||
+      left.type !== 'MemberExpression' || left.computed || left.property.name !== 'value' ||
+      left.object.type !== 'Identifier' || write.right.type !== 'BooleanLiteral' || !write.right.value ||
+      body[1].type !== 'ReturnStatement' || body[1].argument?.value !== false) {
+    throw failure(call, 'Expected onErrorCaptured(() => { failed.value = true; return false })')
+  }
+  const decl = previous?.declarations?.[0]
+  const init = decl?.init
+  if (previous?.kind !== 'const' || previous.declarations.length !== 1 ||
+      decl.id.name !== left.object.name || init?.type !== 'CallExpression' ||
+      apis.get(init.callee.name) !== 'ref' || init.arguments.length !== 1 || init.arguments[0].value !== false) {
+    throw failure(write, 'Declare the capture flag with const ' + left.object.name + ' = ref(false) immediately before the hook')
+  }
+  return { call, callback, write, name: left.object.name }
+}
+
+export function setupEffects(statements) {
   const apis = new Map()
   const empty = new Set()
-  const allowed = new Set()
-  for (const stmt of program.body) {
+  const initializers = new Set()
+  let capture, awaited
+  for (const [i, stmt] of statements.entries()) {
     if (stmt.type === 'ImportDeclaration' && stmt.source.value === 'vue' && stmt.importKind !== 'type') {
       for (const spec of stmt.specifiers) {
         if (spec.importKind !== 'type') apis.set(spec.local.name, spec.imported?.name)
@@ -79,6 +105,7 @@ export function watchInitializers(program) {
     }
     if (stmt.type === 'VariableDeclaration' && stmt.kind === 'const' && stmt.declarations.length === 1) {
       const { id, init } = stmt.declarations[0]
+      if (init?.type === 'AwaitExpression') awaited = init
       if (id.type === 'Identifier' && init?.type === 'CallExpression' && apis.get(init.callee.name) === 'ref' &&
           init.typeParameters?.params.length === 1 && (!init.arguments.length ||
             (init.arguments.length === 1 && init.arguments[0].name === 'undefined'))) {
@@ -86,12 +113,21 @@ export function watchInitializers(program) {
       }
     }
     const call = stmt.expression
+    if (call?.type === 'CallExpression' && apis.get(call.callee.name) === 'onErrorCaptured') {
+      if (capture) throw failure(call, 'Use one onErrorCaptured boundary per component')
+      capture = captureParts(call, statements[i - 1], apis)
+      initializers.add(capture.write)
+      continue
+    }
     if (call?.type !== 'CallExpression' || apis.get(call.callee.name) !== 'watch') continue
     const { write } = watchParts(call)
     if (!empty.delete(write.left.object.name)) {
       throw failure(write, 'Watch must initialize an unread, undefined ref exactly once')
     }
-    allowed.add(write)
+    initializers.add(write)
   }
-  return allowed
+  if (capture && awaited) {
+    throw failure(awaited, 'A component cannot catch its own async setup. Move the await into a child component.')
+  }
+  return { initializers, capture }
 }

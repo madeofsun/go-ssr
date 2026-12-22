@@ -21,7 +21,7 @@ test('matrix requires an explicit classification and unique executable evidence'
   assert.throws(() => checkMatrix(templates, matrix.replace(/^\| \[L1.*\n/m, '')), /inventory changed/)
 })
 
-test('inventory expands render modes and reopens changed specs even when names stay the same', t => {
+test('inventory skips only Node stream modes and reopens changed specs even when names stay the same', t => {
   const root = mkdtempSync(join(tmpdir(), 'vue-inventory-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
   function spec(pkg, code) {
@@ -31,8 +31,10 @@ test('inventory expands render modes and reopens changed specs even when names s
   }
   spec('compiler-ssr', "it('compile', () => {})")
   spec('server-renderer', `
-    testRender('string')
-    testRender('stream')
+    testRender('renderToString')
+    testRender('renderToNodeStream')
+    testRender('pipeToNodeWritable')
+    testRender('renderToWebStream')
     function testRender(type: string) {
       describe(type, () => {
         test('render', () => {})
@@ -40,7 +42,7 @@ test('inventory expands render modes and reopens changed specs even when names s
     }
   `)
   const cases = discover(root)
-  assert.deepEqual(cases.map(c => c.title), ['compile', 'string › render', 'stream › render'])
+  assert.deepEqual(cases.map(c => c.title), ['compile', 'renderToString › render', 'renderToWebStream › render'])
   const matrix = refresh(cases, '').replaceAll('Review | Needs classification', 'Excluded | Test example')
   assert.equal(refresh(cases, matrix), matrix)
   spec('compiler-ssr', "it('compile', () => { expect(1).toBe(1) })")

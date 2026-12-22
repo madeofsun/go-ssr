@@ -43,8 +43,8 @@ test('Vite includes shared code and only the matching side of the graph', async 
 
 test('SSR drops the local widget before resolving its import and keeps the fallback', async t => {
   const page = `<script setup lang="ts">
-    import ClientOnly from '@vue-go/runtime/ClientOnly.vue'
-    import Editor from './Missing.client.vue'
+    import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
+    import Editor from './Missing.go.vue'
   </script>
   <template><ClientOnly>
     <Editor title="client-marker" />
@@ -53,10 +53,126 @@ test('SSR drops the local widget before resolving its import and keeps the fallb
   const inputs = { 'entry-server.ts': "export { default } from './Page.go.vue'", 'Page.go.vue': page }
   const code = await bundle(t, 'server', inputs)
   assert.match(code, /server-placeholder/)
-  assert.doesNotMatch(code, /Missing\.client|client-marker/)
+  assert.doesNotMatch(code, /Missing\.go|client-marker/)
   await assert.rejects(bundle(t, 'server', {
     ...inputs, 'Page.go.vue': page.replace('<p>server-placeholder</p>', '<Editor/>'),
-  }), /only appear as a component inside/)
+  }), /Missing\.go\.vue/)
+  await assert.rejects(bundle(t, 'server', {
+    ...inputs, 'Page.go.vue': page.replace('Missing.go.vue', 'Missing.client.vue'),
+  }), /ClientOnly/)
+})
+
+test('plain Vue components and their nested dependencies stay in the ClientOnly subtree', async t => {
+  const sources = {
+    'entry-server.ts': "export { default } from './Page.go.vue'",
+    'entry-client.ts': "export { default } from './Page.go.vue'",
+    'Page.go.vue': `<script setup lang="ts">
+      import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
+      import TextEditor from './Editor.vue'
+    </script><template><ClientOnly>
+      <template #default><div><text-editor/></div></template>
+      <template #fallback><p>server-placeholder</p></template>
+    </ClientOnly></template>`,
+  }
+  const server = await bundle(t, 'server', sources)
+  assert.match(server, /server-placeholder/)
+  assert.doesNotMatch(server, /Editor\.vue|text-editor/)
+  const widgets = {
+    ...sources,
+    'Editor.vue': `<script setup lang="ts">
+      import Toolbar from './Toolbar.vue'
+      import { label } from './ui.client'
+      const labels = new Map([['name', label]])
+    </script><template><Toolbar/>{{ labels.get('name') }}</template><style scoped>p { color: red }</style>`,
+    'Toolbar.vue': '<template><p>browser-toolbar</p></template>',
+    'ui.client.ts': "export const label = 'browser-label'",
+  }
+  const client = await bundle(t, 'client', widgets)
+  assert.match(client, /browser-toolbar/)
+  assert.match(client, /browser-label/)
+  await assert.rejects(bundle(t, 'client', { ...widgets,
+    'Toolbar.vue': `<script setup>const emit = defineEmits(['save'])</script><template><button/></template>`,
+  }), /Toolbar\.vue:\d+:\d+: defineEmits requires a separate const emit\$/)
+  await assert.rejects(bundle(t, 'client', { ...widgets,
+    'Toolbar.vue': `<template><button @click="$emit('save')"/></template>`,
+  }), /Toolbar\.vue:\d+:\d+: \$emit is forbidden/)
+  await assert.rejects(bundle(t, 'client', { ...widgets,
+    'Editor.vue': `<script setup>import './private.server'</script><template><main/></template>`,
+  }), /client code cannot import server-only/)
+  for (const side of ['server', 'client']) {
+    await assert.rejects(bundle(t, side, {
+      ...widgets, 'Page.go.vue': sources['Page.go.vue'].replace('<p>server-placeholder</p>', '<TextEditor/>'),
+    }), /ClientOnly default slot/)
+  }
+})
+
+for (const side of ['server', 'client']) {
+  test(`Vite ${side} enforces emit$ before stripping shared event handlers`, async t => {
+    const buildPage = source => bundle(t, side, {
+      [`entry-${side}.ts`]: "export { default } from './Page.go.vue'",
+      'Page.go.vue': source,
+    })
+    const bare = '<script setup lang="ts">defineEmits<{ save: [] }>()</script><template><p/></template>'
+    await assert.rejects(buildPage(bare), /defineEmits requires a top-level const emit\$/)
+    await assert.rejects(buildPage(`<template><button @click="$emit('save')"/></template>`), /\$emit is forbidden/)
+  })
+
+  for (const filename of ['Plain.vue', 'Widget.client.vue', 'Container.server.vue']) {
+    test(`Vite ${side} rejects ${filename} even from a platform entry`, async t => {
+      await assert.rejects(bundle(t, side, {
+        [`entry-${side}.ts`]: `export { default } from './${filename}'`,
+        [filename]: '<template><p/></template>',
+      }), /ClientOnly/)
+    })
+  }
+}
+
+test('type-only and browser-only imports cannot bypass ClientOnly', async t => {
+  await assert.rejects(bundle(t, 'client', {
+    'entry-client.ts': "import type Widget from './Widget.vue'",
+  }), /ClientOnly/)
+  await assert.rejects(bundle(t, 'client', {
+    'entry-client.ts': "export { load$ } from './load.go'",
+    'load.go.ts': "export async function load$() { return await import('./Widget.vue?raw') }",
+  }), /ClientOnly/)
+})
+
+test('only the browser resolves event and lifecycle dependencies in mixed Vue and TS sources', async t => {
+  const sources = {
+    'entry-server.ts': "export { default } from './Page.go.vue'",
+    'entry-client.ts': "export { default } from './Page.go.vue'",
+    'Page.go.vue': `<script setup lang="ts">
+      import { ref, onMounted as mount, computed } from 'vue'
+      import { save$ as save, double } from './numbers.go'
+      import { report } from './report.client'
+      type Events = { changed: [value: number] }
+      const emit$ = defineEmits<Events>()
+      const count = ref(2)
+      const doubled = computed(() => double(count.value))
+      function increment$() { save(++count.value); emit$('changed', count.value) }
+      mount(() => report(window.name))
+    </script><template><button @click="increment$">{{ doubled }}</button></template>`,
+    'numbers.go.ts': `import store from './store.client'
+      export function save$(value: number) { store('save-marker', value) }
+      export function double(value: number) { return value * 2 }`,
+  }
+  // Both .client modules are deliberately absent during the server build.
+  const server = await bundle(t, 'server', sources)
+  assert.match(server, /double\(/)
+  assert.match(server, /emits: \["changed"\]/)
+  assert.doesNotMatch(server, /increment\$|save-marker|report\.client|store\.client|window\.name/)
+  const client = await bundle(t, 'client', { ...sources,
+    'store.client.ts': 'export default (key, n) => localStorage.setItem(key, String(n))',
+    'report.client.ts': "export function report(name) { console.log('mounted-marker', name) }",
+  })
+  assert.match(client, /save-marker/)
+  assert.match(client, /mounted-marker/)
+  assert.match(client, /increment\$/)
+  const go = compile({
+    packageName: 'demo', components: { Page: { filename: 'Page.go.vue', source: sources['Page.go.vue'] } },
+    modules: { 'numbers.go.ts': sources['numbers.go.ts'] },
+  })
+  assert.doesNotMatch(go, /increment\$|save-marker|report|store\.client/)
 })
 
 test('ordinary shared TS can use JS libraries and Vite syntax without a Go pairing', async t => {
@@ -148,6 +264,15 @@ async function buildLoaders(t, side, module = sequential) {
 }
 
 for (const side of ['client', 'server']) {
+  test(`Vite ${side} preserves loader transforms alongside a browser-only export`, async t => {
+    const { Routine, check, refresh$ } = await buildLoaders(t, side, `
+      export async function refresh$() { return await Promise.resolve('refreshed') }
+      ${sequential}`)
+    assert.equal(await Routine.run(Routine.createContext(), check), false)
+    if (side === 'client') assert.equal(await refresh$(), 'refreshed')
+    else assert.equal(refresh$, undefined)
+  })
+
   test(`Vite ${side} injects independent contexts into nested and sequential loaders`, async t => {
     const { Routine, resolveName, warm, check } = await buildLoaders(t, side)
     const blocked = Promise.withResolvers()

@@ -96,13 +96,17 @@ async function requiredSummary(page: string) {
   return await Routine.withTimeout(2000, async () => await loadSummary({ page }))
 }
 
+async function fetchTrend(range: string): Promise<Trend | null> {
+  const trend = await Routine.withTimeout(500, async () => await loadTrend({ range }))
+  if (trend.range !== range || trend.samples.length === 0 || trend.path === '') return null
+  return trend
+}
+
 // Recover outside the child deadline. A cancelled navigation or failed
 // sibling still owns this task and must stop it.
 export async function loadPerformance(range: string): Promise<Trend | null> {
   try {
-    const trend = await Routine.withTimeout(500, async () => await loadTrend({ range }))
-    if (trend.range !== range || trend.samples.length === 0 || trend.path === '') return null
-    return trend
+    return await fetchTrend(range)
   } catch (error) {
     if (Routine.CTX().cancelled) throw error
     return null
@@ -137,8 +141,9 @@ export async function loadDashboardSequential(params: PortfolioQuery): Promise<P
   return snapshot(summary, params, chart)
 }
 
-// Comparison needs only the public percentage, not a second chart in the hydration payload.
+// WeeklyNote handles a rejected request at the component boundary.
+// Only the public percentage belongs in the hydration payload.
 export async function loadWeekPercent(): Promise<string> {
-  const trend = await loadPerformance('1W')
+  const trend = await fetchTrend('1W')
   return trend ? trend.percent : ''
 }

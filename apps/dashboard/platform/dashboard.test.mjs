@@ -102,6 +102,11 @@ async function controlledDashboard(t, intercept) {
   return { url, page, requests, errors, button }
 }
 
+test('dashboard SSR keeps browser interactions and dialog content out of the server bundle', () => {
+  const server = readFileSync(new URL('../dist/server/entry-server.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(server, /DashboardDialog|createPortfolioEdits|useNavigation|usePortfolio\(|Simulated trades last|Download holdings|Search by name or symbol/)
+})
+
 test('embedded dashboard assets use the right encoding and cache policy', async () => {
   await checkEmbeddedAssets(origin + '/')
   await checkNotices(origin)
@@ -410,6 +415,83 @@ for (const path of ['/client', '/']) {
   })
 }
 
+test('the plain Vue dialog shares the selected ticker and resets its own form on remount', async t => {
+  const { page, button, errors, settled } = await openPortfolio(t, '/')
+  const asset = page.getByRole('combobox', { name: 'Asset', exact: true })
+  const quantity = page.getByLabel('Quantity')
+  await button('Add transaction').click()
+  await asset.selectOption('NVDA')
+  await quantity.fill('2')
+  await button('Save transaction').click()
+  await settled()
+  const row = page.locator('tbody tr').first()
+  assert.equal(await row.locator('.asset b').innerText(), 'NVDA')
+  assert.match(await row.innerText(), /Buy\s+2\s+\$157\.99\s+\$315\.98/)
+
+  await button('Add transaction').click()
+  assert.equal(await asset.inputValue(), 'NVDA')
+  assert.equal(await quantity.inputValue(), '')
+  await button('Close').click()
+  assert.deepEqual(errors, [])
+})
+
+test('refreshes apply trades and watchlist edits once to the latest quotes', async t => {
+  const { page, button, errors, settled } = await openPortfolio(t, '/')
+  const nvidia = page.locator('tbody tr').filter({ hasText: 'NVDA' })
+  await nvidia.locator('.asset').click()
+  await button('Remove from watchlist').click()
+  await page.locator('.popup').getByText('Add transaction').click()
+  await page.getByLabel('Quantity').fill('2')
+  await button('Save transaction').click()
+  await settled()
+
+  await page.route('**/api/portfolio/summary?*', async route => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.positions.find(p => p.symbol === 'NVDA').price = 160
+    await route.fulfill({ response, json })
+  })
+  await button('Watchlist').click()
+  await settled()
+  assert.equal(await nvidia.count(), 0)
+  await button('Holdings').click()
+  await settled()
+  await nvidia.locator('.asset').click()
+  const details = page.locator('.popup')
+  await details.getByText('122', { exact: true }).waitFor()
+  await details.getByText('$19,520.00', { exact: true }).waitFor()
+  await button('Add to watchlist').click()
+  await details.getByText('Add transaction').click()
+  await details.getByText('Available cash · $9,029.77').waitFor()
+  await button('Close').click()
+  await button('Transactions').click()
+  await settled()
+  assert.equal(await page.locator('tbody tr').count(), 4)
+  assert.match(await nvidia.first().innerText(), /Buy\s+2\s+\$157\.99\s+\$315\.98/)
+  assert.deepEqual(errors, [])
+})
+
+test('allocation and notifications navigate to filtered and complete holdings respectively', async t => {
+  const { page, button, errors, settled } = await openPortfolio(t, '/')
+  await page.locator('.legend button').filter({ hasText: 'Cash' }).click()
+  await page.locator('.popup').getByText('Asset allocation').waitFor()
+  await button('Close').click()
+  await page.locator('.legend button').filter({ hasText: 'Crypto' }).click()
+  await settled()
+  assert.equal(new URL(page.url()).pathname, '/holdings')
+  assert.equal(new URL(page.url()).searchParams.get('filter'), 'Crypto')
+  await button('Notifications').click()
+  const file = page.waitForEvent('download')
+  await button('Download holdings').click()
+  const csv = readFileSync(await (await file).path(), 'utf8')
+  assert.match(csv, /Apple/)
+  assert.match(csv, /Bitcoin/)
+  await settled()
+  assert.equal(new URL(page.url()).search, '')
+  assert.equal(await page.locator('.bell b').count(), 0)
+  assert.deepEqual(errors, [])
+})
+
 test('navigation displays new service data, cancels stale loads and recovers after failure', async (t) => {
   const page = await browser.newPage()
   t.after(() => page.close())
@@ -702,6 +784,39 @@ test('async setup hydrates the public result once and remounts with fresh data',
   assert.equal(requests.length, 3)
   assert.deepEqual(errors, [])
 })
+
+for (const failure of ['503', 'deadline']) {
+  test('weekly error boundary hydrates and remounts after ' + failure, { timeout: 10000 }, async t => {
+    let failing = true
+    const { url, page, errors, requests, button } = await controlledDashboard(t, (req, res) => {
+      if (!failing || !req.url.endsWith('trend?range=1W')) return
+      if (failure === '503') res.writeHead(503).end('private upstream error')
+      return true
+    })
+    await page.addInitScript(() => document.addEventListener('readystatechange', () => {
+      if (document.readyState === 'interactive') window.initialWeek = document.querySelector('.weekly-context strong')
+    }))
+    const response = await page.goto(url + '/holdings?compare=AAPL')
+    assert.equal(response.status(), 200)
+    const html = await response.text()
+    await checkHTML(html)
+    assert.doesNotMatch(html, /private upstream error/)
+    const data = JSON.parse(await page.locator('#setup-data').textContent())
+    assert.deepEqual(Object.values(data), [true])
+    assert.match(Object.keys(data)[0], /WeeklyNote\.go\.vue:!failed$/)
+    await page.getByText('Weekly performance unavailable').waitFor()
+    assert.ok(await page.evaluate(() => window.initialWeek === document.querySelector('.weekly-context strong')))
+    assert.equal(await page.locator('.projections article').count(), 1)
+    assert.match(await page.locator('#comparison-status').innerText(), /1 of 3/)
+    assert.equal(requests.length, 2)
+    failing = false
+    await button('Clear all').click()
+    await button('Compare AAPL').click()
+    await page.getByText(/Portfolio last week/).waitFor()
+    assert.equal(requests.length, 3)
+    assert.deepEqual(errors, [])
+  })
+}
 
 test('Suspense shows the pending branch and recovers a failed comparison query', { timeout: 10000 }, async t => {
   const started = Promise.withResolvers()

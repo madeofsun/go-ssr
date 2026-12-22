@@ -99,6 +99,20 @@ async function checkHydration(t, url, input) {
   assert.deepEqual(await card.locator('.rating').allTextContents().then(values => values.map(v => v.trim())),
     state.books.filter(book => book.rating != null).map(book => book.rating.toFixed(1) + ' / 5'))
   assert.equal(await button.isDisabled(), state.books.length === 0)
+  // The child owns its counter and computed minutes. The parent owns
+  // the progress indicator, updated only through the emitted change.
+  const log = page.getByRole('button', { name: 'Log 2 minutes' })
+  const output = card.locator('.counter output')
+  const progress = page.getByRole('progressbar', { name: 'Reading sprints completed' })
+  assert.equal(await output.textContent(), '0 sprints · 0 min')
+  assert.equal(await progress.getAttribute('value'), '0')
+  await log.click()
+  assert.equal(await output.textContent(), '1 sprint · 2 min')
+  assert.equal(await progress.getAttribute('value'), '1')
+  for (let i = 1; i < 5; i++) await log.click()
+  assert.equal(await output.textContent(), '5 sprints · 10 min')
+  assert.equal(await progress.getAttribute('value'), '5')
+  assert.equal(await card.locator('.sprints span').textContent(), 'Goal reached')
   if (state.books.length) {
     await card.locator('summary').click()
     assert.ok(html.includes('data-print-fallback disabled'))
@@ -143,5 +157,6 @@ async function checkHydration(t, url, input) {
     assert.equal(await card.evaluate(el => el.classList.contains('filtered')), false)
     assert.deepEqual(await titles.allTextContents(), state.books.map(book => book.title))
   }
+  assert.equal(await output.textContent(), '5 sprints · 10 min')
   assert.deepEqual(issues, [])
 }

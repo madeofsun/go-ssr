@@ -355,8 +355,8 @@ test('pointers preserve missing, empty and nullable fields across JSON round tri
 })
 
 const widgets = `
-  import ClientOnly from '@vue-go/runtime/ClientOnly.vue'
-  import Editor from './TextEditor.client.vue'
+  import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
+  import Editor from './TextEditor.go.vue'
 `
 
 test('ClientOnly compiles just the local fallback, with or without a default slot template', t => {
@@ -370,17 +370,33 @@ test('ClientOnly compiles just the local fallback, with or without a default slo
     '<div><!--[--><b>a&amp;b</b><!--]--><!--[--><!--]--></div>')
 })
 
-for (const [extra, html, failure] of [
-  ['', '<Editor/>', /only appear/],
-  ['', '<ClientOnly><Editor/><template #fallback><Editor/></template></ClientOnly>', /only appear/],
-  ['', '<ClientOnly><Editor/></ClientOnly><button @click="run(Editor)"/>', /only appear/],
-  ['const alias = Editor', '<ClientOnly><Editor/></ClientOnly>', /only appear/],
-  ['', '<ClientOnly><Editor/><template #other/></ClientOnly>', /#default or #fallback/],
-  ['', '<ClientOnly><Editor/><template #fallback>{{ missing }}</template></ClientOnly>', /Unknown template binding/],
-  ['', '<ClientOnly><i/></ClientOnly>', /Unused client component/],
+test('one .go.vue import can render in the fallback and the browser default slot', t => {
+  const go = compile({
+    packageName: 'main', components: {
+      List: { filename: 'List.go.vue', source: `<script setup lang="ts">${widgets}</script>
+        <template><ClientOnly>
+          <Editor label="browser"/>
+          <template #fallback><Editor label="server"/></template>
+        </ClientOnly></template>` },
+      Editor: { filename: 'TextEditor.go.vue', source: `<script setup lang="ts">
+        defineProps<{ label: string }>()
+        function edit$() { window.print() }
+      </script><template><button @click="edit$">{{ label }}</button></template>` },
+    },
+  })
+  assert.doesNotMatch(go, /browser|window\.print/)
+  assert.equal(render(t, go, 'renderList(&out)'), '<!--[--><button>server</button><!--]-->')
+})
+
+for (const [html, failure] of [
+  ['<Editor/>', /Expected a registered component import/],
+  ['<ClientOnly><Editor/><template #fallback><Editor/></template></ClientOnly>', /Expected a registered component import/],
+  ['<ClientOnly><Editor/><template #other/></ClientOnly>', /#default or #fallback/],
+  ['<ClientOnly><Editor/><template #fallback>{{ missing }}</template></ClientOnly>', /Unknown template binding/],
+  ['<ClientOnly><i/></ClientOnly>', /Expected a registered component import/],
 ]) {
-  test(`reject client boundary violation ${extra} ${html}`, () => {
-    assert.throws(() => generate(widgets + extra, html), failure)
+  test(`reject invalid ClientOnly usage ${html}`, () => {
+    assert.throws(() => generate(widgets, html), failure)
   })
 }
 
@@ -395,7 +411,7 @@ test('native input requires an explicit .go suffix for each kind of source', () 
       /Native compilation requires a \*\.go\.ts file/)
   }
   assert.throws(() => generate("import type { Book } from './reading'"), /must use a \*\.go\.ts/)
-  assert.throws(() => generate("import Row from './Row.vue'"), /must use a \*\.go\.ts/)
+  assert.throws(() => generate("import Row from './Row.vue'"), /ClientOnly default slot/)
 })
 
 test('shared records need no wrappers and cannot be mutated through aliases', () => {
@@ -407,13 +423,12 @@ test('shared records need no wrappers and cannot be mutated through aliases', ()
   assert.throws(() => generate(props + '\nconst size = alias.scores.push(1)'), /push\(\) can mutate/)
 })
 
-test('native modules, setup and template handlers reject classes before code generation', () => {
+test('native modules and shared setup reject classes but browser handlers can use them', () => {
   assert.throws(() => generate('', '<div/>', { 'user.go.ts': 'export class User {}' }),
     /user\.go\.ts:1:8: Classes are forbidden.*interface/)
   assert.throws(() => generate('const model = class {}'),
     /List\.go\.vue:2:15: Classes are forbidden/)
-  assert.throws(() => generate('', '<button @click="() => { class User {} }"/>'),
-    /List\.go\.vue:3:\d+: Classes are forbidden/)
+  assert.doesNotMatch(generate('', '<button @click="() => { class User {} }"/>'), /class User/)
   assert.throws(() => generate('const created = new Date(0)'),
     /List\.go\.vue:2:17: Constructor calls are unsupported/)
 })
@@ -425,13 +440,13 @@ test('native generation rejects side-only registration and indirect imports with
     /view\.go\.ts:2:1: shared code cannot import client-only/)
   assert.throws(() => generate('defineProps<{label?:string}>()', '\n  <i>{{ label.length }}</i>'),
     /List\.go\.vue:4:\d+: Unknown field string\|undefined.length/)
-  assert.throws(() => generate("import ClientOnly from '@vue-go/runtime/ClientOnly.vue'; const widget='example'",
+  assert.throws(() => generate("import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'; const widget='example'",
     '<ClientOnly :name="widget"/>'), /ClientOnly takes slots only/)
 })
 
 for (const [source, error] of [
   ["import type { Token } from './secret.server'", /cannot import server-only/],
-  ["import Widget from './Widget.client.vue'", /cannot import client-only/],
+  ["import Widget from './Widget.client.vue'", /ClientOnly default slot/],
   ["import { readFile } from 'node:fs'", /cannot import server-only/],
   ["import { unknown } from '@vue-go/runtime/format'", /Unknown paired formatting helper/],
   ['defineProps<{ name: string | number | null }>()', /one base type/],

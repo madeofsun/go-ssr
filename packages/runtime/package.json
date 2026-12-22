@@ -7,7 +7,7 @@
     "./setup": "./setup.mjs",
     "./data": "./data.mjs",
     "./format": "./format.mjs",
-    "./ClientOnly.vue": "./ClientOnly.vue"
+    "./ClientOnly.go.vue": "./ClientOnly.go.vue"
   },
   "dependencies": {
     "vue": "3.5.26"

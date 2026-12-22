@@ -50,7 +50,7 @@ test('script, template and syntax errors use original file coordinates', () => {
   const setup = capture(() => component('<script setup lang="ts">\nconst a = 1 + missing\n</script><template><p/></template>'))
   assert.deepEqual(setup.start, { line: 2, column: 15 })
   assert.match(setup.message, /\^{7}/)
-  const template = capture(() => component('<template>\n  <div v-html="html"/>\n</template>'))
+  const template = capture(() => component('<template>\n  <div className="x"/>\n</template>'))
   assert.deepEqual(template.start, { line: 2, column: 8 })
   assert.match(template.message, /\^{13}/)
   const call = capture(() => component('<template>\n  <p>{{ title.toUpperCase() }}</p>\n</template>'))

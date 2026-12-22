@@ -9,7 +9,7 @@ import { asyncModule, checkSource, clientOnly, dataModule, formatModule, vuetify
 import { compileLoader, loaderEdits } from './loaders.mjs'
 import { variants } from './vuetify.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
-import { watchParts } from './safety.mjs'
+import { setupEffects, watchParts } from './safety.mjs'
 
 function check(condition, message, node) {
   if (!condition) throw failure(node, message)
@@ -242,8 +242,8 @@ function sharedModule(filename, source, common) {
   return exports
 }
 
-export function transformLoaders(filename, source) {
-  const edits = loaderEdits(source, filename)
+export function transformLoaders(filename, source, output = source) {
+  const edits = loaderEdits(output, filename)
   sharedModule(filename, source, {
     ...sourceFile(), edits, imports: new Set(), functions: new Set(),
   })
@@ -281,7 +281,7 @@ function readImport(node, env) {
       continue
     }
     if (source === 'vue') {
-      check(!typeOnly && ['computed', 'ref', 'watch'].includes(symbol), `Unsupported Vue API: ${symbol}`)
+      check(!typeOnly && ['computed', 'ref', 'watch', 'onErrorCaptured'].includes(symbol), `Unsupported Vue API: ${symbol}`)
       env.apis.set(name, symbol)
       continue
     }
@@ -343,13 +343,20 @@ function immediateWatch(call, env) {
 
 // Keep Vue's top-level await in the SFC so its own compiler restores
 // the component instance across awaits in the browser and reference SSR.
-export function transformSetup(filename, source) {
+export function transformSetup(filename, source, output = source) {
   const block = parse(source, { filename }).descriptor.scriptSetup
-  if (!block || !block.content.includes('await')) return
-  const js = new MagicString(source)
+  if (!block || !/await|onErrorCaptured/.test(block.content)) return
+  const js = new MagicString(output)
   let prefix = '__vueGoSetup'
-  while (source.includes(prefix)) prefix += '_'
-  for (const statement of script(block.content, block.loc.start)) {
+  while (output.includes(prefix)) prefix += '_'
+  const statements = script(block.content, block.loc.start)
+  const { capture } = setupEffects(statements)
+  if (capture) {
+    js.appendLeft(block.loc.start.offset, `import { captureSetup as ${prefix}Capture } from '@vue-go/runtime/setup'\n`)
+    js.appendLeft(capture.callback.start, `${prefix}Capture(${JSON.stringify(filename)}, ${capture.name}, `)
+    js.appendRight(capture.callback.end, ')')
+  }
+  for (const statement of statements) {
     if (statement.type !== 'VariableDeclaration') continue
     for (const { id, init } of statement.declarations) {
       if (init?.type !== 'AwaitExpression') continue
@@ -407,16 +414,15 @@ function setupDeclaration(node, env) {
   check(init, `Unsupported setup statement: ${node.type}`)
   const name = id?.name
   const callee = init.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name
+  if (env.apis.get(callee) === 'onErrorCaptured') {
+    check(!name && env.capture?.call === init, 'Register onErrorCaptured directly in setup', init)
+    return
+  }
   if (env.apis.get(callee) === 'watch') {
     check(!name, 'Watch handles are unsupported')
     return immediateWatch(init, env)
   }
   if (callee === 'defineProps') return defineProps(init, name, env)
-  if (callee === 'defineEmits') {
-    check(!name && !init.arguments.length && init.typeParameters?.params.length === 1,
-      'Only type-only defineEmits for browser events is supported')
-    return
-  }
   if (callee === 'defineOptions') {
     const options = init.arguments[0]
     const option = options?.properties?.[0]
@@ -477,7 +483,10 @@ function setupDeclaration(node, env) {
       rhs = `ssr.Computed(func() ${goType(type)} { ${body} })`
     }
   }
-  env.locals.push({ binding, code, rhs })
+  if (name === env.capture?.name) {
+    check(api === 'ref' && binding.type === 'bool', 'Expected a boolean capture flag', id)
+    env.capture.code = code
+  } else env.locals.push({ binding, code, rhs })
   env.scope.set(name, api ? { ref: binding } : binding)
   // Vue unwraps top-level refs for template expressions only.
   env.members.set(name, binding)
@@ -487,8 +496,8 @@ export function prepareScripts(components, modules, models, imports) {
   const files = new Map()
   const common = { imports, functions: new Set() }
   const shared = new Map()
-  for (const [file, source] of Object.entries(modules)) {
-    checkSource(file, source, 'ts')
+  for (const [file, original] of Object.entries(modules)) {
+    const { source } = checkSource(file, original, 'ts')
     const unit = sourceFile(models)
     files.set(file, unit)
     shared.set(file, sharedModule(file, source, { ...common, ...unit }))
@@ -514,7 +523,9 @@ export function prepareScripts(components, modules, models, imports) {
       types: new Map(), scope: new Map(), members: new Map(), apis: new Map(),
       children: new Set(), vuetify: new Set(), selectors: new Map(), locals: [],
     }
-    for (const node of script(setup.content, setup.loc.start)) {
+    const statements = script(setup.content, setup.loc.start)
+    env.capture = setupEffects(statements).capture
+    for (const node of statements) {
       diagnose(spec.filename, spec.original ?? spec.source, () => {
         if (node.type === 'ImportDeclaration') readImport(node, env)
         else if (node.type === 'TSInterfaceDeclaration') readInterface(node, env, name)
@@ -522,7 +533,7 @@ export function prepareScripts(components, modules, models, imports) {
       }, node)
     }
     const { props, members, locals, children, inheritAttrs, vuetify } = env
-    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify, clientOnly: env.clientOnly, selectors: env.selectors, async: env.async } }
+    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify, clientOnly: env.clientOnly, selectors: env.selectors, async: env.async, capture: env.capture?.code } }
   }
   return { files, prepared }
 }

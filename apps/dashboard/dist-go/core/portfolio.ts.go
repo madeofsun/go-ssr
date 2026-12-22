@@ -345,34 +345,48 @@ func sharedRequiredSummary(ctx context.Context, client *data.Client, argPage str
 	return value0, nil
 }
 
+func sharedFetchTrend(ctx context.Context, client *data.Client, argRange string) (*Trend, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var value0 *Trend
+	if err := routine.WithTimeout(ctx, float64(500), func(ctx context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		value1, err := LoadTrend(ctx, client, *func() *TrendQuery {
+			var result TrendQuery
+			result.Range = argRange
+			return &result
+		}())
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		value0 = value1
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if ((value0.Range != argRange) || (len(value0.Samples) == 0)) || (value0.Path == "") {
+		return (*Trend)(nil), nil
+	}
+	return value0, nil
+}
+
 func LoadPerformance(ctx context.Context, client *data.Client, argRange string) (*Trend, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	result0, _, failure0 := func() (*Trend, bool, error) {
-		var value1 *Trend
-		if err := routine.WithTimeout(ctx, float64(500), func(ctx context.Context) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			value2, err := LoadTrend(ctx, client, *func() *TrendQuery {
-				var result TrendQuery
-				result.Range = argRange
-				return &result
-			}())
-			if err != nil {
-				return err
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			value1 = value2
-			return nil
-		}); err != nil {
+		value1, err := sharedFetchTrend(ctx, client, argRange)
+		if err != nil {
 			return nil, false, err
 		}
-		if ((value1.Range != argRange) || (len(value1.Samples) == 0)) || (value1.Path == "") {
-			return (*Trend)(nil), true, nil
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
 		}
 		return value1, true, nil
 	}()
@@ -505,7 +519,7 @@ func LoadWeekPercent(ctx context.Context, client *data.Client) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	value0, err := LoadPerformance(ctx, client, "1W")
+	value0, err := sharedFetchTrend(ctx, client, "1W")
 	if err != nil {
 		return "", err
 	}

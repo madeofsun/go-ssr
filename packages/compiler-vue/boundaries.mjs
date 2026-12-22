@@ -1,9 +1,10 @@
 import { isBuiltin } from 'node:module'
 import { posix as path } from 'node:path'
 import { babelParse, parse } from 'vue/compiler-sfc'
-import { clientOnly, projectClientOnly } from './client-only.mjs'
+import { clientOnly, clientOnlyContent, plainVue, widgetImport, misplacedWidget } from './client-only.mjs'
+import { projectBrowser } from './browser.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
-import { checkSharedOperation, watchInitializers } from './safety.mjs'
+import { checkSharedOperation, setupEffects } from './safety.mjs'
 export { clientOnly }
 
 export const formatModule = '@vue-go/runtime/format'
@@ -23,13 +24,43 @@ export function side(filename) {
   const matches = ['client', 'server'].filter(kind =>
     parts.includes(kind) || file.split('.').includes(kind) || file.startsWith('entry-' + kind + '.'))
   if (matches.length > 1) throw new Error(`${filename}:1:1: Conflicting client and server boundaries`)
-  return matches[0] ?? 'shared'
+  return matches[0] ?? (plainVue(name) ? 'client' : 'shared')
 }
 
 const nativeSource = filename => /\.go\.(ts|vue)$/.test(clean(filename))
 
-export function checkEdge(filename, target, location, resolved = false) {
-  const from = side(filename)
+const emitHint = 'Declare const emit$ = defineEmits<Events>() in <script setup> and call emit$(...) in handlers.'
+const callsDefineEmits = node => node?.type === 'CallExpression' && node.callee.name === 'defineEmits'
+
+// Only this top-level declaration may own the macro, including in plain
+// ClientOnly components. Check original source before erasing browser code.
+function emitsDeclaration(program, native) {
+  for (const stmt of program.body) {
+    if (stmt.type !== 'VariableDeclaration') continue
+    for (const { id, init } of stmt.declarations) {
+      if (!callsDefineEmits(init)) continue
+      if (stmt.kind !== 'const' || stmt.declarations.length !== 1 || id.name !== 'emit$') {
+        throw failure(stmt, 'defineEmits requires a separate const emit$ binding.', emitHint)
+      }
+      if (native && (init.arguments.length || init.typeParameters?.params.length !== 1)) {
+        throw failure(init, 'Shared components require a type-only declaration for defineEmits.', emitHint)
+      }
+      return stmt
+    }
+  }
+}
+
+export function checkEdge(filename, target, location, { resolved, browser, widget } = {}) {
+  const name = clean(target)
+  if ((resolved || target.startsWith('.') || path.isAbsolute(target)) && plainVue(name)) {
+    // Plain components can compose further Vue children. The first edge
+    // into that tree must be a validated ClientOnly import in a shared SFC.
+    if (/\.(client|server)\.vue$/.test(name)) {
+      throw failure(location, 'Side-specific Vue filenames are unsupported. Use a plain *.vue file inside ClientOnly.')
+    }
+    if (!widget && !plainVue(filename)) throw misplacedWidget(location, target)
+  }
+  const from = browser ? 'client' : side(filename)
   const to = side(target)
   const fail = reason => {
     if (typeof location === 'string') throw new Error(`${filename}:${location}: ${reason}`)
@@ -38,7 +69,7 @@ export function checkEdge(filename, target, location, resolved = false) {
   if (to !== 'shared' && to !== from) {
     fail(`${from} code cannot import ${to}-only module ${target}`)
   }
-  if (!resolved && nativeSource(filename) && !['vue', formatModule, dataModule, asyncModule, clientOnly, vuetifyModule].includes(target)) {
+  if (!browser && !resolved && nativeSource(filename) && !['vue', formatModule, dataModule, asyncModule, clientOnly, vuetifyModule].includes(target)) {
     if (!target.startsWith('.')) {
       fail(`Unsupported import: shared dependency ${target} needs a paired Go implementation`)
     }
@@ -56,51 +87,82 @@ export function checkSource(filename, source, requiredExtension) {
 
 function inspectSource(filename, source, requiredExtension) {
   const native = nativeSource(filename)
+  const vue = filename.endsWith('.vue')
   if (native || requiredExtension) {
     const kind = side(filename)
-    if (kind !== 'shared') throw new Error(`Cannot compile a ${kind}-only module as shared Go`)
+    if (!plainVue(filename) && kind !== 'shared') throw new Error(`Cannot compile a ${kind}-only module as shared Go`)
     if (requiredExtension && !filename.endsWith('.go.' + requiredExtension)) {
       throw new Error(`Native compilation requires a *.go.${requiredExtension} file`)
     }
   }
   const blocks = []
   let initializers = new Set()
-  let projection = { source, imports: new Set() }
-  if (filename.endsWith('.vue')) {
+  const clientImports = new Set()
+  let projection = { source }
+  let clientContent = new Set()
+  let emits, emitUse
+  if (vue) {
     const { descriptor, errors } = parse(source, { filename })
     if (errors.length) throw errors[0]
-    // Vue removes event handlers from SSR output. Check their original expressions too.
-    if (native && descriptor.template?.ast) visitTemplate(descriptor.template.ast)
+    if (native && descriptor.cssVars.length) {
+      throw failure(descriptor.styles.find(style => style.content.includes('v-bind')),
+        'SFC CSS v-bind() is forbidden.', 'Bind a CSS custom property with :style and read it with var().')
+    }
+    if (descriptor.template?.ast && (!native || !descriptor.scriptSetup)) visitTemplate(descriptor.template.ast, !native)
     for (const block of [descriptor.script, descriptor.scriptSetup]) {
       if (!block) continue
       if (block.src) checkEdge(filename, block.src, block)
       const { line, column, offset } = block.loc.start
       blocks.push({ code: block.content, startLine: line, startColumn: column - 1, startIndex: offset,
-        lang: block.lang, setup: native && block === descriptor.scriptSetup, template: descriptor.template })
+        lang: block.lang, scriptSetup: block === descriptor.scriptSetup, template: descriptor.template })
     }
   } else blocks.push({ code: source })
 
+  function checkEmitter(name, location) {
+    if (name === '$emit') throw failure(location, '$emit is forbidden.', emitHint)
+    if (name === 'emit$') emitUse ??= location
+  }
+
+  function visitExpression(exp, browser) {
+    if (!exp || exp.isStatic) return
+    if (exp.ast) visit(exp.ast, exp, browser)
+    // Vue skips the Babel AST for simple identifiers like @click="$emit".
+    else if (exp.ast === null) checkEmitter(exp.content.trim(), exp)
+  }
+
   function visitTemplate(node, browser = false) {
     for (const prop of node.props ?? []) {
+      const key = prop.name === 'bind' && prop.arg?.isStatic ? prop.arg.content : prop.name
+      if (native && /^classname$/i.test(key)) {
+        throw failure(prop, 'className is forbidden in shared templates.', 'Use class or :class.')
+      }
       for (const exp of [prop.arg, prop.exp, ...Object.values(prop.forParseResult ?? {})]) {
-        if (exp?.ast) visit(exp.ast, exp, browser || (prop.name === 'on' && exp === prop.exp))
+        visitExpression(exp, browser || (prop.name === 'on' && exp === prop.exp))
       }
     }
-    if (node.content?.ast) visit(node.content.ast, node.content, browser)
-    for (const child of node.children ?? []) {
-      const fallback = child.props?.some(p => p.name === 'slot' && p.arg?.content === 'fallback')
-      visitTemplate(child, browser || (node.tag === 'ClientOnly' && !fallback))
-    }
+    visitExpression(node.content, browser)
+    for (const child of node.children ?? []) visitTemplate(child, browser || clientContent.has(child))
   }
 
   function visit(node, templateExpression, browser = false) {
-    if (!node?.type || projection.imports.has(node)) return
+    if (!node?.type) return
     const location = templateExpression ?? node
+    if (vue) {
+      if (node.type === 'Identifier') checkEmitter(node.name, location)
+      if (node.computed && (node.type === 'MemberExpression' || node.type === 'OptionalMemberExpression')) {
+        const key = node.property
+        const name = key.type === 'TemplateLiteral' && !key.expressions.length ? key.quasis[0].value.cooked : key.value
+        if (name === '$emit') checkEmitter(name, location)
+      }
+      if (callsDefineEmits(node) && node !== emits?.declarations[0].init) {
+        throw failure(location, 'defineEmits requires a top-level const emit$ binding.', emitHint)
+      }
+    }
     if (native && !browser) checkSharedOperation(node, location, initializers)
-    if (native && (node.type === 'ClassDeclaration' || node.type === 'ClassExpression')) {
+    if (native && !browser && (node.type === 'ClassDeclaration' || node.type === 'ClassExpression')) {
       throw failure(location, 'Classes are forbidden in shared Go code. Use an interface and separate functions.')
     }
-    if (native && node.type === 'NewExpression') {
+    if (native && !browser && node.type === 'NewExpression') {
       throw failure(location, 'Constructor calls are unsupported in shared Go code. Use a record literal or a paired helper.')
     }
     let specifier
@@ -117,7 +179,10 @@ function inspectSource(filename, source, requiredExtension) {
       }
     }
     if (specifier?.type === 'StringLiteral') {
-      checkEdge(filename, specifier.value, location)
+      const widget = browser && node.type === 'ImportDeclaration' && filename.endsWith('.go.vue') &&
+        widgetImport(specifier.value)
+      checkEdge(filename, specifier.value, location, { browser, widget })
+      if (browser) clientImports.add(specifier.value)
     } else if (native && specifier) {
       throw failure(location, 'Expected a literal module path')
     }
@@ -127,15 +192,36 @@ function inspectSource(filename, source, requiredExtension) {
       } else if (child?.type) visit(child, templateExpression, browser)
     }
   }
-  for (const { code, lang, setup, template, ...position } of blocks) {
+  for (const { code, lang, scriptSetup, template, ...position } of blocks) {
     const plugins = ['typescript']
     if (lang === 'tsx' || lang === 'jsx') plugins.push('jsx')
     const { program } = babelParse(code, { sourceType: 'module', plugins, ...position })
-    if (setup) {
-      if (template) projection = projectClientOnly(source, program, template)
-      initializers = watchInitializers(program)
+    const setup = native && scriptSetup
+    if (scriptSetup) emits = emitsDeclaration(program, native)
+    if (setup && template?.ast) {
+      clientContent = clientOnlyContent(program, template)
+      visitTemplate(template.ast)
     }
-    visit(program)
+    if (setup || filename.endsWith('.go.ts')) {
+      projection = projectBrowser(source, program, template, { setup, emits, forGo: !!requiredExtension, clientContent })
+      if (setup) initializers = setupEffects(program.body.filter(stmt => !projection.browser.has(stmt))).initializers
+      for (const stmt of program.body) {
+        try {
+          visit(stmt, null, projection.browser.has(stmt))
+        } catch (error) {
+          const decl = stmt.declaration ?? stmt
+          const name = decl.id?.name ?? decl.declarations?.[0]?.id?.name
+          const path = projection.paths.get(name)
+          if (path?.length > 2 || path?.[0] === 'template') {
+            error.hint = 'SSR path ' + path.join(' → ') + '. ' + (error.hint ?? 'Move the operation into a browser handler.')
+          }
+          throw error
+        }
+      }
+    } else {
+      visit(program)
+    }
   }
-  return projection
+  if (emitUse && !emits) throw failure(emitUse, 'emit$ requires a defineEmits declaration.', emitHint)
+  return { source: projection.source, clientImports }
 }

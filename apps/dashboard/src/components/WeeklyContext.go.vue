@@ -5,9 +5,6 @@ const percent = await loadWeekPercent()
 </script>
 
 <template>
-  <p class="weekly-context">
-    <strong v-if="percent !== ''">Portfolio last week · {{ percent }}</strong>
-    <strong v-else>Weekly performance unavailable</strong>
-    These estimates do not change your holdings.
-  </p>
+  <strong v-if="percent !== ''">Portfolio last week · {{ percent }}</strong>
+  <strong v-else>Weekly performance unavailable</strong>
 </template>

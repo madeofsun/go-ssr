@@ -5,16 +5,16 @@ import { compile } from './index.mjs'
 function component(name, markup, extra = '') {
   const source = `<script setup lang="ts">
     import { ${name} } from 'vuetify/components'
-    defineEmits<{ open: [] }>()
+    const emit$ = defineEmits<{ open: [] }>()
   </script><template><section>${markup}</section></template>${extra}`
   return compile({packageName: 'main', components: { Demo: { filename: 'Demo.go.vue', source } }})
 }
 
 test('a named Vuetify component uses the paired Go renderer and drops client listeners', () => {
-  const go = component('VBtn', `<VBtn variant="text" @click="$emit('open')">Open</VBtn>`)
+  const go = component('VBtn', `<VBtn variant="text" @click="emit$('open')">Open</VBtn>`)
   assert.match(go, /"vue-go-ssr\/go\/vuetify"/)
   assert.match(go, /vuetify.VBtn\(out, "text"/)
-  assert.doesNotMatch(go, /onClick|\$emit/)
+  assert.doesNotMatch(go, /onClick|emit\$|\$emit/)
 })
 
 for (const [name, markup, failure] of [

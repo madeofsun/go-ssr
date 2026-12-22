@@ -2,12 +2,12 @@
 import type { Asset } from '../core/portfolio.go'
 
 defineProps<{ items: Asset[]; compared: string[] }>()
-defineEmits<{ open: [symbol: string]; compare: [symbol: string] }>()
+const emit$ = defineEmits<{ open: [symbol: string]; compare: [symbol: string] }>()
 </script>
 
 <template>
   <TransitionGroup tag="tbody" name="asset-row">
-    <tr v-for="asset in items" :key="asset.symbol" @click="$emit('open', asset.symbol)">
+    <tr v-for="asset in items" :key="asset.symbol" @click="emit$('open', asset.symbol)">
       <slot :asset="asset" :selected="compared.includes(asset.symbol)" />
       <td>
         <button
@@ -16,7 +16,7 @@ defineEmits<{ open: [symbol: string]; compare: [symbol: string] }>()
           :aria-label="'Compare ' + asset.symbol"
           :aria-pressed="compared.includes(asset.symbol)"
           :disabled="compared.length >= 3 && !compared.includes(asset.symbol)"
-          @click.stop="$emit('compare', asset.symbol)"
+          @click.stop="emit$('compare', asset.symbol)"
         >
           <i :class="['ico', compared.includes(asset.symbol) ? 'check' : 'plus']"></i>
         </button>

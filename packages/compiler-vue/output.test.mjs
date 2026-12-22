@@ -66,7 +66,7 @@ test('nested sources render through Go packages with typed props, functions and 
 
 test('identical inferred types and ClientOnly fallbacks never add reverse package imports', t => {
   const { output, importPath } = project(t)
-  const widgets = `import ClientOnly from '@vue-go/runtime/ClientOnly.vue'`
+  const widgets = `import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'`
   const body = `<slot :title="'ok'"/><ClientOnly><template #fallback>Loading</template></ClientOnly>`
   const files = compileFiles({
     packageName: 'vueApp', importPath,

@@ -59,33 +59,38 @@ Others still need explicit diagnostics.
 | Components | Imported components, finite `:is` choices including computed selectors, literal HTML tags, explicit props and single-root attribute inheritance | Arbitrary string lookup, raw VNodes, recursive component trees and general runtime prop resolution |
 | [Vuetify 4.4.1](README.md#native-vuetify-subset) | Named imports of `VBtn`, `VCard`, `VChip`, `VAvatar` and `VTable` with default slots | Fixed variants and theme, no native dialogs or arbitrary Vuetify props |
 | Slots | Default and static named slots, fallback content, conditional registration, forwarding, typed scoped slots, computed names, `v-for` slot declarations, record bindings, transition outlets and `v-if="$slots.name"` | Computed keys require a common props shape. Dynamic scoped outlets must be separate from static outlets |
-| Templates | Static text, escaped scalar interpolation and `v-text`, nested and void elements, multiple roots, hydration markers | Array and object display, raw HTML, custom directives and full SVG or custom element semantics |
+| Templates | Static text, escaped scalar interpolation and `v-text`, explicit `v-html` for trusted strings, direct SVG attribute names, nested and void elements, multiple roots, hydration markers | Array and object display, custom directives and full SVG or custom element semantics |
 | Attributes | Named bindings, boolean flags, ARIA, optional scalars, typed `v-bind="record"`, reserved key and ref omission, `inheritAttrs: false` and `v-bind="$attrs"` | Dynamic keys, individual `$attrs` reads and ambiguous optional overrides |
-| Class and style | Merged strings, literal arrays and objects, boolean class maps, numeric styles, camelCase keys and CSS custom properties | Computed keys, arbitrary object expressions, full CSS parsing and style fallback arrays per property |
+| Class and style | Merged strings, literal arrays and objects, boolean class maps, numeric styles, camelCase keys and CSS custom properties | `className` is forbidden. Computed keys, arbitrary object expressions, full CSS parsing and style fallback arrays per property |
 | Branches and loops | Boolean branches, object and optional array presence checks, nested loops, integer literals, fragments, array indices, shallow record destructuring and value/key/index aliases on literal objects | Implicit optional scalar truthiness, dynamic object iteration, dynamic numeric ranges, string iteration, arbitrary iterables and nested destructuring |
 | Form models | Text inputs, textareas, radio buttons, checkboxes, single and multiple selects, dynamic input types and scalar choices | Component models, file inputs, object-valued choices, sets and arbitrary object spreads |
-| UI and CSS | Browser events, hydrated controls, `v-show`, `v-once`, simple `v-memo`, initial Transition, KeepAlive and static TransitionGroup markup, scoped styles, child root IDs forwarded `:slotted()` selectors and Teleport with separate target output | Custom scope ID generation, SFC CSS `v-bind()`, dynamic group tags and automatic shell target discovery |
+| UI and CSS | Browser events, hydrated controls, `v-show`, `v-once`, simple `v-memo`, initial Transition, KeepAlive and static TransitionGroup markup, scoped styles, child root IDs forwarded `:slotted()` selectors and Teleport with separate target output | SFC CSS `v-bind()` is forbidden. Custom scope ID generation, dynamic group tags and automatic shell target discovery |
+| [Interactive shared components](README.md#browser-handlers-in-shared-components) | Trailing `$` on browser functions and variables, typed `const emit$ = defineEmits<T>()`, event handlers, browser lifecycle hooks, browser-only imports and [hydrated counter](apps/playground/src/components/Counter.go.vue) | All project Vue components forbid `$emit`. Shared setup and render paths must still be safe for Go. Declare browser variables individually. General function-valued SSR props remain unsupported |
 | Props and setup | Type-only `defineProps`, inline records, named interfaces, `const`, typed empty refs, lazy `computed` and single-assignment immediate watchers | Runtime prop declarations, defaults, general prop coercion, destructuring, arbitrary watchers and general mutation during SSR |
 | Shared TypeScript | Typed functions, arrow functions, a return or early return, ternaries, arithmetic, templates, record filtering, string array `includes`, object and array spread | General control flow, arbitrary iterables, argument spread, mutable collections, arbitrary npm code, transitive imports and unrestricted JS coercion |
 | Data | Strings, booleans, binary64 numbers, records, optional scalars, objects and arrays, nullable objects, required arrays defaulted to `[]`, simple optional chaining, lazy coalescing, guarded reads, UTF-16 length, paired number and UTC formatting | Arbitrary unions, user-defined type guards and locale-aware formatting. Arrays are always non-nullable. Use strings for large IDs |
-| Boundaries | Native language opt-in via `*.go.ts` and `*.go.vue`, shared, client and server import checks, [local ClientOnly imports](README.md#client-only-components) with fallback slots and explicitly paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
+| Boundaries | Shared `*.go.vue` components, plain `*.vue` subtrees under [ClientOnly](README.md#client-only-components), opt-in `*.go.ts` for TypeScript, shared, client and server import checks and paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
 | Requests | [Shared typed queries](README.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | GET only, fixed local API paths, required string parameters and named record responses. No writes or shared query cache |
-| Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, `Routine.sleep`, `Routine.withTimeout`, recovery, synchronous cleanup and typed top-level `await` under Suspense | Loader-to-loader calls stay in one module. Parallel tasks require static names. Task and timeout callbacks require zero-argument async arrows. No arbitrary throws, async cleanup, raw timers, server prefetch hooks, automatic sibling concurrency, Vue error boundaries or streaming |
+| Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, `Routine.sleep`, `Routine.withTimeout`, recovery, synchronous cleanup and typed top-level `await` under Suspense with [component error capture](README.md#component-error-capture) | Loader-to-loader calls stay in one module. Parallel tasks require static names. Task and timeout callbacks require zero-argument async arrows. No arbitrary throws, async cleanup, raw timers, server prefetch hooks, automatic sibling concurrency, arbitrary Vue error handlers or streaming |
 | Tooling | Production builds, type checks, generated-source consistency checks, local preview and benchmarks | Automatic module discovery, full source mapping, HMR and a development server |
 
 ## How we compare with Vue
 
-The [case-by-case compatibility matrix](tests/vue-ssr.md) links to every test in
+The [compatibility matrix](tests/vue-ssr.md) tracks all 301 test declarations in
 Vue 3.5.26's [SSR compiler](https://github.com/vuejs/core/tree/v3.5.26/packages/compiler-ssr/__tests__)
 and [server renderer](https://github.com/vuejs/core/tree/v3.5.26/packages/server-renderer/__tests__).
-The 31 spec files contain 301 test declarations. Vue runs the 55 declarations in
-`render.spec.ts` in three modes, so the inventory tracks 411 cases.
+Vue runs the [55 render tests](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L64-L66)
+in three modes. We count each once under `renderToString`. The two Node.js
+stream APIs, `renderToNodeStream` and `pipeToNodeWritable`, are out of scope.
+Their 110 repeat runs are omitted from all totals, including exclusions.
 
 | Suite | Passing | Unsupported | Excluded | Total |
 | --- | ---: | ---: | ---: | ---: |
-| SSR compiler | 97 | 30 | 2 | 129 |
-| Server renderer | 71 | 47 | 164 | 282 |
-| **Total** | **168** | **77** | **166** | **411** |
+| SSR compiler | 99 | 22 | 8 | 129 |
+| Server renderer | 78 | 38 | 56 | 172 |
+| **Total** | **177** | **60** | **64** | **301** |
+
+Of the 237 cases we target, **177 pass (74.7%)**.
 
 - **Passing** requires a unique [local example](packages/compiler-vue/ssr-parity.test.mjs)
   with the same observable behavior. We compile the example to Go and compare
@@ -95,11 +100,12 @@ The 31 spec files contain 301 test declarations. Vue runs the 55 declarations in
   tests. For example, the TransitionGroup scope ID example covers both static
   and dynamic tags. Only the static form passes today.
 - **Excluded** identifies behavior outside the native template compiler, such
-  as handwritten JavaScript render functions, Vue's VNode API and the two
-  Node stream interfaces. Future Go streaming support can have its own tests.
+  as handwritten JavaScript render functions, Vue's VNode API and Web Streams.
+  This also includes seven tests for SFC CSS `v-bind()` and one for `className`,
+  which shared templates forbid.
 
-Run `npm run test:parity` offline to validate the inventory and run **281 templates
-× 4 states = 1124 HTML comparisons**. The 168 mapped examples and 113 additional
+Run `npm run test:parity` offline to validate the inventory and run **297 templates
+× 4 states = 1188 HTML comparisons**. The 177 mapped examples and 120 additional
 regression examples use the same runner. The browser suite separately checks
 hydration on three playground fixtures from both servers.
 
@@ -117,21 +123,26 @@ keyboard and touch controls, simulated trades and history navigation.
 component with `computed`, projects changes through slots named for each symbol
 and sends a live announcement to `#comparison-status` outside the app.
 [WeeklyContext](apps/dashboard/src/components/WeeklyContext.go.vue) awaits a deadline-bound
-loader for Holdings. The browser checks include a slow query, recovery, removal
+loader for Holdings. [WeeklyNote](apps/dashboard/src/components/WeeklyNote.go.vue)
+captures failures with `onErrorCaptured`. The browser checks include an initial
+503 or deadline, fallback hydration without a refetch, recovery, removal
 during a request, reuse of initial data and a fresh request after remount.
 
 #### Shared dashboard root
 
-[App.go.vue](apps/dashboard/src/App.go.vue) owns the outer container,
-dashboard, refresh status and optional dialog slot. The Go compiler generates
-`RenderApp`, including the conditional comments Vue needs for hydration.
-The [Node reference](apps/dashboard/platform/entry-server.ts) renders the same
-component with an empty status and no dialog.
+[App.go.vue](apps/dashboard/src/App.go.vue) is the dashboard root for Go,
+[Node SSR](apps/dashboard/platform/entry-server.ts) and the [browser](apps/dashboard/platform/entry-client.ts).
+It owns the outer container, portfolio, refresh status and dialog state.
+The Go compiler generates `RenderApp`, including the conditional comments
+Vue needs for hydration.
 
-[DashboardHost.client.vue](apps/dashboard/src/DashboardHost.client.vue) mounts
-the shared root with the initial portfolio. It handles browser history, downloads,
-simulated edits and retries, and supplies the named slot when a dialog opens.
-The browser suite checks that hydration preserves the root children, including
+[DashboardDialog.vue](apps/dashboard/src/components/DashboardDialog.vue) runs
+inside `ClientOnly` and hosts separate search, asset details and trade components.
+[Navigation](apps/dashboard/src/composables/useNavigation.client.ts) owns the URL.
+[Portfolio loading](apps/dashboard/src/composables/usePortfolio.client.ts) cancels
+superseded requests and applies [local edits](apps/dashboard/src/core/portfolio.client.ts)
+to each fresh snapshot. Both server builds omit these browser dependencies.
+Browser tests check that hydration preserves the root children, including
 comment nodes, and that refresh states and dialogs work after hydration.
 
 [render.Page](apps/dashboard/platform/render/render.go) supplies the request
@@ -141,20 +152,20 @@ Root layout changes only require editing the Vue template and regenerating Go.
 
 #### Which Vue gaps matter for this pilot?
 
-Of the previous **99 unsupported cases**, 22 now have passing equivalents.
-All 166 exclusions are unchanged. The remaining 77 are grouped below by the
-work needed. The [matrix](tests/vue-ssr.md) keeps the precise case and reason.
+Of the previous 77 unsupported cases, nine gained passing equivalents and
+eight became explicit exclusions. The table groups the remaining 60 by the work needed.
+The [matrix](tests/vue-ssr.md) lists each case and its reason.
 A route only needs the rows it exercises.
 
 | Remaining behavior | Cases | Decision and implementation work |
 | --- | ---: | --- |
-| Parallel component setup, setup errors and rejected or nested Suspense | 6 | Check first on data-heavy routes. Use explicit `Routine.parallel` and recover in the loader today. Full parity needs coordinated sibling scheduling, ordered output and an error-capture policy. |
+| Parallel component setup and error propagation | 2 | The native boundary handles rejected setup under nested Suspense. Automatic sibling scheduling and invoking both parent and app error handlers while retaining the failed child template remain open. |
 | Server prefetch hooks and reactive mutation | 11 | Prefer typed loaders and immutable snapshots. Porting these hooks would require invalidation and a model for writes during render. |
 | Scope IDs across VNodes, VNode component selection, async wrapper slot forwarding, VNode and streamed Teleports | 9 | Only needed for those rendering APIs. They need a VNode renderer, lazy component resolution or streaming target buffers. Imported SFCs and buffered Teleports cover this dashboard. |
-| Custom directives and raw HTML | 16 | Keep escaped text as the default. Add paired Go directive hooks only for a named need. Raw HTML would need an explicit trusted-content contract. |
+| Custom directives | 13 | Add paired Go directive hooks for a concrete use case. |
 | Compiler options, authored comments and whitespace | 9 | Keep the current Vite production settings. Other settings need matching compiler inputs and hydration fixtures on both sides. |
-| SFC style variables and dynamic TransitionGroup tags and scope | 10 | Use inline CSS properties and fixed tags. Full support requires Vue-compatible CSS variable names, scope propagation and validated dynamic tags. |
-| Element bindings, forms, display, lists, SVG and custom elements | 16 | Audit actual templates. Add typed key checks, object equality, serializers, iteration rules or case-preserving attributes as required. Use explicit fields, scalar choices and arrays for now. |
+| Dynamic TransitionGroup tags and scope | 3 | Use fixed tags. Dynamic tags require validation and scope propagation. |
+| Listeners, element bindings, forms, display, lists and custom elements | 13 | Audit actual templates. Add typed key checks, object equality, serializers, iteration rules or case-preserving attributes as required. Use explicit fields, scalar choices and arrays for now. |
 
 **P1** covers the compiled template paths above. Before a pilot, compare a real
 read-only route against Vue with empty, populated and failed responses, verify
@@ -193,7 +204,7 @@ when a route needs it and test it against its real Vue implementation.
 | --- | --- | --- |
 | 10 · Developer workflow | Node SSR development mode, HMR and Go build diagnostics | A source edit refreshes the browser and the same page passes the production Go comparison in CI |
 
-Streaming, advanced transitions and custom directives remain
+Native Go streaming, advanced transitions and custom directives remain
 unprioritized. Arbitrary JavaScript execution in production and general-purpose
 TypeScript compilation are outside the project goal.
 
@@ -308,6 +319,12 @@ that waits for every started callback, including on failure.
   change closes the upstream chart request.
 
 ## Backlog
+
+- **Server prefetch hooks (revisit later).** Keep `serverPrefetch` and
+  `onServerPrefetch` in the unsupported inventory. Revisit when typed loaders
+  and top-level `await` cannot express a real component requirement. Define
+  hook ordering, error propagation, cancellation and computed invalidation
+  before allowing writes during prefetch.
 
 - **Cancellation and cleanup (revisit after iteration 9).** Review cancellation
   recovery at scope boundaries, asynchronous cleanup and restrictions on

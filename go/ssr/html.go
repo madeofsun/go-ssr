@@ -12,7 +12,7 @@ const (
 	EmptyComment  = "<!---->"
 )
 
-// Buffer belongs to one render. Only trusted template literals go to WriteString.
+// Buffer belongs to one render. WriteString takes template literals and trusted v-html.
 type Buffer struct {
 	strings.Builder
 	slotState

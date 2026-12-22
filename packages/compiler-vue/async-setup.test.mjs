@@ -1,8 +1,53 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createSSRApp, h } from 'vue'
+import { createRenderer, createSSRApp, h, Suspense } from 'vue'
 import { renderToString } from 'vue/server-renderer'
+import { bindQuery } from '../runtime/async.mjs'
 import { provideSetup, useSetup } from '../runtime/setup.mjs'
+
+// Exercise Vue's Suspense error handling without a DOM or a user-defined
+// onErrorCaptured hook. The dashboard also has a local fallback boundary.
+function mountPending() {
+  const { createApp } = createRenderer({
+    createElement: () => ({}), createComment: () => ({}),
+    insert() {}, remove() {}, parentNode() {}, nextSibling() {},
+  })
+  const pending = Promise.withResolvers()
+  const errors = []
+  let signal
+  const query = bindQuery((_, active) => {
+    signal = active
+    active.addEventListener('abort', () => pending.reject(active.reason), { once: true })
+    return pending.promise
+  })
+  const Child = {
+    async setup() { await useSetup('child')('result', query) },
+    render: () => null,
+  }
+  const app = createApp({ render: () => h(Suspense, null, { default: () => h(Child) }) })
+  app.config.errorHandler = error => errors.push(error)
+  provideSetup(app)
+  app.mount({})
+  return { app, errors, signal, pending }
+}
+
+test('unmounting a pending setup cancels its query without reporting a Vue error', async () => {
+  const { app, signal, errors } = mountPending()
+  app.unmount()
+  assert.ok(signal.aborted)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(errors, [])
+})
+
+test('even an AbortError reaches the app handler when setup is still active', async t => {
+  const { app, pending, errors } = mountPending()
+  t.after(() => app.unmount())
+  const failure = new DOMException('External abort', 'AbortError')
+  pending.reject(failure)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(errors.length, 1)
+  assert.equal(errors[0], failure)
+})
 
 // A missed hydration key will attempt to run the deliberately absent loader.
 test('async parent completion order cannot swap nested setup results across instances or apps', async () => {

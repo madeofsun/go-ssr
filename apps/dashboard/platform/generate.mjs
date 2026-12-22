@@ -20,6 +20,7 @@ runGenerator(() => {
       Dashboard: component('src/pages/Dashboard.go.vue'),
       AssetRows: component('src/components/AssetRows.go.vue'),
       Comparison: component('src/components/Comparison.go.vue'),
+      WeeklyNote: component('src/components/WeeklyNote.go.vue'),
       WeeklyContext: component('src/components/WeeklyContext.go.vue'),
       ScenarioNote: component('src/components/ScenarioNote.go.vue'),
     },

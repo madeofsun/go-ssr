@@ -1,6 +1,9 @@
 # Vue 3.5.26 SSR compatibility
 
 Each row represents one upstream test in its output mode. The line number links to Vue.
+Node.js stream modes (`renderToNodeStream` and `pipeToNodeWritable`) are outside the
+project scope. The matrix counts their shared tests once under `renderToString`.
+
 Passing means a unique [local template](../packages/compiler-vue/ssr-parity.test.mjs) exercises
 the behavior and must match Vue HTML in all four input states. Compiler rows compare
 observable output. Vue itself checks JavaScript snapshots and internal helpers too.
@@ -10,7 +13,7 @@ Excluded means the case targets an API outside the native template compiler.
 Run `npm run test:parity` to validate the mapping and execute the comparisons.
 See the [roadmap](../ROADMAP.md) for the update procedure.
 
-<!-- inventory 131d20e904834acdd0916d177a76c4a53a9d1d0b502e17931103019784cdc897 -->
+<!-- inventory f5f252d7afc742ab9e7bd5a82d1dfb893e0544cf424487a3b3156f393c8508d4 -->
 
 ## compiler-ssr/ssrComponent.spec.ts
 
@@ -44,11 +47,11 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L5](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L5) | `ssr: element › basic elements` | Passing | `ElementSimple` |
 | [L14](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L14) | `ssr: element › nested elements` | Passing | `ElementNested` |
 | [L20](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L20) | `ssr: element › void element` | Passing | `ElementVoidTags` |
-| [L25](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L25) | `ssr: element › children override › v-html` | Unsupported | Raw HTML directive |
+| [L25](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L25) | `ssr: element › children override › v-html` | Passing | `HtmlElement` |
 | [L33](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L33) | `ssr: element › children override › v-text` | Passing | `ElementText` |
 | [L41](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L41) | `ssr: element › children override › <textarea> with dynamic value` | Passing | `ElementTextarea` |
 | [L50](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L50) | `ssr: element › children override › <textarea> with static value` | Passing | `ElementStaticTextarea` |
-| [L56](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L56) | `ssr: element › children override › <textarea> with dynamic v-bind` | Unsupported | Object binding on textarea |
+| [L56](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L56) | `ssr: element › children override › <textarea> with dynamic v-bind` | Passing | `TextareaDynamic` |
 | [L74](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L74) | `ssr: element › children override › multiple _ssrInterpolate at parent and child import dependency once` | Excluded | JavaScript helper import count |
 | [L96](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L96) | `ssr: element › children override › should pass tag to custom elements w/ dynamic v-bind` | Unsupported | Custom elements with object bindings |
 | [L113](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L113) | `ssr: element › attrs › static attrs` | Passing | `ElementStaticAttrs` |
@@ -93,12 +96,12 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 
 | Vue | Suite and case | Status | Local test or reason |
 | --- | --- | --- | --- |
-| [L5](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L5) | `ssr: inject <style vars> › basic` | Unsupported | SFC style variable injection |
-| [L21](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L21) | `ssr: inject <style vars> › fragment` | Unsupported | SFC style variable injection |
-| [L40](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L40) | `ssr: inject <style vars> › passing on to components` | Unsupported | SFC style variable injection |
-| [L60](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L60) | `ssr: inject <style vars> › v-if branches` | Unsupported | SFC style variable injection |
-| [L84](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L84) | `ssr: inject <style vars> › w/ suspense` | Unsupported | SFC style variable injection |
-| [L116](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L116) | `ssr: inject <style vars> › inject helpers` | Unsupported | SFC style variable injection |
+| [L5](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L5) | `ssr: inject <style vars> › basic` | Excluded | SFC CSS v-bind() is forbidden. Use CSS custom properties with :style |
+| [L21](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L21) | `ssr: inject <style vars> › fragment` | Excluded | SFC CSS v-bind() is forbidden. Use CSS custom properties with :style |
+| [L40](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L40) | `ssr: inject <style vars> › passing on to components` | Excluded | SFC CSS v-bind() is forbidden. Use CSS custom properties with :style |
+| [L60](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L60) | `ssr: inject <style vars> › v-if branches` | Excluded | SFC CSS v-bind() is forbidden. Use CSS custom properties with :style |
+| [L84](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L84) | `ssr: inject <style vars> › w/ suspense` | Excluded | SFC CSS v-bind() is forbidden. Use CSS custom properties with :style |
+| [L116](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrInjectCssVars.spec.ts#L116) | `ssr: inject <style vars> › inject helpers` | Excluded | SFC CSS v-bind() is forbidden. Use CSS custom properties with :style |
 
 ## compiler-ssr/ssrPortal.spec.ts
 
@@ -296,7 +299,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L843](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L843) | `renderToString › reset current instance after error in errorCaptured` | Excluded | Vue errorCaptured hook |
 | [L869](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L869) | `renderToString › serverPrefetch` | Unsupported | Server prefetch lifecycle |
 | [L888](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L888) | `renderToString › serverPrefetch w/ async setup` | Unsupported | Server prefetch lifecycle |
-| [L909](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L909) | `renderToString › error handling w/ async setup` | Unsupported | Async setup error handling |
+| [L909](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L909) | `renderToString › error handling w/ async setup` | Unsupported | Propagating setup errors to both parent and app handlers while rendering the failed child template |
 | [L945](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L945) | `renderToString › effect onInvalidate does not error` | Excluded | Reactive effect invalidation |
 | [L957](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L957) | `renderToString › assets should be resolved correctly` | Excluded | Runtime asset resolution |
 | [L985](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L985) | `renderToString › onServerPrefetch` | Unsupported | Server prefetch lifecycle |
@@ -307,116 +310,6 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L1120](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1120) | `renderToString › many serverPrefetch` | Unsupported | Server prefetch lifecycle |
 | [L1155](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1155) | `renderToString › onServerPrefetch throwing error` | Unsupported | Server prefetch lifecycle |
 | [L1191](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1191) | `renderToString › computed reactivity during SSR with onServerPrefetch` | Unsupported | Async prefetch with reactive mutation |
-| [L70](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L70) | `renderToNodeStream › should apply app context` | Excluded | Node stream API |
-| [L84](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L84) | `renderToNodeStream › warnings should be suppressed by app.config.warnHandler` | Excluded | Node stream API |
-| [L97](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L97) | `renderToNodeStream › components › vnode components` | Excluded | Node stream API |
-| [L112](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L112) | `renderToNodeStream › components › option components returning render from setup` | Excluded | Node stream API |
-| [L125](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L125) | `renderToNodeStream › components › setup components returning render from setup` | Excluded | Node stream API |
-| [L138](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L138) | `renderToNodeStream › components › components using defineComponent with extends option` | Excluded | Node stream API |
-| [L157](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L157) | `renderToNodeStream › components › components using defineComponent with mixins option` | Excluded | Node stream API |
-| [L178](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L178) | `renderToNodeStream › components › optimized components` | Excluded | Node stream API |
-| [L193](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L193) | `renderToNodeStream › components › nested vnode components` | Excluded | Node stream API |
-| [L212](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L212) | `renderToNodeStream › components › nested optimized components` | Excluded | Node stream API |
-| [L233](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L233) | `renderToNodeStream › components › nested template components` | Excluded | Node stream API |
-| [L246](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L246) | `renderToNodeStream › components › template components with dynamic class attribute after static` | Excluded | Node stream API |
-| [L255](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L255) | `renderToNodeStream › components › template components with dynamic class attribute before static` | Excluded | Node stream API |
-| [L264](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L264) | `renderToNodeStream › components › mixing optimized / vnode / template components` | Excluded | Node stream API |
-| [L322](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L322) | `renderToNodeStream › components › async components` | Excluded | Node stream API |
-| [L348](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L348) | `renderToNodeStream › components › parallel async components` | Excluded | Node stream API |
-| [L403](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L403) | `renderToNodeStream › slots › nested components with optimized slots` | Excluded | Node stream API |
-| [L468](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L468) | `renderToNodeStream › slots › nested components with vnode slots` | Excluded | Node stream API |
-| [L514](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L514) | `renderToNodeStream › slots › nested components with template slots` | Excluded | Node stream API |
-| [L532](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L532) | `renderToNodeStream › slots › nested render fn components with template slots` | Excluded | Node stream API |
-| [L559](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L559) | `renderToNodeStream › slots › template slots forwarding` | Excluded | Node stream API |
-| [L579](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L579) | `renderToNodeStream › slots › template slots forwarding, empty slot` | Excluded | Node stream API |
-| [L600](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L600) | `renderToNodeStream › slots › template slots forwarding, empty slot w/ fallback` | Excluded | Node stream API |
-| [L623](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L623) | `renderToNodeStream › vnode element › props` | Excluded | Node stream API |
-| [L631](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L631) | `renderToNodeStream › vnode element › text children` | Excluded | Node stream API |
-| [L635](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L635) | `renderToNodeStream › vnode element › array children` | Excluded | Node stream API |
-| [L650](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L650) | `renderToNodeStream › vnode element › void elements` | Excluded | Node stream API |
-| [L654](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L654) | `renderToNodeStream › vnode element › innerHTML` | Excluded | Node stream API |
-| [L668](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L668) | `renderToNodeStream › vnode element › textContent` | Excluded | Node stream API |
-| [L682](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L682) | `renderToNodeStream › vnode element › textarea value` | Excluded | Node stream API |
-| [L698](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L698) | `renderToNodeStream › vnode component › KeepAlive` | Excluded | Node stream API |
-| [L705](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L705) | `renderToNodeStream › vnode component › Transition` | Excluded | Node stream API |
-| [L716](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L716) | `renderToNodeStream › raw vnode types › Text` | Excluded | Node stream API |
-| [L722](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L722) | `renderToNodeStream › raw vnode types › Comment` | Excluded | Node stream API |
-| [L736](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L736) | `renderToNodeStream › raw vnode types › Static` | Excluded | Node stream API |
-| [L746](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L746) | `renderToNodeStream › scopeId › basic` | Excluded | Node stream API |
-| [L756](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L756) | `renderToNodeStream › scopeId › with client-compiled vnode slots` | Excluded | Node stream API |
-| [L782](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L782) | `renderToNodeStream › integration w/ compiled template › render` | Excluded | Node stream API |
-| [L795](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L795) | `renderToNodeStream › integration w/ compiled template › handle compiler errors` | Excluded | Node stream API |
-| [L808](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L808) | `renderToNodeStream › integration w/ compiled template › reset current instance after rendering error` | Excluded | Node stream API |
-| [L825](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L825) | `renderToNodeStream › integration w/ compiled template › reset current instance after error in data` | Excluded | Node stream API |
-| [L843](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L843) | `renderToNodeStream › reset current instance after error in errorCaptured` | Excluded | Node stream API |
-| [L869](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L869) | `renderToNodeStream › serverPrefetch` | Excluded | Node stream API |
-| [L888](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L888) | `renderToNodeStream › serverPrefetch w/ async setup` | Excluded | Node stream API |
-| [L909](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L909) | `renderToNodeStream › error handling w/ async setup` | Excluded | Node stream API |
-| [L945](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L945) | `renderToNodeStream › effect onInvalidate does not error` | Excluded | Node stream API |
-| [L957](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L957) | `renderToNodeStream › assets should be resolved correctly` | Excluded | Node stream API |
-| [L985](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L985) | `renderToNodeStream › onServerPrefetch` | Excluded | Node stream API |
-| [L1005](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1005) | `renderToNodeStream › multiple onServerPrefetch` | Excluded | Node stream API |
-| [L1037](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1037) | `renderToNodeStream › onServerPrefetch are run in parallel` | Excluded | Node stream API |
-| [L1066](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1066) | `renderToNodeStream › onServerPrefetch with serverPrefetch option` | Excluded | Node stream API |
-| [L1097](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1097) | `renderToNodeStream › mixed in serverPrefetch` | Excluded | Node stream API |
-| [L1120](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1120) | `renderToNodeStream › many serverPrefetch` | Excluded | Node stream API |
-| [L1155](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1155) | `renderToNodeStream › onServerPrefetch throwing error` | Excluded | Node stream API |
-| [L1191](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1191) | `renderToNodeStream › computed reactivity during SSR with onServerPrefetch` | Excluded | Node stream API |
-| [L70](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L70) | `pipeToNodeWritable › should apply app context` | Excluded | Node stream API |
-| [L84](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L84) | `pipeToNodeWritable › warnings should be suppressed by app.config.warnHandler` | Excluded | Node stream API |
-| [L97](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L97) | `pipeToNodeWritable › components › vnode components` | Excluded | Node stream API |
-| [L112](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L112) | `pipeToNodeWritable › components › option components returning render from setup` | Excluded | Node stream API |
-| [L125](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L125) | `pipeToNodeWritable › components › setup components returning render from setup` | Excluded | Node stream API |
-| [L138](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L138) | `pipeToNodeWritable › components › components using defineComponent with extends option` | Excluded | Node stream API |
-| [L157](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L157) | `pipeToNodeWritable › components › components using defineComponent with mixins option` | Excluded | Node stream API |
-| [L178](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L178) | `pipeToNodeWritable › components › optimized components` | Excluded | Node stream API |
-| [L193](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L193) | `pipeToNodeWritable › components › nested vnode components` | Excluded | Node stream API |
-| [L212](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L212) | `pipeToNodeWritable › components › nested optimized components` | Excluded | Node stream API |
-| [L233](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L233) | `pipeToNodeWritable › components › nested template components` | Excluded | Node stream API |
-| [L246](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L246) | `pipeToNodeWritable › components › template components with dynamic class attribute after static` | Excluded | Node stream API |
-| [L255](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L255) | `pipeToNodeWritable › components › template components with dynamic class attribute before static` | Excluded | Node stream API |
-| [L264](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L264) | `pipeToNodeWritable › components › mixing optimized / vnode / template components` | Excluded | Node stream API |
-| [L322](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L322) | `pipeToNodeWritable › components › async components` | Excluded | Node stream API |
-| [L348](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L348) | `pipeToNodeWritable › components › parallel async components` | Excluded | Node stream API |
-| [L403](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L403) | `pipeToNodeWritable › slots › nested components with optimized slots` | Excluded | Node stream API |
-| [L468](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L468) | `pipeToNodeWritable › slots › nested components with vnode slots` | Excluded | Node stream API |
-| [L514](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L514) | `pipeToNodeWritable › slots › nested components with template slots` | Excluded | Node stream API |
-| [L532](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L532) | `pipeToNodeWritable › slots › nested render fn components with template slots` | Excluded | Node stream API |
-| [L559](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L559) | `pipeToNodeWritable › slots › template slots forwarding` | Excluded | Node stream API |
-| [L579](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L579) | `pipeToNodeWritable › slots › template slots forwarding, empty slot` | Excluded | Node stream API |
-| [L600](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L600) | `pipeToNodeWritable › slots › template slots forwarding, empty slot w/ fallback` | Excluded | Node stream API |
-| [L623](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L623) | `pipeToNodeWritable › vnode element › props` | Excluded | Node stream API |
-| [L631](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L631) | `pipeToNodeWritable › vnode element › text children` | Excluded | Node stream API |
-| [L635](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L635) | `pipeToNodeWritable › vnode element › array children` | Excluded | Node stream API |
-| [L650](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L650) | `pipeToNodeWritable › vnode element › void elements` | Excluded | Node stream API |
-| [L654](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L654) | `pipeToNodeWritable › vnode element › innerHTML` | Excluded | Node stream API |
-| [L668](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L668) | `pipeToNodeWritable › vnode element › textContent` | Excluded | Node stream API |
-| [L682](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L682) | `pipeToNodeWritable › vnode element › textarea value` | Excluded | Node stream API |
-| [L698](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L698) | `pipeToNodeWritable › vnode component › KeepAlive` | Excluded | Node stream API |
-| [L705](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L705) | `pipeToNodeWritable › vnode component › Transition` | Excluded | Node stream API |
-| [L716](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L716) | `pipeToNodeWritable › raw vnode types › Text` | Excluded | Node stream API |
-| [L722](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L722) | `pipeToNodeWritable › raw vnode types › Comment` | Excluded | Node stream API |
-| [L736](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L736) | `pipeToNodeWritable › raw vnode types › Static` | Excluded | Node stream API |
-| [L746](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L746) | `pipeToNodeWritable › scopeId › basic` | Excluded | Node stream API |
-| [L756](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L756) | `pipeToNodeWritable › scopeId › with client-compiled vnode slots` | Excluded | Node stream API |
-| [L782](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L782) | `pipeToNodeWritable › integration w/ compiled template › render` | Excluded | Node stream API |
-| [L795](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L795) | `pipeToNodeWritable › integration w/ compiled template › handle compiler errors` | Excluded | Node stream API |
-| [L808](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L808) | `pipeToNodeWritable › integration w/ compiled template › reset current instance after rendering error` | Excluded | Node stream API |
-| [L825](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L825) | `pipeToNodeWritable › integration w/ compiled template › reset current instance after error in data` | Excluded | Node stream API |
-| [L843](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L843) | `pipeToNodeWritable › reset current instance after error in errorCaptured` | Excluded | Node stream API |
-| [L869](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L869) | `pipeToNodeWritable › serverPrefetch` | Excluded | Node stream API |
-| [L888](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L888) | `pipeToNodeWritable › serverPrefetch w/ async setup` | Excluded | Node stream API |
-| [L909](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L909) | `pipeToNodeWritable › error handling w/ async setup` | Excluded | Node stream API |
-| [L945](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L945) | `pipeToNodeWritable › effect onInvalidate does not error` | Excluded | Node stream API |
-| [L957](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L957) | `pipeToNodeWritable › assets should be resolved correctly` | Excluded | Node stream API |
-| [L985](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L985) | `pipeToNodeWritable › onServerPrefetch` | Excluded | Node stream API |
-| [L1005](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1005) | `pipeToNodeWritable › multiple onServerPrefetch` | Excluded | Node stream API |
-| [L1037](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1037) | `pipeToNodeWritable › onServerPrefetch are run in parallel` | Excluded | Node stream API |
-| [L1066](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1066) | `pipeToNodeWritable › onServerPrefetch with serverPrefetch option` | Excluded | Node stream API |
-| [L1097](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1097) | `pipeToNodeWritable › mixed in serverPrefetch` | Excluded | Node stream API |
-| [L1120](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1120) | `pipeToNodeWritable › many serverPrefetch` | Excluded | Node stream API |
-| [L1155](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1155) | `pipeToNodeWritable › onServerPrefetch throwing error` | Excluded | Node stream API |
-| [L1191](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L1191) | `pipeToNodeWritable › computed reactivity during SSR with onServerPrefetch` | Excluded | Node stream API |
 
 ## server-renderer/ssrAttrFallthrough.spec.ts
 
@@ -472,9 +365,9 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L175](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L175) | `ssr: directives › template v-model › textarea` | Passing | `ModelAreaRoot` |
 | [L186](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L186) | `ssr: directives › template v-model › dynamic type` | Passing | `ModelTypes` |
 | [L251](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L251) | `ssr: directives › template v-model › with v-bind` | Passing | `SpreadRadio` |
-| [L267](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L267) | `ssr: directives › template with v-text / v-html › element with v-html` | Unsupported | Text and HTML directives |
+| [L267](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L267) | `ssr: directives › template with v-text / v-html › element with v-html` | Passing | `HtmlAndText` |
 | [L278](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L278) | `ssr: directives › template with v-text / v-html › textarea with v-text` | Passing | `TextareaText` |
-| [L289](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L289) | `ssr: directives › template with v-text / v-html › textarea with v-html` | Unsupported | Text and HTML directives |
+| [L289](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L289) | `ssr: directives › template with v-text / v-html › textarea with v-html` | Passing | `HtmlTextarea` |
 | [L302](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L302) | `ssr: directives › vnode v-show › basic` | Excluded | Direct VNode directive rendering |
 | [L324](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L324) | `ssr: directives › vnode v-show › with merge` | Excluded | Direct VNode directive rendering |
 | [L345](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L345) | `ssr: directives › vnode v-model › text` | Excluded | Direct VNode directive rendering |
@@ -522,19 +415,19 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L68](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L68) | `ssr: renderAttrs › ignore non-renderable values` | Unsupported | Arbitrary objects and functions in attributes |
 | [L78](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L78) | `ssr: renderAttrs › props to attrs` | Passing | `RenderAttrsNames` |
 | [L87](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L87) | `ssr: renderAttrs › preserve name on custom element` | Unsupported | Custom element casing |
-| [L98](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L98) | `ssr: renderAttrs › preserve name on svg elements` | Unsupported | SVG name preservation |
+| [L98](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L98) | `ssr: renderAttrs › preserve name on svg elements` | Passing | `SvgAttributeNames` |
 | [L111](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L111) | `ssr: renderAttr › basic` | Passing | `RenderAttrsDirect` |
 | [L115](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L115) | `ssr: renderAttr › null and undefined` | Passing | `RenderAttrsNullable` |
 | [L120](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L120) | `ssr: renderAttr › escape` | Passing | `RenderAttrsDirectEscape` |
 | [L128](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L128) | `ssr: renderClass › via renderProps` | Passing | `RenderAttrsClassArray` |
 | [L136](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L136) | `ssr: renderClass › standalone` | Passing | `RenderAttrsClassValues` |
 | [L143](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L143) | `ssr: renderClass › escape class values` | Passing | `RenderAttrsClassString` |
-| [L147](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L147) | `ssr: renderClass › className` | Unsupported | Array passed as className |
+| [L147](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L147) | `ssr: renderClass › className` | Excluded | Use class or :class in shared templates |
 | [L162](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L162) | `ssr: renderStyle › via renderProps` | Passing | `RenderAttrsStyleObject` |
 | [L174](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L174) | `ssr: renderStyle › standalone` | Passing | `RenderAttrsStyleValues` |
 | [L189](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L189) | `ssr: renderStyle › number handling` | Passing | `RenderAttrsStyleNumbers` |
 | [L198](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L198) | `ssr: renderStyle › escape inline CSS` | Passing | `RenderAttrsStyleEscape` |
-| [L207](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L207) | `ssr: renderStyle › useCssVars handling` | Unsupported | SFC style variable normalization |
+| [L207](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderAttrs.spec.ts#L207) | `ssr: renderStyle › useCssVars handling` | Excluded | SFC CSS v-bind() is forbidden. Use CSS custom properties with :style |
 
 ## server-renderer/ssrRenderList.spec.ts
 
@@ -588,11 +481,11 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | Vue | Suite and case | Status | Local test or reason |
 | --- | --- | --- | --- |
 | [L17](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L17) | `SSR Suspense › content` | Passing | `AsyncSuspense` |
-| [L30](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L30) | `SSR Suspense › reject` | Unsupported | Capturing a rejected setup in the Vue component tree |
+| [L30](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L30) | `SSR Suspense › reject` | Passing | `SuspenseReject` |
 | [L47](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L47) | `SSR Suspense › 2 components` | Passing | `AsyncPair` |
-| [L62](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L62) | `SSR Suspense › resolving component + rejecting component` | Unsupported | Capturing a rejected setup in the Vue component tree |
-| [L81](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L81) | `SSR Suspense › failing suspense in passing suspense` | Unsupported | Capturing a rejected setup in the Vue component tree |
-| [L106](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L106) | `SSR Suspense › passing suspense in failing suspense` | Unsupported | Capturing a rejected setup in the Vue component tree |
+| [L62](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L62) | `SSR Suspense › resolving component + rejecting component` | Passing | `SuspensePartial` |
+| [L81](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L81) | `SSR Suspense › failing suspense in passing suspense` | Passing | `SuspenseRejectInside` |
+| [L106](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrSuspense.spec.ts#L106) | `SSR Suspense › passing suspense in failing suspense` | Passing | `SuspenseRejectOutside` |
 
 ## server-renderer/ssrTeleport.spec.ts
 

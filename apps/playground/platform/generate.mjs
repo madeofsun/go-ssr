@@ -21,6 +21,7 @@ runGenerator(() => {
       ReadingListPage: component('src/pages/ReadingListPage.go.vue'),
       ReadingCard: component('src/components/ReadingCard.go.vue'),
       BookRow: component('src/components/BookRow.go.vue'),
+      Counter: component('src/components/Counter.go.vue'),
     },
   })
   writeGenerated(new URL('dist-go/', root), files, { check: process.argv.includes('--check') })

@@ -21,7 +21,7 @@ func Page(ctx context.Context, client *data.Client, state *core.Portfolio) (Docu
 	var out ssr.Buffer
 	out.SetRequest(ctx, client)
 	out.Grow(14000 + 1100*len(state.Assets))
-	vueApp.RenderApp(&out, &vueApp.AppProps{Model: state})
+	vueApp.RenderApp(&out, &vueApp.AppProps{InitialState: state})
 	if err := out.Err(); err != nil {
 		return Document{}, err
 	}

@@ -1,4 +1,5 @@
 import { posix as path } from 'node:path'
+import { widgetImport, plainVue } from './client-only.mjs'
 import { checkEdge, checkSource, clean, side } from './boundaries.mjs'
 import { transformLoaders, transformSetup } from './setup.mjs'
 
@@ -8,6 +9,7 @@ export function vueGoBoundaries() {
   let root, target
   const clientImports = new Map()
   const originals = new Map()
+  const widgets = new Set()
   function local(id) {
     if (!id || !path.isAbsolute(id) || id.includes('/node_modules/')) return
     // Linked workspace packages can be outside the Vite app root.
@@ -15,7 +17,11 @@ export function vueGoBoundaries() {
   }
   function checkTarget(id) {
     const file = local(id)
-    if (file && side(file) !== 'shared' && side(file) !== target) {
+    if (!file) return
+    if (plainVue(file) && !widgets.has(file)) {
+      throw new Error(`${file}:1:1: Plain Vue components require a ClientOnly default slot`)
+    }
+    if (side(file) !== 'shared' && side(file) !== target) {
       throw new Error(`${file}:1:1: ${side(file)}-only code reached the ${target} build`)
     }
   }
@@ -31,6 +37,7 @@ export function vueGoBoundaries() {
     buildStart() {
       clientImports.clear()
       originals.clear()
+      widgets.clear()
     },
     configResolved(config) {
       root = clean(config.root)
@@ -40,27 +47,31 @@ export function vueGoBoundaries() {
       const file = local(id)
       if (!file || id.includes('?') || !/\.(?:vue|[cm]?[jt]s)$/.test(file)) return
       checkTarget(id)
-      const { source, imports } = checkSource(file, code)
-      if (target === 'client') {
-        clientImports.set(file, new Set([...imports].map(node => node.source.value)))
-      }
+      const { source, clientImports: browserDeps } = checkSource(file, code)
+      if (target === 'client') clientImports.set(file, browserDeps)
+      const input = target === 'client' ? code : source
       if (file.endsWith('.go.vue')) {
-        const input = target === 'client' ? code : source
-        const transformed = transformSetup(file, input)
+        const transformed = transformSetup(file, source, input)
         if (transformed || input !== code) {
           originals.set(file, code)
           return transformed ?? { code: input, map: null }
         }
       }
-      if (file.endsWith('.go.ts')) return transformLoaders(file, code)
+      if (file.endsWith('.go.ts')) {
+        return transformLoaders(file, source, input) ?? (input !== code ? { code: input, map: null } : undefined)
+      }
     },
     async resolveId(source, importer, options) {
       const file = local(importer)
       if (!file || source.startsWith('\0') || !/\.(?:vue|[cm]?[jt]s)$/.test(file)) return
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
       const dep = local(resolved?.id)
-      const widget = dep && side(dep) === 'client' && clientImports.get(file)?.has(source)
-      if (dep && !widget) checkEdge(file, dep, '1:1', true)
+      if (dep) {
+        const browser = clientImports.get(file)?.has(source)
+        const widget = browser && file.endsWith('.go.vue') && widgetImport(source)
+        checkEdge(file, dep, '1:1', { resolved: true, browser, widget })
+        if (plainVue(dep)) widgets.add(dep)
+      }
       return resolved
     },
     generateBundle(_, bundle) {

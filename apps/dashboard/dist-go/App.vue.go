@@ -13,8 +13,8 @@ import (
 )
 
 type AppProps struct {
-	Model  *view1.Portfolio `json:"model"`
-	Status string           `json:"status"`
+	InitialState *view1.Portfolio `json:"initialState"`
+	SyncURL      *bool            `json:"syncURL,omitempty"`
 }
 
 func (v *AppProps) UnmarshalJSON(data []byte) error {
@@ -30,42 +30,54 @@ func (v *AppProps) UnmarshalFreshJSON(data []byte) error {
 	if err := json.Unmarshal(data, &next); err != nil {
 		return err
 	}
-	if next.Model == nil {
-		return fmt.Errorf("missing required object model")
+	if next.InitialState == nil {
+		return fmt.Errorf("missing required object initialState")
 	}
 	*v = AppProps(next)
 	return nil
 }
 
 func (v AppProps) MarshalJSON() ([]byte, error) {
-	if v.Model == nil {
-		return nil, fmt.Errorf("missing required object model")
+	if v.InitialState == nil {
+		return nil, fmt.Errorf("missing required object initialState")
 	}
 	type plain AppProps
 	return json.Marshal(plain(v))
 }
 
 func RenderApp(out *ssr.Buffer, props *AppProps) {
+	defaults := *props
+	if defaults.SyncURL == nil {
+		defaults.SyncURL = ssr.Some(false)
+	}
+	props = &defaults
 	renderAppWith(out, props, nil, nil, ssr.Scope{})
 }
 
 func renderAppWith(out *ssr.Buffer, props *AppProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+	vModel := func() *view1.Portfolio {
+		var result view1.Portfolio
+		result = *(props.InitialState)
+		return &result
+	}()
+	vStatus := ""
+	vDialog := ""
 	out.WriteString("<div")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{ssr.OptionalAttr("data-refresh", func() *string {
-		if props.Status != "" {
-			return ssr.Some[string](props.Status)
+		if vStatus != "" {
+			return ssr.Some[string](vStatus)
 		}
 		return (*string)(nil)
 	}())}, attrs), scopeIDs)
 	out.WriteString(">")
-	bound0 := props.Model
+	bound0 := vModel
 	view2.RenderDashboardWith(out, &view1.Portfolio{Positions: bound0.Positions, Cash: bound0.Cash, Balance: bound0.Balance, Assets: bound0.Assets, Trades: bound0.Trades, Segments: bound0.Segments, Donut: bound0.Donut, SelectedRange: bound0.SelectedRange, Trend: bound0.Trend, Ranges: bound0.Ranges, Page: bound0.Page, Filter: bound0.Filter, Compared: bound0.Compared, Hidden: bound0.Hidden, Drawer: bound0.Drawer, Unread: bound0.Unread}, nil, nil, ssr.Scope{})
-	if props.Status != "" {
+	if vStatus != "" {
 		out.WriteString("<div class=\"data-status\" role=\"status\">")
-		if props.Status == "failed" {
+		if vStatus == "failed" {
 			out.WriteString("<!--[--> Refresh failed. Showing previous data. <button>Retry</button><!--]-->")
 		} else {
-			if props.Status == "chart" {
+			if vStatus == "chart" {
 				out.WriteString("<!--[-->Refreshing chart…<!--]-->")
 			} else {
 				out.WriteString("<!--[-->Refreshing portfolio…<!--]-->")
@@ -75,8 +87,8 @@ func renderAppWith(out *ssr.Buffer, props *AppProps, attrs ssr.Attrs, slots ssr.
 	} else {
 		out.WriteString("<!---->")
 	}
-	if slots.Has("dialog") {
-		out.Slot(slots.Get("dialog"), "", nil)
+	if vDialog != "" {
+		out.Slot(nil, "", nil)
 	} else {
 		out.WriteString("<!---->")
 	}

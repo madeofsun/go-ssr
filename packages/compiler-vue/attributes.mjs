@@ -31,12 +31,17 @@ function bindingEntries(node) {
   return Object.entries(entries)
 }
 
-export function attrName(key) {
-  const name = Object.hasOwn(propsToAttrMap, key) ? propsToAttrMap[key] : key.toLowerCase()
-  if (!/^[a-z][a-z0-9-]*$/.test(name) || /^on/.test(name) || ['innerhtml', 'textcontent'].includes(name)) {
+// ssrRenderAttr takes a final name, including case-sensitive SVG names.
+// Only ssrRenderAttrs converts a props object to HTML attribute names.
+export function attrName(key, direct = false) {
+  const lower = key.toLowerCase()
+  if (lower === 'classname') throw new Error('Use class or :class instead of className')
+  if (!/^(?:(?:xml|xlink):)?[a-z][a-z0-9-]*$/.test(lower) ||
+      /^on/.test(lower) || ['innerhtml', 'textcontent'].includes(lower)) {
     throw new Error(`Unsupported attribute ${key}`)
   }
-  return name
+  if (direct) return key
+  return Object.hasOwn(propsToAttrMap, key) ? propsToAttrMap[key] : lower
 }
 
 // Class/style values stay unescaped until the final HTML write.

@@ -23,15 +23,15 @@ func renderWeeklyContextWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, 
 		return
 	}
 	_ = vPercent
-	out.WriteString("<p")
-	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.ClassString("weekly-context")}}, attrs), scopeIDs)
-	out.WriteString(">")
 	if vPercent != "" {
-		out.WriteString("<strong>Portfolio last week · ")
+		out.WriteString("<strong")
+		out.RootAttrs(attrs, scopeIDs)
+		out.WriteString(">Portfolio last week · ")
 		out.Text(vPercent)
 		out.WriteString("</strong>")
 	} else {
-		out.WriteString("<strong>Weekly performance unavailable</strong>")
+		out.WriteString("<strong")
+		out.RootAttrs(attrs, scopeIDs)
+		out.WriteString(">Weekly performance unavailable</strong>")
 	}
-	out.WriteString(" These estimates do not change your holdings. </p>")
 }

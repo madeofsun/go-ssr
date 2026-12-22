@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import ClientOnly from '@vue-go/runtime/ClientOnly.vue'
-import PrintList from '../components/PrintList.client.vue'
+import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
+import PrintList from '../components/PrintList.vue'
 import BookRow from '../components/BookRow.go.vue'
+import Counter from '../components/Counter.go.vue'
 import ReadingCard from '../components/ReadingCard.go.vue'
 import { visibleBooks, type ReadingList } from '../core/reading.go'
 
@@ -12,6 +13,11 @@ const listTitle = ref('Reading list')
 const showAuthors = ref(true)
 const numbering = ref('plain')
 const books = computed(() => visibleBooks(props.books, unreadOnly.value))
+const completed = ref(0)
+
+function logSprint$(count: number) {
+  completed.value = count
+}
 </script>
 
 <template>
@@ -52,11 +58,21 @@ const books = computed(() => visibleBooks(props.books, unreadOnly.value))
       />
     </ul>
     <p v-if="books.length === 0">No books to show.</p>
+    <section class="sprints" aria-labelledby="sprint-title">
+      <h2 id="sprint-title">Reading sprints</h2>
+      <Counter :initial="completed" @change="logSprint$" />
+      <progress aria-label="Reading sprints completed" max="5" :value="completed"></progress>
+      <span>{{ completed >= 5 ? 'Goal reached' : 'Goal · 10 minutes' }}</span>
+    </section>
   </ReadingCard>
 </template>
 
 <style scoped>
 .settings { margin-bottom: 1rem; font-size: .9rem; }
+.sprints { margin-top: 1.75rem; padding: 1.25rem; background: #fff; border-radius: .75rem; }
+.sprints h2 { margin: 0 0 .4rem; font: 1.4rem Georgia, serif; }
+.sprints span { font-size: .85rem; color: #596961; }
+progress { display: block; width: 100%; height: .55rem; margin: .75rem 0 .3rem; accent-color: var(--accent); }
 summary { color: var(--accent); cursor: pointer; width: fit-content; }
 .settings div { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: .75rem; }
 input, select { font: inherit; color: inherit; accent-color: var(--accent); }

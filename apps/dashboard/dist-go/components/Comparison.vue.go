@@ -129,7 +129,7 @@ func RenderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Att
 	}
 	out.WriteString("</div>")
 	if vNote() {
-		renderWeeklyContextWith(out, nil, nil, ssr.Scope{})
+		renderWeeklyNoteWith(out, nil, nil, ssr.Scope{})
 	} else {
 		renderScenarioNoteWith(out, nil, nil, ssr.Scope{})
 	}

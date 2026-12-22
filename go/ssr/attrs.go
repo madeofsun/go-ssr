@@ -216,6 +216,16 @@ func (b *Buffer) TextareaAttrs(attrs Attrs) {
 	}
 }
 
+// TextareaValue distinguishes an absent key from an explicit empty value.
+func (attrs Attrs) TextareaValue(fallback string) string {
+	for _, attr := range attrs {
+		if attr.Name == "value" {
+			return attr.Value
+		}
+	}
+	return fallback
+}
+
 func Show(visible bool) Style {
 	if visible {
 		return nil

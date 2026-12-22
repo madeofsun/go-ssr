@@ -31,11 +31,19 @@ function checkTemplate(node) {
   for (const prop of node.props ?? []) {
     if (prop.type !== NodeTypes.DIRECTIVE) continue
     const fail = message => { throw failure(prop, message) }
-    if (!['if', 'else-if', 'else', 'for', 'bind', 'on', 'slot', 'model', 'show', 'text', 'once', 'memo'].includes(prop.name)) {
+    if (!['if', 'else-if', 'else', 'for', 'bind', 'on', 'slot', 'model', 'show', 'text', 'html', 'once', 'memo'].includes(prop.name)) {
       fail(`Unsupported directive v-${prop.name}`)
     }
     if (prop.name === 'text' && (node.tagType !== ElementTypes.ELEMENT || prop.arg || prop.modifiers.length)) {
       fail('Use plain v-text on a native element')
+    }
+    if (prop.name === 'html') {
+      if (node.tagType !== ElementTypes.ELEMENT || prop.arg || prop.modifiers.length || !prop.exp?.content) {
+        fail('Use plain v-html with a trusted HTML string on a native element')
+      }
+      if (node.children.length || node.props.some(p => p.type === NodeTypes.DIRECTIVE && ['text', 'model'].includes(p.name))) {
+        fail('v-html must be the only source of element content')
+      }
     }
     // Vue strips these cache hints from SSR. Keep the browser dependency list
     // side-effect free even though the generated server code never reads it.
@@ -76,7 +84,6 @@ function ssrBody({ source, filename, original = source }) {
   if (errors.length) throw errors[0]
   const { template, styles } = descriptor
   if (!template || template.src || template.lang) throw new Error('Expected an inline HTML template')
-  if (descriptor.cssVars.length) throw new Error('SFC CSS v-bind() is unsupported')
   // Match @vitejs/plugin-vue's production ID for project-relative filenames.
   const scoped = styles.some(style => style.scoped)
   const id = hash('sha256', filename.replaceAll('\\', '/') + original, 'hex').slice(0, 8)
@@ -161,6 +168,7 @@ function component(name, spec, components, models, imports, resolve) {
   const setupStart = lines.length
   const children = new Map()
   const temps = new Set()
+  const textareas = new Set()
   let loop = 0
   let spread = 0
   let pending = ''
@@ -229,6 +237,7 @@ function component(name, spec, components, models, imports, resolve) {
         for (const [key, expr] of expand(group, scope, bindings)) {
           current = expr
           const prop = camelize(key)
+          if (prop === 'className') throw new Error('Use class or :class instead of className')
           if (target && required.has(prop)) {
             const type = required.get(prop)
             const v = expression(expr, scope, models, imports, false, type)
@@ -268,7 +277,20 @@ function component(name, spec, components, models, imports, resolve) {
       return emit(`out.BoolAttr(${quote(key)}, ${form.flag(node.test.arguments[0])})`)
     }
     const [arg, second] = node.arguments ?? []
+    // Vue emits a bare nullish coalescing expression only for v-html.
+    // Normal interpolation always passes through _ssrInterpolate below.
+    if (node.type === 'LogicalExpression' && node.operator === '??' && node.right.value === '') {
+      const html = value(node.left)
+      if (!['string', 'string|undefined'].includes(html.type)) throw new Error('v-html expects a trusted HTML string')
+      return emit(`out.WriteString(${display(html, imports)})`)
+    }
     if (calls(node, '_ssrInterpolate')) {
+      if (arg.type === 'ConditionalExpression' && arg.test.operator === 'in' && arg.test.left.value === 'value' &&
+          textareas.has(arg.test.right.name) && arg.consequent.type === 'MemberExpression' &&
+          identifier(arg.consequent.object, arg.test.right.name) && identifier(arg.consequent.property, 'value') &&
+          arg.alternate.type === 'StringLiteral') {
+        return emit(`out.Text(${arg.test.right.name}.TextareaValue(${quote(arg.alternate.value)}))`)
+      }
       const v = value(arg)
       return emit(v.write ?? `out.Text(${display(v, imports)})`)
     }
@@ -279,7 +301,7 @@ function component(name, spec, components, models, imports, resolve) {
       return emit(`out.Text(${attributes(scope, models, imports).styleText(arg)})`)
     }
     if (calls(node, '_ssrRenderAttr') && arg.type === 'StringLiteral') {
-      const key = quote(attrName(arg.value))
+      const key = quote(attrName(arg.value, true))
       if (second.type === 'NullLiteral') return
       const v = value(second)
       if (isLiteral(v.type)) return
@@ -293,6 +315,14 @@ function component(name, spec, components, models, imports, resolve) {
       return
     }
     if (calls(node, '_ssrRenderAttrs') && (!second || second.value === 'textarea')) {
+      // Vue reads the merged value again for textarea content. Evaluate
+      // the bindings once, including fallthrough and optional record keys.
+      if (second && arg.type === 'AssignmentExpression' && arg.operator === '=' && temps.has(arg.left.name)) {
+        const { inherited } = inputs(arg.right, scope)
+        textareas.add(arg.left.name)
+        emit(`var ${arg.left.name} ssr.Attrs = ${inherited}`)
+        return emit(`out.TextareaAttrs(${arg.left.name})`)
+      }
       if (arg.type === 'SequenceExpression') {
         const attrs = form.merged(arg, temps, n => inputs(n, scope).inherited)
         return emit(`out.Attrs(${attrs})`)
@@ -664,10 +694,12 @@ function component(name, spec, components, models, imports, resolve) {
     error.sourceLoc = location(error.sourceLoc?.start ?? current?.loc?.start)
     throw error
   }
+  if (setup?.capture) emit('})')
   emit('}')
   if (setup) {
     const locals = setup.locals.map(({ binding, code, rhs, statement }) =>
       statement ?? (binding.used ? `${code} := ${rhs}` : `_ = ${rhs}`))
+    if (setup.capture) locals.unshift(`out.Capture(${quote(spec.filename)}, func(${setup.capture} bool) {`)
     lines.splice(setupStart, 0, ...locals)
   }
   lines.splice(signature, 0,

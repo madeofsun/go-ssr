@@ -8,8 +8,9 @@ Vite browser assets and public fixture data. It runs without a server-side
 JavaScript engine.
 
 See the [roadmap](ROADMAP.md) for supported features and proposed milestones.
-The [Vue SSR compatibility matrix](tests/vue-ssr.md) links each upstream case
+The [Vue SSR compatibility matrix](tests/vue-ssr.md) links each tracked case
 to its local test or explains why it remains unsupported or excluded.
+Node.js stream APIs are outside the project scope.
 
 ## Project layout
 
@@ -27,13 +28,16 @@ at the project root so tools can discover it automatically.
 Both frontends start their shared component tree at `src/App.go.vue`.
 The [playground app](apps/playground/src/App.go.vue) passes its books to the
 reading list. The [dashboard app](apps/dashboard/src/App.go.vue) hosts the
-dashboard page, refresh status and dialog slot. Its browser host and the
-global styles stay at the top of `src/`.
+dashboard page, refresh status and browser dialogs. Both the browser and
+server use that same root component. Use `.go.vue` for shared components
+and plain `.vue` for [browser-only components](#client-only-components) inside
+`<ClientOnly>`.
 
 | Location | Responsibility | Example |
 | --- | --- | --- |
 | `pages/` | Compose a complete screen | [ReadingListPage.go.vue](apps/playground/src/pages/ReadingListPage.go.vue) |
 | `components/` | Render parts of a screen, including client-only widgets | [AssetRows.go.vue](apps/dashboard/src/components/AssetRows.go.vue) |
+| `composables/` | Keep Vue composables that use reactivity or lifecycle hooks | [useNavigation.client.ts](apps/dashboard/src/composables/useNavigation.client.ts), [useChartTooltip.client.ts](apps/dashboard/src/composables/useChartTooltip.client.ts) |
 | `core/` | Define domain models, queries and loaders | [portfolio.go.ts](apps/dashboard/src/core/portfolio.go.ts) |
 | `utils/` | Format values and build display data | [format.go.ts](apps/playground/src/utils/format.go.ts), [portfolioView.ts](apps/dashboard/src/utils/portfolioView.ts) |
 
@@ -41,7 +45,7 @@ Register native inputs in each project's `platform/generate.mjs`. The
 [dashboard](apps/dashboard/dist-go) and [playground](apps/playground/dist-go)
 mirror registered sources in `dist-go/`. For example, `src/pages/Dashboard.go.vue`
 produces [dist-go/pages/Dashboard.vue.go](apps/dashboard/dist-go/pages/Dashboard.vue.go).
-Browser-only components, ordinary TypeScript, CSS and assets stay out of Go.
+Browser-only declarations, ordinary TypeScript, CSS and assets stay out of Go.
 
 Both platform renderers call `vueApp.RenderApp` from `dist-go/App.vue.go`.
 Go treats each subdirectory as a separate package. Import `dist-go/core`
@@ -140,11 +144,18 @@ or [watchlist](http://127.0.0.1:4181/watchlist). With JavaScript enabled, Vue
 hydrates the page. Search, CSV export, watchlist edits and simulated trades
 run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 
-[App.go.vue](apps/dashboard/src/App.go.vue) defines the initial layout, refresh
-messages and optional dialog slot. Both the Go and Vue reference servers
-render this component. The [browser host](apps/dashboard/src/DashboardHost.client.vue)
-hydrates it with the same initial state, handles events and supplies the
-Vuetify dialog only when opened.
+[App.go.vue](apps/dashboard/src/App.go.vue) connects the shared
+[dashboard page](apps/dashboard/src/pages/Dashboard.go.vue) to browser
+handlers through named Vue events. Both servers render the same initial
+state. The browser adds interactions during hydration.
+
+To follow a simulated purchase, start in
+[TradeForm.vue](apps/dashboard/src/components/dialogs/TradeForm.vue).
+The form displays a quote and emits the same validated order on save.
+[DashboardDialog.vue](apps/dashboard/src/components/DashboardDialog.vue)
+forwards the order to `trade$` in the root. The root records the edit and
+navigates to Transactions. The dialog and its children run inside `ClientOnly`.
+Closing the form resets the quantity while the root remembers the ticker.
 
 ### Comparing assets
 
@@ -159,8 +170,10 @@ hydration, use the **Price change** slider to model a move between −20% and
 - [Comparison.go.vue](apps/dashboard/src/components/Comparison.go.vue) uses a numeric
   range model, a computed factor and a typed presentation function. Both
   targets start at +5%. The slider stays local to the mounted component.
-- [DashboardHost.client.vue](apps/dashboard/src/DashboardHost.client.vue) manages browser history and
-  simulated trades. On Holdings, opening the comparison also loads the
+- [useNavigation](apps/dashboard/src/composables/useNavigation.client.ts) manages
+  browser history. [Portfolio edits](apps/dashboard/src/core/portfolio.client.ts)
+  reapply simulated trades and watchlist changes to each new service snapshot.
+  On Holdings, opening the comparison also loads the
   weekly portfolio change. Filters, masking and moving the slider stay local.
   The SSR route stores up to three distinct symbols in
   the URL, so avoid putting private selections in links. The client-only
@@ -240,7 +253,7 @@ Keep secrets out of the response type.
 [Browser startup](apps/dashboard/platform/entry-client.ts) reuses the embedded
 state even when the chart is missing. Hydration issues no queries. The
 client-only route runs the loader on startup. On page or range changes, including
-through browser history, [DashboardHost.client.vue](apps/dashboard/src/DashboardHost.client.vue) calls the
+through browser history, [usePortfolio](apps/dashboard/src/composables/usePortfolio.client.ts) calls the
 [JS client](packages/runtime/data.mjs) and aborts superseded requests.
 
 ```ts
@@ -284,9 +297,9 @@ const percent = await loadWeekPercent()
 
 Place the component under `<Suspense>`. During buffered SSR, Go waits for the
 default branch in render order. On a new browser mount Vue can display
-`#fallback` while waiting. A failed operation needs explicit recovery inside
-the loader. The dashboard reuses the 500 ms chart deadline and displays an
-unavailable message on failure. An uncaught server error aborts page delivery.
+`#fallback` while waiting. Recover in the loader or in a parent component.
+The dashboard reuses the 500 ms chart deadline and displays an unavailable
+message on failure. An uncaught server error aborts page delivery.
 Use `Routine.parallel` inside a loader to overlap independent work.
 
 **Every awaited setup result is public hydration data.** Return only the
@@ -300,13 +313,53 @@ loader. A setup result cannot be `undefined` or an unnamed object spread.
   and [HTTP handler](apps/dashboard/platform/http.go).
 - In [browser startup](apps/dashboard/platform/entry-client.ts), use
   `provideSetup(app, initial)` from `@vue-go/runtime/setup` before mounting.
-  Call `useSetupBoundary()` from the host root to catch cancellation of
-  an unmounted child. An async instance claims its own values once. A later
-  mount runs the JS loader and unmounting cancels its request.
+  An async instance claims its own values once. A later mount runs the JS
+  loader. Unmounting cancels its request automatically. The runtime handles
+  this cancellation without triggering a fallback or reporting an app error.
+  Loader failures still reach Vue's error handlers.
 - Keep filenames relative to the Vite root and use the same initial component
   tree on both sides. The loader keys include the filename, binding and
   instance path. The Vite plugin preserves Vue's top-level `await` transform.
   The dashboard reference renderer accepts the same public setup snapshot.
+
+### Component error capture
+
+[WeeklyNote.go.vue](apps/dashboard/src/components/WeeklyNote.go.vue) keeps a
+failed weekly query local to the comparison panel. Place a synchronous parent
+around the async child, with a `Suspense` ancestor for the loading state.
+
+```vue
+<script setup lang="ts">
+import { onErrorCaptured, ref } from 'vue'
+import WeeklyContext from './WeeklyContext.go.vue'
+
+const failed = ref(false)
+onErrorCaptured(() => {
+  failed.value = true
+  return false
+})
+</script>
+
+<template>
+  <strong v-if="failed">Weekly performance unavailable</strong>
+  <WeeklyContext v-else />
+</template>
+```
+
+Use one hook per boundary and declare its local `ref(false)` immediately
+before the hook. The compiler accepts the synchronous, zero-argument callback
+above. It can only set that flag and stop propagation. Keep the failing child
+out of the fallback branch. Place unrelated queries outside the boundary
+because a failed render runs the boundary component again.
+
+Go buffers the subtree's HTML, Teleports and setup results. When a descendant
+loader fails, Go discards that output and renders the fallback. The public
+snapshot carries a boolean marker for this instance. The browser and Node
+reference consume it before rendering, so hydration skips the failed query.
+Vue handles later errors through the hook. A fresh mount can try again.
+A failure in the fallback propagates to the next boundary. Request cancellation
+stops rendering. Go panics and arbitrary Vue error callbacks are outside this
+contract.
 
 ### Sequential async loaders
 
@@ -488,7 +541,8 @@ The compiler checks native source. Callers in handwritten Go and browser
 code must keep inputs stable until the loader finishes. The runtime does
 not deep-copy or freeze them. Browser event handlers and client-only code
 can still update browser state. The [immediate watcher](#lazy-computed-values-and-immediate-watchers)
-exception allows one initialization of an empty setup ref.
+exception allows one initialization of an empty setup ref. A
+[component boundary](#component-error-capture) can also set its own failure flag.
 
 Go generation and Vite report the original file, line, column and a source
 excerpt. The command-line generators color errors, underlines and hints on
@@ -594,7 +648,7 @@ DASHBOARD_BROWSER=webkit npm run test:dashboard
 ### Supported TypeScript
 
 The following constraints apply to native code in `*.go.ts` and `*.go.vue`.
-Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
+Regular TypeScript files and browser handlers can use JavaScript APIs and Vite tooling.
 
 - Use `<script setup lang="ts">` with `defineProps<T>()`. The type can be an
   inline record, a local interface or a named import. Declare types and helpers
@@ -603,8 +657,8 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
   mutation restrictions regardless of TypeScript's optional `readonly` annotations.
   Class declarations, class expressions and constructor calls are forbidden.
   Put behavior in separate functions.
-- Use a standalone type-only `defineEmits<T>()` declaration with `$emit`
-  in template event handlers. Browser handlers are omitted from native HTML.
+- Declare events with `const emit$ = defineEmits<T>()` and call `emit$(...)` in
+  [browser handlers](#browser-handlers-in-shared-components) or directly in the template.
 - Supported values include strings, booleans, numbers, records, arrays of records or scalars
   and optional fields. Only records can be nullable. The compiler maps TypeScript numbers to Go
   `float64`. Keep large IDs as strings.
@@ -629,6 +683,60 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
   An immediate watcher may initialize an empty ref as described below.
   Run `npm run typecheck` for Vue's full type checks and `npm run test:compiler`
   for [executable setup tests and rejection cases](packages/compiler-vue/setup.test.mjs).
+
+### Browser handlers in shared components
+
+A trailing `$` marks a top-level function or variable as browser-only in
+`*.go.vue` and `*.go.ts`. Keep the initial render in the shared subset.
+The [playground counter](apps/playground/src/components/Counter.go.vue)
+renders a count and minutes in Go. After hydration, clicking the button
+updates the same refs and emits a typed event to the
+[parent](apps/playground/src/pages/ReadingListPage.go.vue).
+
+In both shared and client-only Vue components, bind `defineEmits` to a
+separate top-level `const emit$` in `<script setup>`. The compiler rejects
+standalone calls, other binding names and `$emit` in scripts and templates.
+Shared components require a type-only declaration. For an inline handler,
+see `@click="emit$('clear')"` in [Comparison.go.vue](apps/dashboard/src/components/Comparison.go.vue).
+
+```vue
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+
+const props = defineProps<{ initial: number }>()
+const emit$ = defineEmits<{ change: [value: number] }>()
+const count = ref(props.initial)
+const doubled = computed(() => count.value * 2)
+
+function increment$() {
+  count.value++
+  emit$('change', count.value)
+}
+</script>
+
+<template>
+  <button @click="increment$">{{ count }} sprints · {{ doubled }} min</button>
+</template>
+```
+
+- The [compiler](packages/compiler-vue/browser.mjs) follows references from
+  setup and render expressions. A path such as `template → total → increment$`
+  fails compilation. An unmarked function used by both sides must obey the
+  shared rules, including the restriction on writes during SSR.
+- Event expressions, browser lifecycle callbacks such as `onMounted` and the
+  default slot of `ClientOnly` can use ordinary TypeScript, browser APIs and
+  JS libraries. The compiler also infers browser-only functions when all
+  uses are in these paths. Use the suffix to make this intent explicit and
+  prevent later callers from moving a function into SSR.
+- An unmarked top-level initializer runs during SSR. Declare browser state
+  separately, for example `const history$ = new Map<number, Date>()`. This
+  runs during browser setup, before hydration finishes. Wait for `onMounted`
+  or an event to change state that affects the initial HTML. Keep browser
+  `await` inside an async function.
+- Go and the Node reference build remove browser-only code and its exclusive
+  imports before module resolution. A mixed import keeps its shared bindings.
+  Side-effect-only imports remain shared. Server-only imports are forbidden in
+  browser code. Vue keeps the original handlers and reactivity in the browser.
 
 ### Lazy computed values and immediate watchers
 
@@ -808,15 +916,19 @@ rating in [BookRow.go.vue](apps/playground/src/components/BookRow.go.vue) for a 
 | Module | Examples | Allowed project imports |
 | --- | --- | --- |
 | Native shared | `App.go.vue`, `reading.go.ts` | Other registered native sources, supported Vue APIs, paired runtime helpers and the [Vuetify subset](#native-vuetify-subset) |
-| Ordinary shared JS | `app.ts`, `Layout.vue` | Shared modules including native sources and ordinary JS libraries |
-| Client only | `entry-client.ts`, `*.client.vue`, `*.client.ts`, `client/` | Shared and client modules, browser dependencies |
+| [Browser-only bindings](#browser-handlers-in-shared-components) | `increment$`, `history$` | Shared and client modules, browser dependencies |
+| [Browser-only Vue](#client-only-components) | `DashboardDialog.vue`, `PrintList.vue` | Shared and client modules, browser dependencies and other plain Vue components within this subtree |
+| Ordinary shared JS | `app.ts` | Shared modules including native sources and ordinary JS libraries |
+| Client only | `entry-client.ts`, `*.client.ts`, `client/` | Shared and client modules, browser dependencies |
 | Server only | `entry-server.ts`, `*.server.ts`, `server/` | Shared and server modules, Node dependencies for the reference build |
 
 Use `import type { Book } from '../core/reading.go'` for `reading.go.ts` and
-`import BookRow from '../components/BookRow.go.vue'` for the component. The suffix opts in to
-the native language. Register each native source in [generate.mjs](apps/playground/platform/generate.mjs).
-The Go compiler rejects ordinary files as inputs. Use plain files for JavaScript
-glue such as [app.ts](apps/playground/platform/app.ts). Keep production services in Go.
+`import BookRow from '../components/BookRow.go.vue'` for the component.
+Project components rendered on the server must end in `.go.vue`. Plain
+`.vue` components enter the app through a `ClientOnly` default slot.
+TypeScript opts into native compilation with `.go.ts`.
+Register each SSR input in [generate.mjs](apps/playground/platform/generate.mjs).
+Use plain TypeScript for platform code such as [app.ts](apps/playground/platform/app.ts).
 
 Both the native compiler and the
 [Vite plugin](packages/compiler-vue/boundaries.mjs) check imports. Re-exports,
@@ -828,14 +940,17 @@ build outputs. They are not a sandbox for third-party packages.
 
 ### Client-only components
 
-In a `*.go.vue` file, import the wrapper and the browser component locally.
-Pass props and event listeners directly to the component. Use the optional
-`#fallback` slot for content that can render on both servers.
+Use a [browser handler](#browser-handlers-in-shared-components) in a shared
+component when its initial HTML should render on the server. For a component
+that only runs after mount, write ordinary Vue in a plain `.vue` file. The
+[reading list](apps/playground/src/pages/ReadingListPage.go.vue) imports
+[PrintList.vue](apps/playground/src/components/PrintList.vue) this way.
 
 ```vue
 <script setup lang="ts">
-import ClientOnly from '@vue-go/runtime/ClientOnly.vue'
-import PrintList from './PrintList.client.vue'
+import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
+import PrintList from '../components/PrintList.vue'
+
 defineProps<{ listTitle: string }>()
 </script>
 
@@ -849,14 +964,19 @@ defineProps<{ listTitle: string }>()
 </template>
 ```
 
-The [compiler pass](packages/compiler-vue/client-only.mjs) accepts a relative
-default import of a `*.client.vue` component used inside the default slot.
-It rejects use in shared setup, in the fallback and outside the wrapper.
-Keep browser-only libraries inside the client component. The Go and Vite SSR
-builds remove the client import and default slot before resolving the widget.
-Vue hydrates the fallback first, then renders the default slot after mount.
-Without a fallback the servers emit an empty fragment. A static import still
-loads eagerly in the browser.
+- In a shared `.go.vue` file, use a relative default import and render the
+  plain component as a tag in the default slot of the [runtime wrapper](packages/runtime/ClientOnly.go.vue).
+  A plain component can have its own plain Vue children, browser libraries and
+  reactive state. Only the [emitter binding](#browser-handlers-in-shared-components)
+  requires the `$` suffix here. Plain components need no registration in `generate.mjs`.
+- The [compiler](packages/compiler-vue/browser.mjs) rejects references to that
+  component in shared markup, `#fallback`, scripts and event expressions.
+  The [Vite plugin](packages/compiler-vue/vite.mjs) also checks the resolved
+  imports, including platform entry points.
+- Both server builds remove the default slot and its exclusive imports.
+  The servers render the fallback or an empty fragment. Vue hydrates that
+  output first, then mounts the default slot. A static import still loads
+  eagerly in the browser.
 
 Use the [Vite configuration](apps/playground/vite.config.ts) to pass
 `boundaries.api.componentIdGenerator` to Vue. This keeps scoped CSS IDs based
@@ -868,8 +988,16 @@ The subset includes static HTML, escaped interpolation and `v-text`, named attri
 boolean bindings, conditional branches, loops over arrays and literal objects,
 and registered child components with explicit props. Expressions support typed
 field access, length, boolean logic, strict comparisons and optional string
-fallbacks. Vue handles browser events. Arbitrary methods, dynamic attribute names,
-and raw HTML fail generation.
+fallbacks. Vue handles browser events. Arbitrary methods and dynamic attribute
+names fail generation. Direct SVG bindings preserve names such as `:viewBox`
+and `:gradientUnits`. Root fallthrough and object bindings use Vue's merged
+attribute rules. Use `class` or `:class`. Shared templates reject `className`.
+
+**Use `v-html` only with trusted markup.** Both renderers insert the string
+verbatim without sanitizing it. Keep service responses and user input in
+escaped interpolation or `v-text`. A native element can have one plain
+`v-html` binding to a string or optional string, with no children, `v-text`
+or `v-model`. A missing optional string renders empty content.
 
 ### Forms, loops and styling
 
@@ -878,6 +1006,9 @@ and raw HTML fail generation.
   renders initial values, checked flags and selected options. Vue handles edits
   and the `.trim`, `.number` and `.lazy` modifiers after hydration. Component
   models, file inputs and object-valued choices are outside this subset.
+- A textarea can also take a `:value` binding or a typed `v-bind` record.
+  Go writes the escaped initial value between the tags. A missing record
+  key keeps the fallback text and an explicit empty string clears it.
 - Use a boolean for one checkbox or a scalar array for a checkbox group or
   multiple select. Explicitly type an empty selection such as `ref<string[]>([])`.
   Radio buttons and options compare scalar values using Vue's string conversion,
@@ -900,12 +1031,13 @@ and raw HTML fail generation.
   Vite builds the stylesheet. The native compiler uses the same production
   hash of the project-relative filename and full SFC source. Register paths
   relative to the Vite root and regenerate Go after CSS edits. Custom scope ID
-  generators and CSS `v-bind()` are unsupported.
+  generators are unsupported. Shared SFCs forbid CSS `v-bind()`. Use
+  `:style="{ '--accent': accent }"` and `color: var(--accent)` instead.
 
 ### Composing components
 
-- Select an imported component with `<component :is="weekly ? WeeklyContext : ScenarioNote" />`.
-  A `const` or `computed(() => props.weekly ? WeeklyContext : ScenarioNote)`
+- Select an imported component with `<component :is="weekly ? WeeklyNote : ScenarioNote" />`.
+  A `const` or `computed(() => props.weekly ? WeeklyNote : ScenarioNote)`
   can also name the choice. The compiler checks both branches and emits Go
   calls for each. Inline conditions also accept `null` and a small set of
   literal native tags such as `button` and `section` in unscoped SFCs.
@@ -958,7 +1090,7 @@ and raw HTML fail generation.
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
-  Go HTML and Teleport targets with Vue 3.5.26 for 281 templates across four input states.
+  Go HTML and Teleport targets with Vue 3.5.26 for 297 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify
   the inventory against a Vue checkout or update it for a new release.
@@ -970,7 +1102,8 @@ and raw HTML fail generation.
   compare output with those files. Run `npm run test:go` independently of Vite.
 - [Browser tests](tests/hydration.test.mjs) compare both HTTP responses to live Vue
   output. They check that only the client-only fallback is replaced after hydration,
-  then exercise the filter, form controls, print action and scoped styles. They also check that script-like text remains
+  then exercise the filter, form controls, print action, scoped styles and the
+  counter's emitted events and parent progress bar. They also check that script-like text remains
   data. The fixtures cover missing, null and empty authors, an empty list, escaped
   attributes, Unicode and large string IDs.
 
