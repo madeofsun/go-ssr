@@ -1,8 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { hash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { SourceMapConsumer } from 'source-map-js'
 import { babelParse, compileTemplate, parse } from 'vue/compiler-sfc'
-import { NodeTypes } from '@vue/compiler-dom'
+import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
 import { isBooleanAttr, camelize } from '@vue/shared'
 import { attributes, attrName, properties } from './attributes.mjs'
 import { forms } from './forms.mjs'
@@ -25,8 +28,21 @@ function checkTemplate(node) {
   for (const prop of node.props ?? []) {
     if (prop.type !== NodeTypes.DIRECTIVE) continue
     const fail = message => { throw failure(prop, message) }
-    if (!['if', 'else-if', 'else', 'for', 'bind', 'on', 'slot', 'model', 'show'].includes(prop.name)) {
+    if (!['if', 'else-if', 'else', 'for', 'bind', 'on', 'slot', 'model', 'show', 'text', 'once', 'memo'].includes(prop.name)) {
       fail(`Unsupported directive v-${prop.name}`)
+    }
+    if (prop.name === 'text' && (node.tagType !== ElementTypes.ELEMENT || prop.arg || prop.modifiers.length)) {
+      fail('Use plain v-text on a native element')
+    }
+    // Vue strips these cache hints from SSR. Keep the browser dependency list
+    // side-effect free even though the generated server code never reads it.
+    if (prop.name === 'once' && (prop.exp || prop.arg || prop.modifiers.length)) fail('Expected plain v-once')
+    if (prop.name === 'memo') {
+      const deps = prop.exp?.ast
+      if (prop.arg || prop.modifiers.length || deps?.type !== 'ArrayExpression' ||
+          !deps.elements.every(item => item?.type === 'Identifier')) {
+        fail('Expected v-memo with an array of binding names')
+      }
     }
     if (prop.name === 'model') {
       if (!['input', 'textarea', 'select'].includes(node.tag) || prop.arg) {
@@ -36,10 +52,13 @@ function checkTemplate(node) {
       if (!/^[\w$]+(\.[\w$]+)*$/.test(prop.exp?.content ?? '')) fail('Expected a simple v-model field path')
     }
     if (prop.name === 'show' && (prop.arg || prop.modifiers.length)) fail('Expected plain v-show')
-    if (prop.name === 'slot' && (prop.exp || (prop.arg && !prop.arg.isStatic))) {
+    if (prop.name === 'slot' && (prop.exp?.content || (prop.arg && !prop.arg.isStatic))) {
       fail('Expected a static slot name without slot props')
     }
     if (prop.name === 'bind') {
+      if (['TransitionGroup', 'transition-group'].includes(node.tag) && prop.arg?.content === 'tag') {
+        fail('Use a static TransitionGroup tag')
+      }
       if (!prop.arg && prop.exp && !prop.modifiers.length) continue
       if (!prop.arg?.isStatic || prop.modifiers.length) fail('Expected a static attribute name')
       if (prop.arg.content === 'key' && !/^[a-zA-Z]\w*(\.\w+)*$/.test(prop.exp?.content ?? '')) {
@@ -417,7 +436,14 @@ function component(name, spec, components, models, imports) {
       aliases.push(binding)
     }
     let list
-    if (source.type === 'ObjectExpression') {
+    if (source.type === 'NumericLiteral') {
+      if (!Number.isSafeInteger(source.value) || third) {
+        throw new Error('Numeric v-for expects a nonnegative integer literal and at most two aliases')
+      }
+      list = String(source.value)
+      bind(item, 'int', `(${index} + 1)`)
+      if (second) bind(second, 'int', index)
+    } else if (source.type === 'ObjectExpression') {
       // Only literal keys have a statically known enumeration order. Go maps
       // and the order of fields in a decoded struct cannot preserve JS order.
       const pairs = properties(source)
@@ -552,5 +578,16 @@ ${definitions}
 
 ${functions}
 `
-  return execFileSync('gofmt', { input, encoding: 'utf8' })
+  // Large component graphs can stall on stdin or exceed execFileSync's
+  // stdout buffer. Format them in a private file and always clean it up.
+  if (Buffer.byteLength(input) < 64 * 1024) return execFileSync('gofmt', { input, encoding: 'utf8' })
+  const dir = mkdtempSync(join(tmpdir(), 'vue-go-format-'))
+  try {
+    const file = join(dir, 'views.go')
+    writeFileSync(file, input)
+    execFileSync('gofmt', ['-w', file])
+    return readFileSync(file, 'utf8')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }

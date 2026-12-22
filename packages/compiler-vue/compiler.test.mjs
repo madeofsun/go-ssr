@@ -81,11 +81,23 @@ test('literal content cannot introduce unused Go imports or loop indices', () =>
   assert.doesNotMatch(go, /"strconv"/)
 })
 
+test('a generated view can exceed the child process output buffer', () => {
+  const content = 'x'.repeat(1024 * 1024)
+  assert.ok(generate(`<div>${content}</div>`).includes(content))
+})
+
 for (const [source, error] of [
   ['<p>{{ missing }}</p>', /Unknown field ListBindings.missing/],
   ['<p v-if="title">Text</p>', /Expected bool, got string/],
   ['<p>{{ title.toUpperCase() }}</p>', /Unsupported expression: CallExpression/],
   ['<p v-html="title" />', /1:14: Unsupported directive v-html/],
+  ['<p v-text.foo="title"/>', /plain v-text/],
+  ['<List v-text="title"/>', /native element/],
+  ['<p v-once="title"/>', /plain v-once/],
+  ['<p v-memo="[load()]"/>', /array of binding names/],
+  ['<TransitionGroup :tag="title"><i/></TransitionGroup>', /static TransitionGroup tag/],
+  ['<i v-for="n in 2.5">{{ n }}</i>', /integer literal/],
+  ['<i v-for="n in title.length">{{ n }}</i>', /Array v-for/],
   ['<p :[title]="title" />', /static attribute name/],
   ['<p v-bind="entries" />', /present record/],
   ['<p :style="{ [title]: title }" />', /dynamic prop/],

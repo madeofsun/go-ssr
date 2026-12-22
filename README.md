@@ -752,7 +752,7 @@ on the original file across all three builds.
 
 ### Supported templates
 
-The subset includes static HTML, escaped interpolation, simple named attributes,
+The subset includes static HTML, escaped interpolation and `v-text`, named attributes,
 boolean bindings, conditional branches, loops over arrays and literal objects,
 and registered child components with explicit props. Expressions support typed
 field access, length, boolean logic, strict comparisons and optional string
@@ -775,6 +775,13 @@ and raw HTML fail generation.
   aliases in `v-for="(value, key, i) in { first: a, second: b }"` require a
   literal object with unique identifier keys and one scalar value type.
   Go maps and decoded records do not guarantee the original JS key order.
+- A nonnegative integer literal in `v-for="(n, i) in 3"` gives values 1–3
+  and indices 0–2. Dynamic numeric bounds are unsupported.
+- Vue handles `v-once` and `v-memo="[name, other]"` in the browser. The initial
+  render supports plain cache hints with a list of binding names.
+- Vue lowers `Transition`, `KeepAlive` and `TransitionGroup` with a static
+  tag or fragment to their initial markup. Animated slot outlets and dynamic
+  group tags remain outside this subset.
 - `v-show` accepts a condition and merges `display:none` into the existing style
   when hidden. The browser keeps the element in the DOM.
 - Use `<style scoped>` and `:slotted(...)` as in [ReadingCard.go.vue](apps/playground/src/ReadingCard.go.vue).
@@ -816,7 +823,7 @@ and raw HTML fail generation.
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
-  Go HTML with Vue 3.5.26 for 205 templates across four input states.
+  Go HTML with Vue 3.5.26 for 227 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify
   the inventory against a Vue checkout or update it for a new release.

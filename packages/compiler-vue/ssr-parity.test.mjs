@@ -81,6 +81,8 @@ const examples = {
 
   // Element
   ElementVoidTags: '<main><hr><input type="text"><br><img alt="cover"></main>',
+  ElementText: '<div v-text="text"/>',
+  TextareaText: '<textarea v-text="text"/>',
   ElementTextarea: '<div><textarea :value="text"></textarea></div>',
   ElementOmitted: '<section ref="panel" ref_key="panel" ref_for :key="text" @click="enabled = false" title="panel" />',
   ElementStaticFlags: '<input disabled checked="checked" readonly>',
@@ -142,10 +144,33 @@ const examples = {
   VForObject: '<span v-for="(value,key,i) in {last:text, first:empty}">{{ i }} {{ key }} {{ value }}</span>',
   VForSlotIndex: '<PlainBox v-for="(row,i) in rows" :key="i">{{ i + 1 }} {{ row.title }}</PlainBox>',
   VForIndexOnly: '<p v-for="(row,i) in rows">{{ i }}</p>',
+  VForRange: '<b v-for="(value,i) in 3">{{ i }}: {{ value }}</b><i v-for="n in 0">{{ n }}</i>',
+  VForOptional: '<ul><li v-for="book in books">{{ book.name }}</li></ul>',
+
+  // Vue lowers these built-ins to ordinary SSR pushes. Verify the markers,
+  // scope IDs and fallthrough attributes as well as the child content.
+  TransitionRoot: '<Transition><div/></Transition>',
+  KeepAliveRoot: '<KeepAlive><PlainBox/></KeepAlive>',
+  TransitionMarker: '<PanelBox><Transition><div v-if="enabled"/></Transition></PanelBox>',
+  TransitionNested: '<div/><Transition><div/></Transition>',
+  TransitionBasic: '<Transition><div>{{ text }}</div></Transition>',
+  TransitionAppear: '<Transition appear><div>{{ text }}</div></Transition>',
+  GroupFragment: '<TransitionGroup><div v-for="row in rows" :key="row.title">{{ row.title }}</div></TransitionGroup>',
+  GroupTag: '<TransitionGroup tag="ul"><li v-for="label in labels" :key="label">{{ label }}</li></TransitionGroup>',
+  GroupIf: '<TransitionGroup tag="ul"><li v-for="n in 2">{{ n }}</li><li v-if="enabled">more</li></TransitionGroup>',
+  GroupComment: '<TransitionGroup tag="ul"><li v-for="n in 2">{{ n }}</li><!-- ignored --></TransitionGroup>',
+  GroupMulti: '<TransitionGroup><b v-for="n in 10"/><i v-for="n in 10"/><template v-if="enabled"><p>ok</p></template></TransitionGroup>',
+  GroupAttrs: '<TransitionGroup tag="ul" class="red" id="ok"/>',
+  ScopeGroupTag: '<TransitionGroup tag="div" class="red"><span>{{ text }}</span></TransitionGroup>',
+  GroupInherited: '<ListGroup class="parent" title="incoming"/>',
 
   // Slots
   SlotsMissing: '<PanelBox/>',
   SlotsExplicit: '<PanelBox><template #default><i>{{ text }}</i><br></template></PanelBox>',
+  SlotsEmptyAttribute: '<PlainBox v-slot="">ok</PlainBox>',
+  SlotsOnce: '<PlainBox><LabelBox v-once :label="text"/></PlainBox>',
+  SlotsMemo: '<PlainBox><LabelBox v-memo="[]" :label="text"/></PlainBox>',
+  SlotsMemoDeps: '<PlainBox><LabelBox v-memo="[text]" :label="text"/></PlainBox>',
   SlotsNamed: '<PanelBox><template #heading>{{ count }}</template><template #default><strong>{{ text }}</strong></template></PanelBox>',
   SlotsEmpty: '<PanelBox><template #heading></template><i v-if="enabled">visible</i></PanelBox>',
   SlotsEmptyText: '<PanelBox>{{ empty }}</PanelBox>',
@@ -248,6 +273,7 @@ const examples = {
 
 // Each pair shares a template. Vue receives runtime props, Go receives typed SFCs.
 const children = {
+  ListGroup: { template: '<TransitionGroup tag="ul" class="list"><li key="row">row</li></TransitionGroup>' },
   BoundBox: { props: ['obj'], script: 'interface Classes { class: string }; defineProps<{obj: Classes}>()',
     template: '<div v-bind="obj"/>' },
   BooleanBox: { props: { flag: Boolean }, script: 'defineProps<{flag?:boolean}>()',

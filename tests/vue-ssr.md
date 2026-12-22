@@ -23,16 +23,16 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L34](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L34) | `ssr: components › dynamic component` | Unsupported | Dynamic components |
 | [L57](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L57) | `ssr: components › slots › implicit default slot` | Passing | `SlotsImplicit` |
 | [L82](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L82) | `ssr: components › slots › explicit default slot` | Unsupported | Scoped default slot with destructuring |
-| [L107](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L107) | `ssr: components › slots › empty attribute should not produce syntax error` | Unsupported | Empty v-slot expression |
+| [L107](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L107) | `ssr: components › slots › empty attribute should not produce syntax error` | Passing | `SlotsEmptyAttribute` |
 | [L112](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L112) | `ssr: components › slots › named slots` | Passing | `SlotsNamed` |
 | [L150](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L150) | `ssr: components › slots › v-if slot` | Passing | `SlotsConditional` |
 | [L183](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L183) | `ssr: components › slots › v-for slot` | Unsupported | Dynamic scoped slots from a loop |
 | [L218](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L218) | `ssr: components › slots › nested transform scoping in vnode branch` | Excluded | VNode branch code generation |
-| [L293](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L293) | `ssr: components › slots › slot content with v-once` | Unsupported | v-once directive |
-| [L321](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L321) | `ssr: components › slots › slot content with v-memo` | Unsupported | v-memo directive |
-| [L350](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L350) | `ssr: components › slots › built-in fallthroughs › transition` | Unsupported | Transition wrapper |
-| [L361](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L361) | `ssr: components › slots › built-in fallthroughs › keep-alive` | Unsupported | KeepAlive wrapper |
-| [L376](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L376) | `ssr: components › slots › built-in fallthroughs › should push marker string if is slot root` | Unsupported | Built-in wrapper fragment markers |
+| [L293](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L293) | `ssr: components › slots › slot content with v-once` | Passing | `SlotsOnce` |
+| [L321](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L321) | `ssr: components › slots › slot content with v-memo` | Passing | `SlotsMemo` |
+| [L350](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L350) | `ssr: components › slots › built-in fallthroughs › transition` | Passing | `TransitionRoot` |
+| [L361](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L361) | `ssr: components › slots › built-in fallthroughs › keep-alive` | Passing | `KeepAliveRoot` |
+| [L376](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L376) | `ssr: components › slots › built-in fallthroughs › should push marker string if is slot root` | Passing | `TransitionMarker` |
 | [L418](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L418) | `ssr: components › custom directive › basic` | Unsupported | Custom directives |
 
 ## compiler-ssr/ssrElement.spec.ts
@@ -45,7 +45,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L14](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L14) | `ssr: element › nested elements` | Passing | `ElementNested` |
 | [L20](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L20) | `ssr: element › void element` | Passing | `ElementVoidTags` |
 | [L25](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L25) | `ssr: element › children override › v-html` | Unsupported | Raw HTML directive |
-| [L33](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L33) | `ssr: element › children override › v-text` | Unsupported | v-text directive |
+| [L33](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L33) | `ssr: element › children override › v-text` | Passing | `ElementText` |
 | [L41](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L41) | `ssr: element › children override › <textarea> with dynamic value` | Passing | `ElementTextarea` |
 | [L50](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L50) | `ssr: element › children override › <textarea> with static value` | Passing | `ElementStaticTextarea` |
 | [L56](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrElement.spec.ts#L56) | `ssr: element › children override › <textarea> with dynamic v-bind` | Unsupported | Object binding on textarea |
@@ -85,7 +85,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L25](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrFallthroughAttrs.spec.ts#L25) | `ssr: attrs fallthrough › should not inject to non-single-root if branches` | Passing | `InheritanceFragment` |
 | [L40](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrFallthroughAttrs.spec.ts#L40) | `ssr: attrs fallthrough › fallthrough component content (root with comments)` | Unsupported | Transition with root comments |
 | [L52](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrFallthroughAttrs.spec.ts#L52) | `ssr: attrs fallthrough › fallthrough component content (with whitespace: 'preserve')` | Unsupported | Preserve whitespace option |
-| [L76](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrFallthroughAttrs.spec.ts#L76) | `ssr: attrs fallthrough › should not inject to fallthrough component content if not root` | Unsupported | Nested Transition attributes |
+| [L76](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrFallthroughAttrs.spec.ts#L76) | `ssr: attrs fallthrough › should not inject to fallthrough component content if not root` | Passing | `TransitionNested` |
 
 ## compiler-ssr/ssrInjectCssVars.spec.ts
 
@@ -169,8 +169,8 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 
 | Vue | Suite and case | Status | Local test or reason |
 | --- | --- | --- | --- |
-| [L4](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransition.spec.ts#L4) | `transition › basic` | Unsupported | Transition rendering |
-| [L15](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransition.spec.ts#L15) | `transition › with appear` | Unsupported | Transition rendering |
+| [L4](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransition.spec.ts#L4) | `transition › basic` | Passing | `TransitionBasic` |
+| [L15](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransition.spec.ts#L15) | `transition › with appear` | Passing | `TransitionAppear` |
 
 ## compiler-ssr/ssrTransitionGroup.spec.ts
 
@@ -178,14 +178,14 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 
 | Vue | Suite and case | Status | Local test or reason |
 | --- | --- | --- | --- |
-| [L6](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L6) | `transition-group › basic` | Unsupported | TransitionGroup rendering |
-| [L23](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L23) | `transition-group › with static tag` | Unsupported | TransitionGroup rendering |
-| [L42](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L42) | `transition-group › with static tag + v-if comment` | Unsupported | TransitionGroup rendering |
-| [L64](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L64) | `transition-group › with static tag + comment` | Unsupported | TransitionGroup rendering |
+| [L6](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L6) | `transition-group › basic` | Passing | `GroupFragment` |
+| [L23](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L23) | `transition-group › with static tag` | Passing | `GroupTag` |
+| [L42](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L42) | `transition-group › with static tag + v-if comment` | Passing | `GroupIf` |
+| [L64](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L64) | `transition-group › with static tag + comment` | Passing | `GroupComment` |
 | [L82](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L82) | `transition-group › with dynamic tag` | Unsupported | TransitionGroup rendering |
 | [L104](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L104) | `transition-group › with dynamic tag shorthand` | Unsupported | TransitionGroup rendering |
-| [L126](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L126) | `transition-group › with multi fragments children` | Unsupported | TransitionGroup rendering |
-| [L154](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L154) | `transition-group › attribute fallthrough` | Unsupported | TransitionGroup rendering |
+| [L126](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L126) | `transition-group › with multi fragments children` | Passing | `GroupMulti` |
+| [L154](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrTransitionGroup.spec.ts#L154) | `transition-group › attribute fallthrough` | Passing | `GroupAttrs` |
 
 ## compiler-ssr/ssrVFor.spec.ts
 
@@ -473,7 +473,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L186](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L186) | `ssr: directives › template v-model › dynamic type` | Passing | `ModelTypes` |
 | [L251](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L251) | `ssr: directives › template v-model › with v-bind` | Passing | `SpreadRadio` |
 | [L267](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L267) | `ssr: directives › template with v-text / v-html › element with v-html` | Unsupported | Text and HTML directives |
-| [L278](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L278) | `ssr: directives › template with v-text / v-html › textarea with v-text` | Unsupported | Text and HTML directives |
+| [L278](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L278) | `ssr: directives › template with v-text / v-html › textarea with v-text` | Passing | `TextareaText` |
 | [L289](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L289) | `ssr: directives › template with v-text / v-html › textarea with v-html` | Unsupported | Text and HTML directives |
 | [L302](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L302) | `ssr: directives › vnode v-show › basic` | Excluded | Direct VNode directive rendering |
 | [L324](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrDirectives.spec.ts#L324) | `ssr: directives › vnode v-show › with merge` | Excluded | Direct VNode directive rendering |
@@ -544,11 +544,11 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | --- | --- | --- | --- |
 | [L10](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderList.spec.ts#L10) | `ssr: renderList › should render items in an array` | Passing | `VForIndex` |
 | [L17](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderList.spec.ts#L17) | `ssr: renderList › should render characters of a string` | Unsupported | String iteration |
-| [L22](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderList.spec.ts#L22) | `ssr: renderList › should render integers 1 through N when given a number N` | Unsupported | Numeric ranges |
+| [L22](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderList.spec.ts#L22) | `ssr: renderList › should render integers 1 through N when given a number N` | Passing | `VForRange` |
 | [L27](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderList.spec.ts#L27) | `ssr: renderList › should warn when given a non-integer N` | Unsupported | Range validation |
 | [L34](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderList.spec.ts#L34) | `ssr: renderList › should render properties in an object` | Passing | `VForObject` |
 | [L41](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderList.spec.ts#L41) | `ssr: renderList › should render an item for entry in an iterable` | Unsupported | Iterable protocol |
-| [L54](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderList.spec.ts#L54) | `ssr: renderList › should not render items when source is undefined` | Unsupported | Undefined list source |
+| [L54](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/ssrRenderList.spec.ts#L54) | `ssr: renderList › should not render items when source is undefined` | Passing | `VForOptional` |
 
 ## server-renderer/ssrScopeId.spec.ts
 
