@@ -507,3 +507,137 @@ test('touch comparison controls stay reachable from small phones to desktop', as
   assert.equal(await button('Compare ETH').getAttribute('aria-pressed'), 'true')
   assert.deepEqual(errors, [])
 })
+
+test('all route, range, filter and masking combinations isolate concurrent SSR snapshots', async () => {
+  const routes = { '/': 'Overview', '/watchlist': 'Watchlist', '/holdings': 'Holdings', '/transactions': 'Transactions' }
+  const filters = ['All', 'ETFs', 'Stocks', 'Crypto']
+  const ranges = ['1W', '1M', '3M', '6M', '1Y', 'ALL']
+  const selections = [[], ['AAPL'], ['BTC', 'ETH'], ['META', 'NVDA', 'VOO']]
+  let comparisons = 0
+  for (const [i, range] of ranges.entries()) {
+    for (const [j, filter] of filters.entries()) {
+      // Interleave private and visible pages and vary the selection between requests.
+      const views = Object.entries(routes).flatMap(([route, page], k) => [false, true].map(hidden => ({
+        route, page, hidden, compared: selections[(i + j + k + Number(hidden)) % selections.length],
+      })))
+      await Promise.all(views.map(async ({ route, page, hidden, compared }) => {
+        const query = new URLSearchParams({ range, filter })
+        if (hidden) query.set('hidden', '1')
+        if (compared.length) query.set('compare', compared.join(','))
+        const response = await fetch(origin + route + '?' + query)
+        assert.equal(response.status, 200)
+        assert.equal(response.headers.get('cache-control'), 'no-store')
+        const state = await checkHTML(await response.text())
+        assert.deepEqual([state.page, state.selectedRange, state.filter, state.hidden, state.compared],
+          [page, range, filter, hidden, compared])
+        assert.equal(state.trend?.range, page === 'Overview' ? range : undefined)
+        comparisons++
+      }))
+    }
+  }
+  assert.equal(comparisons, 192)
+})
+
+test('balance masking covers the chart, trade form, comparison and account controls', async t => {
+  const { page, button, errors, requests } = await openPortfolio(t, '/?compare=AAPL')
+  const plot = page.locator('.plot')
+  await plot.hover()
+  assert.match(await plot.getAttribute('data-value'), /^\$/)
+  await button('Hide balances').click()
+  await plot.hover()
+  assert.equal(await plot.getAttribute('data-value'), null)
+  await button('Add transaction').click()
+  const popup = page.locator('.popup')
+  assert.doesNotMatch(await popup.innerText(), /9,345\.75/)
+  await page.getByLabel('Transaction type').selectOption('Sell')
+  assert.doesNotMatch(await popup.innerText(), /128/)
+  await button('Close').click()
+  await page.locator('.profile').click()
+  await popup.getByText('Show balances').click()
+  assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
+  assert.equal(await page.locator('.balance-main').innerText(), '$125,733.36')
+  assert.deepEqual(requests, [])
+  assert.deepEqual(errors, [])
+})
+
+test('an empty watchlist filter can be populated from keyboard search and exported', async t => {
+  const { page, button, errors, requests } = await openPortfolio(t, '/watchlist?filter=ETFs')
+  await page.locator('.empty').waitFor()
+  await page.keyboard.press('Control+k')
+  const query = page.getByLabel('Asset search')
+  await query.fill('nonsense')
+  await page.getByText('No matching assets.').waitFor()
+  await query.fill('  s&p 500  ')
+  await page.locator('button.choice').click()
+  await button('Add to watchlist').click()
+  await page.keyboard.press('Escape')
+  await page.locator('.popup').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('tbody .asset b').innerText(), 'VOO')
+  await button('Compare VOO').click()
+  const download = page.waitForEvent('download')
+  await button('Export').click()
+  const csv = readFileSync(await (await download).path(), 'utf8')
+  assert.equal(csv.split('\r\n').length, 2)
+  assert.match(csv, /"VOO","Vanguard S&P 500"/)
+  assert.deepEqual(requests, [])
+  assert.deepEqual(errors, [])
+})
+
+test('a late summary drops retired comparisons and stale trade symbols stay safe', async t => {
+  const { page, button, errors, settled } = await openPortfolio(t, '/?compare=BTC,NVDA')
+  await page.route('**/api/portfolio/summary?*', async route => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.positions = json.positions.filter(row => row.symbol !== 'BTC')
+    json.assets = json.assets.filter(row => row.symbol !== 'BTC')
+    await route.fulfill({ response, json })
+  })
+  await button('Transactions').click()
+  await settled()
+  assert.equal(new URL(page.url()).searchParams.get('compare'), 'NVDA')
+  await page.locator('tbody .asset').filter({ hasText: 'BTC' }).click()
+  await page.getByText('This asset is no longer available.').waitFor()
+  await button('Close').click()
+  await button('Add transaction').click()
+  assert.ok(await page.getByLabel('Quantity').isVisible())
+  assert.deepEqual(errors, [])
+})
+
+test('markup-like service text stays literal in JSON, scoped cells and the hydrated dialog', async t => {
+  const { state } = JSON.parse(readFileSync('apps/portfolio-service/dist/data.json', 'utf8'))
+  const name = 'R&D </script><b id="unexpected">東京 🪴</b>'
+  state.positions[0].name = state.assets[0].name = name
+  const { url, page, errors, requests } = await controlledDashboard(t, (req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ ...state, page: 'Holdings' }))
+    return true
+  })
+  const response = await page.goto(url + '/holdings?compare=AAPL')
+  const snapshot = await checkHTML(await response.text())
+  assert.equal(snapshot.assets[0].name, name)
+  assert.equal(await page.locator('.asset small').first().textContent(), name)
+  await page.locator('.asset').first().click()
+  assert.ok((await page.locator('.popup').innerText()).includes(name))
+  assert.equal(await page.locator('#unexpected').count(), 0)
+  assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings'])
+  assert.deepEqual(errors, [])
+})
+
+test('client-only startup can recover from a required service failure', async t => {
+  let failing = true
+  const { url, page, button, errors } = await controlledDashboard(t, (req, res) => {
+    if (failing && req.url.startsWith('/api/portfolio/summary?')) {
+      res.writeHead(503).end('private error')
+      return true
+    }
+  })
+  await page.goto(url + '/client')
+  assert.match(await page.getByRole('alert').innerText(), /Could not load portfolio/)
+  assert.doesNotMatch(await page.locator('body').innerText(), /private error/)
+  failing = false
+  await button('Retry').click()
+  await page.locator('.plot svg').waitFor()
+  await button('Compare AAPL').click()
+  assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
+  assert.deepEqual(errors, [])
+})

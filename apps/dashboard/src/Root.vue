@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
 import Dashboard from './Dashboard.go.vue'
 import { portfolio, money } from './data'
@@ -31,6 +31,7 @@ const results = computed(() =>
 const title: Record<string, string> = {
   trade: 'Add transaction',
   asset: 'Asset details',
+  unavailable: 'Asset details',
   filter: 'Filter by type',
   allocation: 'Asset allocation',
   notifications: 'Notifications',
@@ -157,8 +158,15 @@ function action(kind: string, value = '') {
     case 'export':
       download()
       break
+    case 'asset':
+      // A historical trade can outlive the corresponding quote. Keep the
+      // current trade selection valid when that symbol has disappeared.
+      if (holdings.value.some((p) => p.symbol === value)) {
+        ticker.value = value
+        dialog.value = 'asset'
+      } else dialog.value = 'unavailable'
+      break
     default:
-      if (kind === 'asset') ticker.value = value
       if (kind === 'search') query.value = ''
       if (kind === 'notifications') m.unread = false
       if (kind === 'trade') {
@@ -280,6 +288,13 @@ function keys(e: KeyboardEvent) {
   }
   if (e.key === 'Escape') model.value.drawer = false
 }
+// The tooltip is updated directly on pointer movement. Invalidate that
+// cached value even if the pointer stays still during a refresh.
+let hovered: HTMLElement | undefined
+watch([() => model.value.hidden, () => model.value.trend], () => {
+  if (hovered) delete hovered.dataset.value
+  hovered = undefined
+})
 function hover(event: PointerEvent) {
   const chart = (event.target as Element).closest<HTMLElement>('.plot')
   if (!chart || model.value.hidden) return
@@ -287,6 +302,7 @@ function hover(event: PointerEvent) {
   const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
   const data = model.value.trend
   if (!data) return
+  hovered = chart
   const price = data.samples[Math.round(fraction * (data.samples.length - 1))]!
   chart.style.setProperty('--cursor', fraction * 100 + '%')
   chart.style.setProperty(
@@ -349,7 +365,8 @@ onUnmounted(() => {
             <label
               >Quantity<input v-model="units" type="number" step="any" min="0" placeholder="0.00" required
             /></label>
-            <p>
+            <p v-if="model.hidden">Balances hidden</p>
+            <p v-else>
               {{
                 side === 'Buy' ? 'Available cash · ' + money(funds) : 'Available units · ' + position.units
               }}
@@ -362,6 +379,7 @@ onUnmounted(() => {
             <small>Simulated trades last until you reload this page.</small>
           </form>
         </template>
+        <p v-else-if="dialog === 'unavailable'">This asset is no longer available.</p>
         <template v-else-if="dialog === 'asset'">
           <div class="choice">
             <VAvatar :class="['token', ticker]"><i></i></VAvatar>{{ position.name
