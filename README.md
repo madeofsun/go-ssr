@@ -110,6 +110,25 @@ or [watchlist](http://127.0.0.1:4181/watchlist). With JavaScript enabled, Vue
 hydrates the page. Search, CSV export, watchlist edits and simulated trades
 run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 
+### Comparing assets
+
+Open [Holdings with three assets selected](http://127.0.0.1:4181/holdings?compare=AAPL,NVDA,BTC).
+Even with JavaScript disabled, the server shows all three projections. After
+hydration, use the **Price change** slider to model a move between −20% and
++20%. The calculation leaves cash, holdings and exported data unchanged.
+
+- [AssetRows.go.vue](apps/dashboard/src/AssetRows.go.vue) owns keyed rows and
+  emits separate open and compare events. Its scoped slot supplies each
+  asset and its selection state to the parent, which renders Vuetify cells.
+- [Comparison.go.vue](apps/dashboard/src/Comparison.go.vue) uses a numeric
+  range model, a computed factor and a typed presentation function. Both
+  targets start at +5%. The slider stays local to the mounted component.
+- [Root.vue](apps/dashboard/src/Root.vue) manages browser history and
+  simulated trades. Changing the selection, filters or masking needs no
+  network requests. The SSR route stores up to three distinct symbols in
+  the URL, so avoid putting private selections in links. The client-only
+  demo keeps selection in memory.
+
 ### Unified data client
 
 Declare a query in a registered shared `.go.ts` module alongside the input
@@ -183,8 +202,8 @@ Keep secrets out of the response type.
 
 [Browser startup](apps/dashboard/platform/entry-client.ts) reuses the embedded
 state even when the chart is missing. Hydration issues no queries. The
-client-only route runs the loader on startup. On page or range changes and
-history navigation, [Root.vue](apps/dashboard/src/Root.vue) calls the
+client-only route runs the loader on startup. On page or range changes, including
+through browser history, [Root.vue](apps/dashboard/src/Root.vue) calls the
 [JS client](packages/runtime/data.mjs) and aborts superseded requests.
 
 ```ts

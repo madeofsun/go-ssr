@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { VAvatar, VBtn, VCard, VChip, VTable } from 'vuetify/components'
+import AssetRows from './AssetRows.go.vue'
+import Comparison from './Comparison.go.vue'
 import type { Portfolio } from './portfolio.go'
 
 const p = defineProps<Portfolio>()
@@ -9,6 +11,7 @@ const pages = ['Overview', 'Holdings', 'Watchlist', 'Transactions']
 const overview = computed(() => p.page === 'Overview')
 const watching = computed(() => p.page === 'Watchlist')
 const positions = computed(() => p.assets.filter((item) => item.units !== '0'))
+const comparison = computed(() => p.positions.filter((item) => p.compared.includes(item.symbol)))
 const visible = computed(() =>
   p.assets.filter(
     (item) =>
@@ -205,6 +208,13 @@ const visible = computed(() =>
             >
           </div>
         </div>
+        <Comparison
+          v-if="comparison.length > 0"
+          :items="comparison"
+          :hidden="hidden"
+          @remove="$emit('action', 'compare', $event)"
+          @clear="$emit('action', 'clearComparison')"
+        />
         <VTable class="holdings">
           <thead>
             <tr>
@@ -214,38 +224,41 @@ const visible = computed(() =>
               <th>Quantity</th>
               <th>Market value</th>
               <th>Last 7 days</th>
-              <th aria-label="Asset details"></th>
+              <th>Compare</th>
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="asset in visible" :key="asset.symbol" @click="$emit('action', 'asset', asset.symbol)">
-              <td>
-                <button class="asset">
-                  <VAvatar :class="['token', asset.symbol]"><i></i></VAvatar>
-                  <span
-                    ><b>{{ asset.symbol }}</b
-                    ><small>{{ asset.name }}</small></span
-                  >
-                </button>
-              </td>
-              <td>{{ asset.price }}</td>
-              <td>
-                <VChip :class="['change', asset.down ? 'negative' : 'positive']" variant="flat"
-                  ><i :class="['ico', asset.down ? 'down' : 'up']"></i>{{ asset.change }}</VChip
+          <AssetRows
+            v-slot="{ asset, selected }"
+            :items="visible"
+            :compared="compared"
+            @open="$emit('action', 'asset', $event)"
+            @compare="$emit('action', 'compare', $event)"
+          >
+            <td>
+              <button :class="['asset', { selected }]">
+                <VAvatar :class="['token', asset.symbol]"><i></i></VAvatar>
+                <span
+                  ><b>{{ asset.symbol }}</b
+                  ><small>{{ asset.name }}</small></span
                 >
-              </td>
-              <td>{{ hidden ? '•••' : asset.units }}</td>
-              <td>
-                <strong>{{ hidden ? '••••' : asset.value }}</strong>
-              </td>
-              <td>
-                <svg :class="['spark', { loss: asset.down }]" viewBox="0 0 106 32" aria-hidden="true">
-                  <path :d="asset.spark" />
-                </svg>
-              </td>
-              <td><i class="ico more"></i></td>
-            </tr>
-          </tbody>
+              </button>
+            </td>
+            <td>{{ asset.price }}</td>
+            <td>
+              <VChip :class="['change', asset.down ? 'negative' : 'positive']" variant="flat"
+                ><i :class="['ico', asset.down ? 'down' : 'up']"></i>{{ asset.change }}</VChip
+              >
+            </td>
+            <td>{{ hidden ? '•••' : asset.units }}</td>
+            <td>
+              <strong>{{ hidden ? '••••' : asset.value }}</strong>
+            </td>
+            <td>
+              <svg :class="['spark', { loss: asset.down }]" viewBox="0 0 106 32" aria-hidden="true">
+                <path :d="asset.spark" />
+              </svg>
+            </td>
+          </AssetRows>
         </VTable>
         <p v-if="visible.length === 0" class="empty">
           No assets match this view. Try another filter or star an asset in search.

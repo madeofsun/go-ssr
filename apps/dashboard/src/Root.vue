@@ -46,6 +46,7 @@ function refresh() {
     trend: m.trend ? updated.trend : null,
     page: m.page,
     filter: m.filter,
+    compared: m.compared,
     hidden: m.hidden,
     drawer: m.drawer,
     unread: m.unread,
@@ -92,8 +93,10 @@ async function reload() {
       ticker.value = holdings.value[0]!.symbol
       dialog.value = ''
     }
-    const { filter, hidden, drawer, unread } = model.value
-    model.value = { ...next, filter, hidden, drawer, unread, trades: [...trades, ...next.trades] }
+    const { filter, hidden, drawer, unread, compared: selection } = model.value
+    const compared = selection.filter((s) => next.positions.some((p) => p.symbol === s))
+    model.value = { ...next, filter, compared, hidden, drawer, unread, trades: [...trades, ...next.trades] }
+    if (compared.length !== selection.length) updateURL(true)
     if (trades.length) refresh()
     else for (const asset of model.value.assets) asset.watched = watched.get(asset.symbol) ?? asset.watched
     status.value = ''
@@ -132,6 +135,15 @@ function action(kind: string, value = '') {
       m.filter = value
       updateURL()
       break
+    case 'compare':
+      if (m.compared.includes(value)) m.compared = m.compared.filter((s) => s !== value)
+      else if (m.compared.length < 3) m.compared = [...m.compared, value]
+      updateURL()
+      break
+    case 'clearComparison':
+      m.compared = []
+      updateURL()
+      break
     case 'segment':
       if (value === 'Cash') {
         dialog.value = 'allocation'
@@ -158,28 +170,37 @@ function action(kind: string, value = '') {
   }
 }
 // Keep SSR pages addressable. The client-only demo stays on its entry URL.
-function updateURL() {
+function updateURL(replace = false) {
   if (!props.syncURL) return
   const m = model.value
   const url = new URL(m.page === 'Overview' ? '/' : '/' + m.page.toLowerCase(), location.origin)
   if (requestedRange !== '6M') url.searchParams.set('range', requestedRange)
   if (m.filter !== 'All') url.searchParams.set('filter', m.filter)
+  if (m.compared.length) url.searchParams.set('compare', m.compared.join(','))
   if (m.hidden) url.searchParams.set('hidden', '1')
-  if (url.href !== location.href) history.pushState(null, '', url)
+  if (url.href === location.href) return
+  if (replace) history.replaceState(null, '', url)
+  else history.pushState(null, '', url)
 }
 function restoreURL() {
   const url = new URL(location.href)
-  const page = url.pathname.slice(1)
+  const path = url.pathname.slice(1)
+  const page = path ? path.charAt(0).toUpperCase() + path.slice(1) : 'Overview'
   const range = url.searchParams.get('range') ?? '6M'
+  const reloadData = page !== model.value.page || range !== requestedRange
   requestedRange = model.value.ranges.includes(range) ? range : '6M'
+  const symbols = url.searchParams.get('compare')?.split(',') ?? []
+  const compared = symbols.filter((s) => model.value.positions.some((p) => p.symbol === s))
   Object.assign(model.value, {
-    page: page ? page.charAt(0).toUpperCase() + page.slice(1) : 'Overview',
+    page,
+    compared,
     filter: url.searchParams.get('filter') ?? 'All',
     hidden: url.searchParams.get('hidden') === '1',
     drawer: false,
   })
   dialog.value = ''
-  void reload()
+  if (symbols.length !== compared.length) updateURL(true)
+  if (reloadData) void reload()
 }
 function record() {
   const p = position.value

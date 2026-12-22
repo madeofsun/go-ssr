@@ -3,12 +3,19 @@ import { compile, runGenerator } from '@vue-go/compiler-vue'
 
 const root = new URL('../', import.meta.url)
 const read = (file) => readFileSync(new URL(file, root), 'utf8')
-const filename = 'src/Dashboard.go.vue'
+function component(name) {
+  const filename = 'src/' + name + '.go.vue'
+  return { filename, source: read(filename) }
+}
 runGenerator(() => {
   const go = compile({
     packageName: 'renderer',
     modules: { 'src/portfolio.go.ts': read('src/portfolio.go.ts') },
-    components: { Dashboard: { filename, source: read(filename), exported: true } },
+    components: {
+      Dashboard: { ...component('Dashboard'), exported: true },
+      AssetRows: component('AssetRows'),
+      Comparison: component('Comparison'),
+    },
   })
   const output = new URL('../dist-go/dashboard_gen.go', import.meta.url)
   if (process.argv.includes('--check')) {

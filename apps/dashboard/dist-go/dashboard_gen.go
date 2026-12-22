@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"vue-go-ssr/go/data"
 	"vue-go-ssr/go/routine"
@@ -129,6 +130,7 @@ type Portfolio struct {
 	Ranges        []string   `json:"ranges"`
 	Page          string     `json:"page"`
 	Filter        string     `json:"filter"`
+	Compared      []string   `json:"compared"`
 	Hidden        bool       `json:"hidden"`
 	Drawer        bool       `json:"drawer"`
 	Unread        bool       `json:"unread"`
@@ -151,6 +153,7 @@ func (v *Portfolio) UnmarshalFreshJSON(data []byte) error {
 		Trades    ssr.ArrayInput[Trade]    `json:"trades"`
 		Segments  ssr.ArrayInput[Segment]  `json:"segments"`
 		Ranges    ssr.ArrayInput[string]   `json:"ranges"`
+		Compared  ssr.ArrayInput[string]   `json:"compared"`
 	}{plain: &next}
 	if err := json.Unmarshal(data, &in); err != nil {
 		return err
@@ -175,6 +178,10 @@ func (v *Portfolio) UnmarshalFreshJSON(data []byte) error {
 	if next.Ranges == nil {
 		next.Ranges = []string{}
 	}
+	next.Compared = in.Compared
+	if next.Compared == nil {
+		next.Compared = []string{}
+	}
 	*v = Portfolio(next)
 	return nil
 }
@@ -194,6 +201,9 @@ func (v Portfolio) MarshalJSON() ([]byte, error) {
 	}
 	if v.Ranges == nil {
 		v.Ranges = []string{}
+	}
+	if v.Compared == nil {
+		v.Compared = []string{}
 	}
 	type plain Portfolio
 	return json.Marshal(plain(v))
@@ -406,6 +416,7 @@ func sharedSnapshot(argSummary *PortfolioSummary, argParams *PortfolioQuery, arg
 		result.SelectedRange = argParams.Range
 		result.Trend = argTrend
 		result.Filter = "All"
+		result.Compared = []string{}
 		result.Hidden = false
 		result.Drawer = false
 		return &result
@@ -486,9 +497,98 @@ func LoadDashboardSequential(ctx context.Context, client *data.Client, argParams
 	return sharedSnapshot(value0, argParams, value1), nil
 }
 
+type AssetRowsProps struct {
+	Items    []Asset  `json:"items"`
+	Compared []string `json:"compared"`
+}
+
+func (v *AssetRowsProps) UnmarshalJSON(data []byte) error {
+	return v.UnmarshalFreshJSON(data)
+}
+
+func (v *AssetRowsProps) UnmarshalFreshJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return fmt.Errorf("expected a AssetRowsProps object")
+	}
+	type plain AssetRowsProps
+	var next plain
+	in := struct {
+		*plain
+		Items    ssr.ArrayInput[Asset]  `json:"items"`
+		Compared ssr.ArrayInput[string] `json:"compared"`
+	}{plain: &next}
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	next.Items = in.Items
+	if next.Items == nil {
+		next.Items = []Asset{}
+	}
+	next.Compared = in.Compared
+	if next.Compared == nil {
+		next.Compared = []string{}
+	}
+	*v = AssetRowsProps(next)
+	return nil
+}
+
+func (v AssetRowsProps) MarshalJSON() ([]byte, error) {
+	if v.Items == nil {
+		v.Items = []Asset{}
+	}
+	if v.Compared == nil {
+		v.Compared = []string{}
+	}
+	type plain AssetRowsProps
+	return json.Marshal(plain(v))
+}
+
+type ComparisonProps struct {
+	Items  []Position `json:"items"`
+	Hidden bool       `json:"hidden"`
+}
+
+func (v *ComparisonProps) UnmarshalJSON(data []byte) error {
+	return v.UnmarshalFreshJSON(data)
+}
+
+func (v *ComparisonProps) UnmarshalFreshJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return fmt.Errorf("expected a ComparisonProps object")
+	}
+	type plain ComparisonProps
+	var next plain
+	in := struct {
+		*plain
+		Items ssr.ArrayInput[Position] `json:"items"`
+	}{plain: &next}
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	next.Items = in.Items
+	if next.Items == nil {
+		next.Items = []Position{}
+	}
+	*v = ComparisonProps(next)
+	return nil
+}
+
+func (v ComparisonProps) MarshalJSON() ([]byte, error) {
+	if v.Items == nil {
+		v.Items = []Position{}
+	}
+	type plain ComparisonProps
+	return json.Marshal(plain(v))
+}
+
 type _spread10 struct {
 	Summary *PortfolioSummary
 	Chart   *Trend
+}
+
+type _spread13 struct {
+	Asset    *Asset
+	Selected bool
 }
 
 func RenderDashboard(out *ssr.Buffer, props *Portfolio) {
@@ -502,14 +602,17 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 	vPositions := ssr.Computed(func() []Asset {
 		return ssr.Filter(props.Assets, func(item4 *Asset) bool { return (item4.Units != "0") })
 	})
+	vComparison := ssr.Computed(func() []Position {
+		return ssr.Filter(props.Positions, func(item5 *Position) bool { return slices.Contains(props.Compared, item5.Symbol) })
+	})
 	vVisible := ssr.Computed(func() []Asset {
-		return ssr.Filter(props.Assets, func(item5 *Asset) bool {
+		return ssr.Filter(props.Assets, func(item6 *Asset) bool {
 			return (func() bool {
 				if vWatching() {
-					return item5.Watched
+					return item6.Watched
 				}
-				return (item5.Units != "0")
-			}() && ((props.Filter == "All") || (item5.Group == props.Filter)))
+				return (item6.Units != "0")
+			}() && ((props.Filter == "All") || (item6.Group == props.Filter)))
 		})
 	})
 	out.WriteString("<div")
@@ -874,8 +977,13 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 			vuetify.VBtn(out, "text", ssr.Attrs{{Name: "class", Value: ssr.ClassString("export")}}, ssr.Slots{
 				{Name: "default", Render: slot11},
 			})
-			var slot12 func(string)
 			out.WriteString("</div></div>")
+			if len(vComparison()) > 0 {
+				renderComparisonWith(out, &ComparisonProps{Items: vComparison(), Hidden: props.Hidden}, nil, nil, ssr.Scope{Slotted: slotScope})
+			} else {
+				out.WriteString("<!---->")
+			}
+			var slot12 func(string)
 			slot12 = func(slotScope string) {
 				out.SlotContent()
 				out.WriteString("<thead")
@@ -894,53 +1002,52 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 				out.WriteString(slotScope)
 				out.WriteString(">Market value</th><th")
 				out.WriteString(slotScope)
-				out.WriteString(">Last 7 days</th><th aria-label=\"Asset details\"")
+				out.WriteString(">Last 7 days</th><th")
 				out.WriteString(slotScope)
-				out.WriteString("></th></tr></thead><tbody")
-				out.WriteString(slotScope)
-				out.WriteString("><!--[-->")
-				items5 := vVisible()
-				for i5 := range items5 {
-					out.WriteString("<tr")
+				var slot13 func(string, *_spread13)
+				out.WriteString(">Compare</th></tr></thead>")
+				slot13 = func(slotScope string, slot13Props *_spread13) {
+					out.SlotContent()
+					out.WriteString("<td")
 					out.WriteString(slotScope)
-					out.WriteString("><td")
+					out.WriteString("><button class=\"")
+					out.Text(ssr.Classes(ssr.ClassString("asset"), ssr.Classes(ssr.ClassIf("selected", slot13Props.Selected))))
+					out.WriteString("\"")
 					out.WriteString(slotScope)
-					out.WriteString("><button class=\"asset\"")
-					out.WriteString(slotScope)
-					var slot13 func(string)
+					var slot14 func(string)
 					out.WriteString(">")
-					slot13 = func(slotScope string) {
+					slot14 = func(slotScope string) {
 						out.SlotContent()
 						out.WriteString("<i")
 						out.WriteString(slotScope)
 						out.WriteString("></i>")
 					}
-					vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(items5[i5].Symbol))}}, ssr.Slots{
-						{Name: "default", Render: slot13},
+					vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(slot13Props.Asset.Symbol))}}, ssr.Slots{
+						{Name: "default", Render: slot14},
 					})
 					out.WriteString("<span")
 					out.WriteString(slotScope)
 					out.WriteString("><b")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(items5[i5].Symbol)
+					out.Text(slot13Props.Asset.Symbol)
 					out.WriteString("</b><small")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(items5[i5].Name)
+					out.Text(slot13Props.Asset.Name)
 					out.WriteString("</small></span></button></td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(items5[i5].Price)
+					out.Text(slot13Props.Asset.Price)
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
-					var slot14 func(string)
+					var slot15 func(string)
 					out.WriteString(">")
-					slot14 = func(slotScope string) {
+					slot15 = func(slotScope string) {
 						out.SlotContent()
 						out.WriteString("<i class=\"")
 						out.Text(ssr.Classes(ssr.ClassString("ico"), ssr.ClassString(func() string {
-							if items5[i5].Down {
+							if slot13Props.Asset.Down {
 								return "down"
 							}
 							return "up"
@@ -948,15 +1055,15 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 						out.WriteString("\"")
 						out.WriteString(slotScope)
 						out.WriteString("></i>")
-						out.Text(items5[i5].Change)
+						out.Text(slot13Props.Asset.Change)
 					}
 					vuetify.VChip(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("change"), ssr.ClassString(func() string {
-						if items5[i5].Down {
+						if slot13Props.Asset.Down {
 							return "negative"
 						}
 						return "positive"
 					}()))}}, ssr.Slots{
-						{Name: "default", Render: slot14},
+						{Name: "default", Render: slot15},
 					})
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
@@ -965,7 +1072,7 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 						if props.Hidden {
 							return "•••"
 						}
-						return items5[i5].Units
+						return slot13Props.Asset.Units
 					}())
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
@@ -976,24 +1083,20 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 						if props.Hidden {
 							return "••••"
 						}
-						return items5[i5].Value
+						return slot13Props.Asset.Value
 					}())
 					out.WriteString("</strong></td><td")
 					out.WriteString(slotScope)
 					out.WriteString("><svg class=\"")
-					out.Text(ssr.Classes(ssr.ClassString("spark"), ssr.Classes(ssr.ClassIf("loss", items5[i5].Down))))
+					out.Text(ssr.Classes(ssr.ClassString("spark"), ssr.Classes(ssr.ClassIf("loss", slot13Props.Asset.Down))))
 					out.WriteString("\" viewBox=\"0 0 106 32\" aria-hidden=\"true\"")
 					out.WriteString(slotScope)
 					out.WriteString("><path")
-					out.Attr("d", items5[i5].Spark)
+					out.Attr("d", slot13Props.Asset.Spark)
 					out.WriteString(slotScope)
-					out.WriteString("></path></svg></td><td")
-					out.WriteString(slotScope)
-					out.WriteString("><i class=\"ico more\"")
-					out.WriteString(slotScope)
-					out.WriteString("></i></td></tr>")
+					out.WriteString("></path></svg></td>")
 				}
-				out.WriteString("<!--]--></tbody>")
+				renderAssetRowsWith(out, &AssetRowsProps{Items: vVisible(), Compared: props.Compared}, nil, slotsAssetRows{render0: slot13}, ssr.Scope{Slotted: slotScope})
 			}
 			vuetify.VTable(out, "", ssr.Attrs{{Name: "class", Value: ssr.ClassString("holdings")}}, ssr.Slots{
 				{Name: "default", Render: slot12},
@@ -1010,27 +1113,27 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 			{Name: "default", Render: slot9},
 		})
 	} else {
-		var slot15 func(string)
-		slot15 = func(slotScope string) {
+		var slot16 func(string)
+		slot16 = func(slotScope string) {
 			out.SlotContent()
 			out.WriteString("<div class=\"section-title ledger-top\"")
 			out.WriteString(slotScope)
 			out.WriteString("><h2")
 			out.WriteString(slotScope)
-			var slot16 func(string)
+			var slot17 func(string)
 			out.WriteString(">Transaction history</h2>")
-			slot16 = func(slotScope string) {
+			slot17 = func(slotScope string) {
 				out.SlotContent()
 				out.WriteString("<i class=\"ico download\"")
 				out.WriteString(slotScope)
 				out.WriteString("></i>Export")
 			}
 			vuetify.VBtn(out, "text", ssr.Attrs{{Name: "class", Value: ssr.ClassString("export")}}, ssr.Slots{
-				{Name: "default", Render: slot16},
+				{Name: "default", Render: slot17},
 			})
-			var slot17 func(string)
+			var slot18 func(string)
 			out.WriteString("</div>")
-			slot17 = func(slotScope string) {
+			slot18 = func(slotScope string) {
 				out.SlotContent()
 				out.WriteString("<thead")
 				out.WriteString(slotScope)
@@ -1051,36 +1154,36 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 				out.WriteString(">Amount</th></tr></thead><tbody")
 				out.WriteString(slotScope)
 				out.WriteString("><!--[-->")
-				for i6 := range props.Trades {
+				for i5 := range props.Trades {
 					out.WriteString("<tr")
 					out.WriteString(slotScope)
 					out.WriteString("><td")
 					out.WriteString(slotScope)
 					out.WriteString("><button class=\"asset\"")
 					out.WriteString(slotScope)
-					var slot18 func(string)
+					var slot19 func(string)
 					out.WriteString(">")
-					slot18 = func(slotScope string) {
+					slot19 = func(slotScope string) {
 						out.SlotContent()
 						out.WriteString("<i")
 						out.WriteString(slotScope)
 						out.WriteString("></i>")
 					}
-					vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(props.Trades[i6].Symbol))}}, ssr.Slots{
-						{Name: "default", Render: slot18},
+					vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(props.Trades[i5].Symbol))}}, ssr.Slots{
+						{Name: "default", Render: slot19},
 					})
 					out.WriteString("<b")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trades[i6].Symbol)
+					out.Text(props.Trades[i5].Symbol)
 					out.WriteString("</b></button></td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trades[i6].Date)
+					out.Text(props.Trades[i5].Date)
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trades[i6].Action)
+					out.Text(props.Trades[i5].Action)
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
@@ -1088,12 +1191,12 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 						if props.Hidden {
 							return "•••"
 						}
-						return props.Trades[i6].Units
+						return props.Trades[i5].Units
 					}())
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
-					out.Text(props.Trades[i6].Price)
+					out.Text(props.Trades[i5].Price)
 					out.WriteString("</td><td")
 					out.WriteString(slotScope)
 					out.WriteString(">")
@@ -1101,19 +1204,143 @@ func renderDashboardWith(out *ssr.Buffer, props *Portfolio, attrs ssr.Attrs, slo
 						if props.Hidden {
 							return "••••"
 						}
-						return props.Trades[i6].Total
+						return props.Trades[i5].Total
 					}())
 					out.WriteString("</td></tr>")
 				}
 				out.WriteString("<!--]--></tbody>")
 			}
 			vuetify.VTable(out, "", ssr.Attrs{{Name: "class", Value: ssr.ClassString("holdings activity")}}, ssr.Slots{
-				{Name: "default", Render: slot17},
+				{Name: "default", Render: slot18},
 			})
 		}
 		vuetify.VCard(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel ledger")}}, ssr.Slots{
-			{Name: "default", Render: slot15},
+			{Name: "default", Render: slot16},
 		})
 	}
 	out.WriteString("<footer>Verdant demo · Illustrative data, in USD</footer></main></div>")
+}
+
+func renderAssetRows(out *ssr.Buffer, props *AssetRowsProps) {
+	renderAssetRowsWith(out, props, nil, slotsAssetRows{}, ssr.Scope{})
+}
+
+type slotsAssetRows struct {
+	ssr.Slots
+	render0 func(string, *_spread13)
+}
+
+func (s slotsAssetRows) Has(key string) bool {
+	switch key {
+	case "default":
+		return s.render0 != nil
+	}
+	return s.Slots.Has(key)
+}
+func renderAssetRowsWith(out *ssr.Buffer, props *AssetRowsProps, attrs ssr.Attrs, slots slotsAssetRows, scopeIDs ssr.Scope) {
+	out.WriteString("<tbody")
+	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "name", Value: "asset-row"}}, attrs), scopeIDs)
+	out.WriteString(">")
+	for i0 := range props.Items {
+		out.WriteString("<tr>")
+		out.Slot(ssr.BindSlot(slots.render0, &_spread13{Asset: &props.Items[i0], Selected: slices.Contains(props.Compared, props.Items[i0].Symbol)}), "", nil)
+		out.WriteString("<td><button type=\"button\" class=\"compare-toggle\"")
+		out.Attr("aria-label", ("Compare " + props.Items[i0].Symbol))
+		out.Attr("aria-pressed", strconv.FormatBool(slices.Contains(props.Compared, props.Items[i0].Symbol)))
+		out.BoolAttr("disabled", ((len(props.Compared) >= 3) && !(slices.Contains(props.Compared, props.Items[i0].Symbol))))
+		out.WriteString("><i class=\"")
+		out.Text(ssr.Classes(ssr.ClassString("ico"), ssr.ClassString(func() string {
+			if slices.Contains(props.Compared, props.Items[i0].Symbol) {
+				return "check"
+			}
+			return "plus"
+		}())))
+		out.WriteString("\"></i></button></td></tr>")
+	}
+	out.WriteString("</tbody>")
+}
+
+func renderComparison(out *ssr.Buffer, props *ComparisonProps) {
+	renderComparisonWith(out, props, nil, nil, ssr.Scope{})
+}
+
+func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+	vChange := 5
+	vFactor := ssr.Computed(func() float64 { return (ssr.Number(float64(vChange)) / float64(100)) })
+	vImpact := func(argItem *Position) string {
+		local0 := float64(ssr.Number(float64(ssr.Number(argItem.Price)*argItem.Units)) * vFactor())
+		return (func() string {
+			if local0 < float64(0) {
+				return "−$"
+			}
+			return "+$"
+		}() + ssr.FormatFixed(func() float64 {
+			if local0 < float64(0) {
+				return -ssr.Number(local0)
+			}
+			return local0
+		}(), float64(2)))
+	}
+	out.WriteString("<section")
+	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{
+		{Name: "class", Value: ssr.ClassString("comparison")},
+		{Name: "aria-label", Value: "Compare assets"},
+	}, attrs), scopeIDs)
+	out.WriteString("><div class=\"scenario-head\"><h3>Compare assets <span>")
+	out.Text(strconv.Itoa(len(props.Items)))
+	out.WriteString(" / 3</span></h3><label> Price change <input")
+	out.Attr("value", strconv.Itoa(vChange))
+	out.WriteString(" type=\"range\" min=\"-20\" max=\"20\" step=\"1\"><output>")
+	out.Text(func() string {
+		if vChange > 0 {
+			return "+"
+		}
+		return ""
+	}())
+	out.Text(strconv.Itoa(vChange))
+	out.WriteString("%</output></label><button type=\"button\">Clear all</button></div><div")
+	out.Attrs(ssr.Attrs{
+		{Name: "name", Value: "scenario"},
+		{Name: "class", Value: ssr.ClassString("projections")},
+	})
+	out.WriteString(">")
+	for i0 := range props.Items {
+		out.WriteString("<article")
+		out.Attr("aria-label", props.Items[i0].Symbol)
+		var slot0 func(string)
+		out.WriteString(">")
+		slot0 = func(slotScope string) {
+			out.SlotContent()
+			out.WriteString("<i")
+			out.WriteString(slotScope)
+			out.WriteString("></i>")
+		}
+		vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(props.Items[i0].Symbol))}}, ssr.Slots{
+			{Name: "default", Render: slot0},
+		})
+		out.WriteString("<div><strong>")
+		out.Text(props.Items[i0].Symbol)
+		out.WriteString("</strong><span>$")
+		out.Fixed(props.Items[i0].Price, float64(2))
+		out.WriteString(" → $")
+		out.Fixed(float64(ssr.Number(props.Items[i0].Price)*(ssr.Number(float64(1))+vFactor())), float64(2))
+		out.WriteString("</span>")
+		if props.Hidden {
+			out.WriteString("<small>Position change · •••</small>")
+		} else {
+			if props.Items[i0].Units == float64(0) {
+				out.WriteString("<small>No position</small>")
+			} else {
+				out.WriteString("<small class=\"")
+				out.Text(ssr.Classes(ssr.ClassIf("red", (vChange < 0))))
+				out.WriteString("\">Position change · ")
+				out.Text(vImpact(&props.Items[i0]))
+				out.WriteString("</small>")
+			}
+		}
+		out.WriteString("</div><button type=\"button\"")
+		out.Attr("aria-label", ("Remove " + props.Items[i0].Symbol))
+		out.WriteString("><i class=\"ico close\"></i></button></article>")
+	}
+	out.WriteString("</div><p>Hypothetical prices. Your holdings and cash stay unchanged.</p></section>")
 }

@@ -123,6 +123,7 @@ export function portfolio(items: Position[], balance: number, trades: Trade[], r
     ranges,
     page: 'Overview',
     filter: 'All',
+    compared: [],
     hidden: false,
     drawer: false,
     unread: true,

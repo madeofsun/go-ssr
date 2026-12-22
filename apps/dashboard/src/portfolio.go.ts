@@ -62,6 +62,7 @@ export interface Portfolio {
   ranges: string[]
   page: string
   filter: string
+  compared: string[]
   hidden: boolean
   drawer: boolean
   unread: boolean
@@ -112,7 +113,7 @@ function snapshot(summary: PortfolioSummary, params: PortfolioQuery, trend: Tren
   if (summary.page !== params.page || summary.positions.length === 0 || summary.assets.length !== summary.positions.length) {
     return null
   }
-  return { ...summary, selectedRange: params.range, trend, filter: 'All', hidden: false, drawer: false }
+  return { ...summary, selectedRange: params.range, trend, filter: 'All', compared: [], hidden: false, drawer: false }
 }
 
 export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio | null> {

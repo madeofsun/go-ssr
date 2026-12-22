@@ -95,8 +95,11 @@ for (const path of [
   '/?range=1M&filter=Crypto',
   '/?range=ALL&hidden=1',
   '/holdings',
+  '/holdings?compare=AAPL,NVDA,BTC',
+  '/?filter=Crypto&compare=ETH,AAPL&hidden=1',
   '/transactions',
   '/watchlist?filter=ETFs',
+  '/watchlist?compare=META',
 ]) {
   test('native dashboard matches Vue and Vuetify on ' + path, async () => {
     const res = await fetch(origin + path)
@@ -113,6 +116,7 @@ for (const path of [
       }[url.pathname],
     )
     assert.equal(state.filter, url.searchParams.get('filter') ?? 'All')
+    assert.deepEqual(state.compared, url.searchParams.get('compare')?.split(',') ?? [])
     assert.equal(state.selectedRange, url.searchParams.get('range') ?? '6M')
     if (state.page === 'Overview') assert.equal(state.trend.range, state.selectedRange)
     else assert.equal(state.trend, null)
@@ -129,6 +133,13 @@ test('standalone client and native responses before JS', async (t) => {
   assert.equal(await page.locator('tbody tr').count(), 8)
   assert.ok(await page.locator('.plot svg').isVisible())
   assert.equal(await page.locator('.balance-main').innerText(), '$125,733.36')
+  await page.goto(origin + '/holdings?compare=AAPL,NVDA')
+  assert.equal(await page.locator('.projections article').count(), 2)
+  assert.equal(await page.locator('.compare-toggle[aria-pressed=true]').count(), 2)
+  assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
+  for (const invalid of ['', 'AAPL,AAPL', 'AAPL,NVDA,BTC,ETH', 'AAPL&compare=BTC', 'UNKNOWN']) {
+    assert.equal((await fetch(origin + '/?compare=' + invalid)).status, 400, invalid)
+  }
   assert.equal((await fetch(origin + '/?range=nope')).status, 400)
   assert.equal((await fetch(origin + '/?filter=nope')).status, 400)
   assert.equal((await fetch(origin + '/missing')).status, 404)
@@ -265,41 +276,50 @@ test('browser deadlines and required failures stop the pending chart at the serv
   assert.deepEqual(errors, [])
 })
 
+// Capture the actual nodes before Vue starts. Matching innerHTML alone would
+// also pass if Vue discarded the native tree and mounted a replacement.
+async function openPortfolio(t, path, options = {}) {
+  const page = await browser.newPage(options)
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  const errors = []
+  const requests = []
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('console', m => {
+    if (['warning', 'error'].includes(m.type())) errors.push(m.text())
+  })
+  page.on('request', req => {
+    const url = new URL(req.url())
+    if (url.pathname.startsWith('/api/')) requests.push(url.pathname + url.search)
+  })
+  await page.addInitScript(() => document.addEventListener('readystatechange', () => {
+    if (document.readyState === 'interactive') window.initialNodes = [...document.querySelectorAll('#app *')]
+  }))
+  const response = await page.goto(origin + path)
+  assert.equal(response.status(), 200)
+  await page.locator('.dashboard').waitFor()
+  if (path !== '/client') {
+    await checkHTML(await response.text())
+    assert.ok(await page.evaluate(() => {
+      const current = document.querySelectorAll('#app *')
+      return current.length > 0 && current.length === window.initialNodes.length &&
+        window.initialNodes.every((node, i) => node === current[i])
+    }), 'hydration must keep every server-rendered element')
+    assert.deepEqual(requests, [])
+  } else {
+    assert.deepEqual([...requests].sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=6M'])
+  }
+  const button = name => page.getByRole('button', { name, exact: true })
+  const settled = () => page.locator('.data-status').waitFor({ state: 'detached' })
+  return { page, button, errors, requests, settled }
+}
+
 for (const path of ['/client', '/']) {
   test('dashboard interactions ' + path, async (t) => {
-    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } })
-    t.after(() => page.close())
-    page.setDefaultTimeout(4500)
-    const requests = []
-    page.on('request', (req) => {
-      if (req.url().includes('/api/')) requests.push(req.url())
+    const { page, button, requests, errors } = await openPortfolio(t, path, {
+      viewport: { width: 1366, height: 900 },
     })
-    const errors = []
-    page.on('pageerror', (e) => errors.push(e.message))
-    page.on('console', (m) => {
-      if (['warning', 'error'].includes(m.type())) errors.push(m.text())
-    })
-    await page.addInitScript(() =>
-      document.addEventListener('readystatechange', () => {
-        if (document.readyState === 'interactive') window.original = [...document.querySelectorAll('#app *')]
-      }),
-    )
-    await page.goto(origin + path)
-    await page.waitForSelector('tbody tr')
-    if (path === '/')
-      assert.ok(
-        await page.evaluate(
-          () =>
-            window.original.length > 100 &&
-            [...document.querySelectorAll('#app *')].every((node, i) => node === window.original[i]),
-        ),
-      )
-    const button = (name) => page.getByRole('button', { name, exact: true })
     const close = () => button('Close').click()
-    assert.deepEqual([...requests].sort(), path === '/' ? [] : [
-      origin + '/api/portfolio/summary?page=Overview',
-      origin + '/api/portfolio/trend?range=6M',
-    ])
     const changed = page.waitForResponse(origin + '/api/portfolio/trend?range=1M')
     await button('1M').click()
     assert.equal((await changed).status(), 200)
@@ -313,6 +333,8 @@ for (const path of ['/client', '/']) {
     await close()
     await button('Filter').click()
     await page.locator('.popup').getByText('Crypto').click()
+    // Vue removes the outgoing keyed rows at the end of the leave phase.
+    await page.locator('tbody tr').nth(2).waitFor({ state: 'detached' })
     assert.equal(await page.locator('tbody tr').count(), 2)
     if (path === '/') {
       const params = new URL(page.url()).searchParams
@@ -336,7 +358,7 @@ for (const path of ['/client', '/']) {
     await close()
     await button('Watchlist').click()
     await page.locator('.data-status').waitFor({ state: 'detached' })
-    assert.equal(requests.at(-1), origin + '/api/portfolio/summary?page=Watchlist')
+    assert.equal(requests.at(-1), '/api/portfolio/summary?page=Watchlist')
     assert.doesNotMatch(await page.locator('tbody').innerText(), /NVDA/)
     await button('Add transaction').click()
     await page.getByLabel('Quantity').fill('10000000')
@@ -391,4 +413,97 @@ test('navigation displays new service data, cancels stale loads and recovers aft
   assert.equal(await page.locator('h1').innerText(), 'Watchlist')
   assert.equal(attempts, 2)
   assert.equal(await page.locator('.data-status').count(), 0)
+})
+
+for (const path of ['/?compare=AAPL,NVDA', '/client']) {
+  test('compare, reprice and filter without a data reload on ' + path, async t => {
+    const { page, button, requests, errors } = await openPortfolio(t, path)
+    const startup = requests.length
+    if (path === '/client') {
+      await button('Compare AAPL').click()
+      await button('Compare NVDA').click()
+    }
+    const slider = page.getByRole('slider', { name: /Price change/ })
+    const apple = page.getByRole('article', { name: 'AAPL' })
+    assert.equal(await slider.inputValue(), '5')
+    assert.match(await apple.innerText(), /\$205\.17 → \$215\.43/)
+    assert.equal(await button('Compare AAPL').getAttribute('aria-pressed'), 'true')
+    await button('Compare BTC').press('Space')
+    assert.ok(await button('Compare ETH').isDisabled())
+    assert.ok(await page.getByRole('dialog').isHidden())
+    await slider.press('Home')
+    assert.equal(await slider.inputValue(), '-20')
+    assert.match(await apple.innerText(), /\$205\.17 → \$164\.14/)
+    assert.match(await apple.innerText(), /−\$5252\.35/)
+    assert.equal(await page.locator('.balance-main').innerText(), '$125,733.36')
+    await button('Hide balances').click()
+    assert.match(await apple.innerText(), /Position change · •••/)
+    assert.doesNotMatch(await apple.innerText(), /5252/)
+    await button('Filter').click()
+    await page.locator('.popup').getByText('Crypto').click()
+    await button('Compare AAPL').waitFor({ state: 'detached' })
+    assert.equal(await page.locator('.projections article').count(), 3)
+    await button('Remove NVDA').click()
+    await button('Compare ETH').click()
+    assert.equal(await slider.inputValue(), '-20')
+    if (path !== '/client') {
+      assert.equal(new URL(page.url()).searchParams.get('compare'), 'AAPL,BTC,ETH')
+      await page.goBack()
+      await button('Remove ETH').waitFor({ state: 'detached' })
+      assert.ok(await button('Compare ETH').isEnabled())
+      await page.goForward()
+      await button('Remove ETH').waitFor()
+      assert.equal(await slider.inputValue(), '-20')
+    } else assert.equal(page.url(), origin + '/client')
+    await button('Clear all').click()
+    assert.ok(await slider.isHidden())
+    assert.ok(await button('Compare BTC').isEnabled())
+    assert.equal(new URL(page.url()).searchParams.has('compare'), false)
+    assert.equal(requests.length, startup)
+    assert.deepEqual(errors, [])
+  })
+}
+
+test('comparison reuses current positions after a sale, navigation and reload', async t => {
+  const { page, button, errors, settled } = await openPortfolio(t, '/holdings?compare=AAPL')
+  await page.locator('.asset').filter({ hasText: 'Apple Inc.' }).click()
+  await page.locator('.popup').getByText('Add transaction').click()
+  await page.getByLabel('Transaction type').selectOption('Sell')
+  for (const [qty, message] of [['129', /more than you hold/], ['0.0000001', /6 decimal places/]]) {
+    await page.getByLabel('Quantity').fill(qty)
+    await button('Save transaction').click()
+    assert.match(await page.getByRole('alert').innerText(), message)
+  }
+  await page.getByLabel('Quantity').fill('128')
+  await button('Save transaction').click()
+  await settled()
+  assert.match(await page.locator('tbody tr').first().innerText(), /Sell\s+128\s+\$205\.17\s+\$26,261\.76/)
+  await button('Holdings').click()
+  await settled()
+  assert.ok(await button('Compare AAPL').isHidden())
+  assert.match(await page.locator('.projections').innerText(), /No position/)
+  await button('Watchlist').click()
+  await settled()
+  assert.equal(await button('Compare AAPL').getAttribute('aria-pressed'), 'true')
+  await page.reload()
+  assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
+  assert.deepEqual(errors, [])
+})
+
+test('touch comparison controls stay reachable from small phones to desktop', async t => {
+  const { page, button, errors } = await openPortfolio(t, '/holdings?compare=AAPL,NVDA,BTC', {
+    hasTouch: true, reducedMotion: 'reduce', viewport: { width: 390, height: 844 },
+  })
+  for (const width of [320, 375, 381, 390, 430, 511, 600, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    assert.deepEqual(await page.evaluate(() =>
+      [document.documentElement, ...document.querySelectorAll('.v-table__wrapper, .projections, .scenario-head')]
+        .filter(el => el.scrollWidth > el.clientWidth).map(el => el.className)), [], 'overflow at ' + width)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button('Remove BTC').tap()
+  await button('Compare ETH').tap()
+  await button('Remove ETH').waitFor()
+  assert.equal(await button('Compare ETH').getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(errors, [])
 })

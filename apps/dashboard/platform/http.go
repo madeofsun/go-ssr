@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"slices"
 	"strings"
 
 	assets "vue-go-ssr/apps/dashboard"
@@ -72,6 +73,22 @@ func dashboard(load loader) (*http.ServeMux, error) {
 		}
 		state.Filter = filter
 		state.Hidden = query.Get("hidden") == "1"
+		// Selection belongs to this view. Never forward it to the service.
+		if query.Has("compare") {
+			symbols := strings.SplitN(query.Get("compare"), ",", 4)
+			if len(query["compare"]) != 1 || len(symbols) > 3 {
+				http.Error(w, "choose up to three assets", http.StatusBadRequest)
+				return
+			}
+			for i, symbol := range symbols {
+				if symbol == "" || slices.Contains(symbols[:i], symbol) || !slices.ContainsFunc(state.Positions,
+					func(p renderer.Position) bool { return p.Symbol == symbol }) {
+					http.Error(w, "unknown or duplicate asset", http.StatusBadRequest)
+					return
+				}
+			}
+			state.Compared = symbols
+		}
 		payload, err := json.Marshal(state)
 		if err != nil {
 			http.Error(w, "cannot prepare public state", 500)
