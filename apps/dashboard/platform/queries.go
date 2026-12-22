@@ -10,15 +10,15 @@ import (
 	"net/url"
 	"slices"
 
-	renderer "vue-go-ssr/apps/dashboard/dist-go"
+	"vue-go-ssr/apps/dashboard/dist-go"
 	"vue-go-ssr/go/data"
 )
 
 var pages = map[string]string{"/": "Overview", "/holdings": "Holdings", "/watchlist": "Watchlist", "/transactions": "Transactions"}
 
 func liveDashboard(client *data.Client) (http.Handler, error) {
-	mux, err := dashboardWithClient(func(ctx context.Context, q renderer.PortfolioQuery) (*renderer.Portfolio, error) {
-		return renderer.LoadDashboard(ctx, client, &q)
+	mux, err := dashboardWithClient(func(ctx context.Context, q vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
+		return vueApp.LoadDashboard(ctx, client, &q)
 	}, client)
 	if err != nil {
 		return nil, err
@@ -26,9 +26,9 @@ func liveDashboard(client *data.Client) (http.Handler, error) {
 	// The browser already runs the shared loader. Each endpoint forwards only
 	// its own typed query, never a second invocation of the whole loader.
 	api := queryAPI(client)
-	mux.HandleFunc(renderer.LoadSummaryPath, api)
-	mux.HandleFunc(renderer.LoadTrendPath, api)
-	mux.HandleFunc(renderer.LoadPortfolioPath, api)
+	mux.HandleFunc(vueApp.LoadSummaryPath, api)
+	mux.HandleFunc(vueApp.LoadTrendPath, api)
+	mux.HandleFunc(vueApp.LoadPortfolioPath, api)
 	return mux, nil
 }
 
@@ -75,39 +75,39 @@ func queryAPI(client *data.Client) http.HandlerFunc {
 		ctx := r.Context()
 		q := r.URL.Query()
 		page := q.Get("page")
-		if r.URL.Path != renderer.LoadTrendPath && !validPage(page) {
+		if r.URL.Path != vueApp.LoadTrendPath && !validPage(page) {
 			http.Error(w, "unknown page", http.StatusBadRequest)
 			return
 		}
 		var payload []byte
 		var err error
 		switch r.URL.Path {
-		case renderer.LoadSummaryPath:
-			var summary *renderer.PortfolioSummary
-			summary, err = renderer.LoadSummary(ctx, client, renderer.SummaryQuery{Page: page})
+		case vueApp.LoadSummaryPath:
+			var summary *vueApp.PortfolioSummary
+			summary, err = vueApp.LoadSummary(ctx, client, vueApp.SummaryQuery{Page: page})
 			if err == nil && summary.Page == page && len(summary.Positions) > 0 && len(summary.Assets) == len(summary.Positions) {
 				payload, err = json.Marshal(summary)
 			}
-		case renderer.LoadTrendPath:
+		case vueApp.LoadTrendPath:
 			period := q.Get("range")
 			if !validRange(period) {
 				http.Error(w, "unknown chart range", http.StatusBadRequest)
 				return
 			}
-			var trend *renderer.Trend
-			trend, err = renderer.LoadTrend(ctx, client, renderer.TrendQuery{Range: period})
+			var trend *vueApp.Trend
+			trend, err = vueApp.LoadTrend(ctx, client, vueApp.TrendQuery{Range: period})
 			if err == nil && trend.Range == period && len(trend.Samples) > 0 {
 				payload, err = json.Marshal(trend)
 			}
-		case renderer.LoadPortfolioPath:
+		case vueApp.LoadPortfolioPath:
 			// Keep the full snapshot API for callers outside the dashboard.
 			period, filter, ok := viewOptions(q)
 			if !ok {
 				http.Error(w, "unknown chart range or filter", http.StatusBadRequest)
 				return
 			}
-			var state *renderer.Portfolio
-			state, err = renderer.LoadPortfolio(ctx, client, renderer.PortfolioQuery{Page: page, Range: period})
+			var state *vueApp.Portfolio
+			state, err = vueApp.LoadPortfolio(ctx, client, vueApp.PortfolioQuery{Page: page, Range: period})
 			if err == nil && state.Page == page && state.Trend != nil && state.Trend.Range == period &&
 				len(state.Positions) > 0 && len(state.Assets) == len(state.Positions) && len(state.Trend.Samples) > 0 {
 				state.Filter = filter

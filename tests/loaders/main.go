@@ -15,7 +15,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	renderer "vue-go-ssr/apps/dashboard/dist-go"
+	"vue-go-ssr/apps/dashboard/dist-go"
 	"vue-go-ssr/apps/portfolio-service/platform/api"
 )
 
@@ -73,7 +73,7 @@ func main() {
 	fmt.Printf("Paired rounds: %d, %s warmup + %s measured per loader\n", *rounds, *warmup, *duration)
 	out := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(out, "Summary+chart\tWorkers\tLoader\tLoads total\tLoads/s\tp50 ms\tp95 ms\tp99 ms\tPeak HTTP\tSpeedup")
-	loaders := []loader{renderer.LoadDashboardSequential, renderer.LoadDashboard}
+	loaders := []loader{vueApp.LoadDashboardSequential, vueApp.LoadDashboard}
 	names := []string{"sequential", "parallel"}
 	for _, wait := range []delays{{}, {20 * time.Millisecond, 10 * time.Millisecond}} {
 		for _, n := range workers {

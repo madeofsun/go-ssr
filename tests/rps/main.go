@@ -14,12 +14,12 @@ import (
 	"sort"
 	"time"
 
-	renderer "vue-go-ssr/apps/playground/dist-go"
+	"vue-go-ssr/apps/playground/dist-go"
 	"vue-go-ssr/apps/playground/platform/render"
 )
 
 type page struct {
-	State renderer.ReadingList
+	State vueApp.ReadingList
 	Head  string
 	Tail  string
 }

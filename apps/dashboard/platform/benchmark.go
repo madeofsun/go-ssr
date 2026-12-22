@@ -9,7 +9,7 @@ import (
 	"log"
 	"os"
 
-	renderer "vue-go-ssr/apps/dashboard/dist-go"
+	"vue-go-ssr/apps/dashboard/dist-go"
 )
 
 // Keep the SSR benchmark symmetric. Neither timed server contacts the API.
@@ -20,11 +20,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	var fixture struct{ State renderer.Portfolio }
+	var fixture struct{ State vueApp.Portfolio }
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		log.Fatal(err)
 	}
-	handler, err := dashboard(func(_ context.Context, _ renderer.PortfolioQuery) (*renderer.Portfolio, error) {
+	handler, err := dashboard(func(_ context.Context, _ vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
 		state := fixture.State
 		return &state, nil
 	})

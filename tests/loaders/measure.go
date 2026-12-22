@@ -15,12 +15,12 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	renderer "vue-go-ssr/apps/dashboard/dist-go"
+	"vue-go-ssr/apps/dashboard/dist-go"
 	"vue-go-ssr/apps/dashboard/platform/render"
 	"vue-go-ssr/go/data"
 )
 
-type loader func(context.Context, *data.Client, *renderer.PortfolioQuery) (*renderer.Portfolio, error)
+type loader func(context.Context, *data.Client, *vueApp.PortfolioQuery) (*vueApp.Portfolio, error)
 
 type delays struct{ summary, chart time.Duration }
 
@@ -63,8 +63,8 @@ func (p *probe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.api.ServeHTTP(w, r)
 }
 
-func overview(ctx context.Context, client *data.Client, load loader) (*renderer.Portfolio, error) {
-	q := renderer.PortfolioQuery{Page: "Overview", Range: "6M"}
+func overview(ctx context.Context, client *data.Client, load loader) (*vueApp.Portfolio, error) {
+	q := vueApp.PortfolioQuery{Page: "Overview", Range: "6M"}
 	state, err := load(ctx, client, &q)
 	if err != nil {
 		return nil, err
@@ -84,11 +84,11 @@ func verify(api http.Handler) error {
 	if err != nil {
 		return err
 	}
-	a, err := overview(context.Background(), client, renderer.LoadDashboardSequential)
+	a, err := overview(context.Background(), client, vueApp.LoadDashboardSequential)
 	if err != nil {
 		return err
 	}
-	b, err := overview(context.Background(), client, renderer.LoadDashboard)
+	b, err := overview(context.Background(), client, vueApp.LoadDashboard)
 	if err != nil {
 		return err
 	}

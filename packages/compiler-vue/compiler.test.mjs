@@ -24,12 +24,13 @@ function generate(template) {
 
 test('only selected component entry points are exported from the Go package', () => {
   const go = compile({
-    packageName: 'renderer',
+    packageName: 'vueApp',
     components: {
       App: { filename: 'App.go.vue', source: '<template><Child/></template>', exported: true },
       Child: { filename: 'Child.go.vue', source: '<template><p>Child</p></template>' },
     },
   })
+  assert.match(go, /^package vueApp$/m)
   assert.match(go, /func RenderApp\(/)
   assert.match(go, /func renderChild\(/)
   assert.doesNotMatch(go, /func Render(?:Child|AppWith)/)

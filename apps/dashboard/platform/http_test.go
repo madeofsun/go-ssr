@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	renderer "vue-go-ssr/apps/dashboard/dist-go"
+	"vue-go-ssr/apps/dashboard/dist-go"
 	"vue-go-ssr/go/data"
 )
 
@@ -24,13 +24,13 @@ func TestIsolatedDashboardRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	var demo struct {
-		State  renderer.Portfolio
-		Trends map[string]*renderer.Trend
+		State  vueApp.Portfolio
+		Trends map[string]*vueApp.Trend
 	}
 	if err := json.Unmarshal(raw, &demo); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := dashboard(func(ctx context.Context, q renderer.PortfolioQuery) (*renderer.Portfolio, error) {
+	handler, err := dashboard(func(ctx context.Context, q vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
 		state := demo.State
 		state.Trend = demo.Trends[q.Range]
 		state.SelectedRange = q.Range
@@ -166,11 +166,11 @@ func TestServiceErrors(t *testing.T) {
 	} {
 		ctx, cancel := context.WithCancel(context.Background())
 		req := httptest.NewRequest("GET", "/", nil).WithContext(ctx)
-		h, err := dashboard(func(ctx context.Context, q renderer.PortfolioQuery) (*renderer.Portfolio, error) {
+		h, err := dashboard(func(ctx context.Context, q vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
 			if ctx != req.Context() {
 				t.Fatal("lost request context")
 			}
-			return &renderer.Portfolio{}, tc.err
+			return &vueApp.Portfolio{}, tc.err
 		})
 		if err != nil {
 			t.Fatal(err)

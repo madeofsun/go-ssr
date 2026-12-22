@@ -11,7 +11,7 @@ function component(filename) {
 
 runGenerator(() => {
   const go = compile({
-    packageName: 'renderer',
+    packageName: 'vueApp',
     modules: { 'src/reading.go.ts': source('src/reading.go.ts') },
     components: {
       App: { ...component('src/App.go.vue'), exported: true },

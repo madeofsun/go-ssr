@@ -25,7 +25,8 @@ at the project root so tools can discover it automatically.
 
 The [dashboard](apps/dashboard/dist-go/dashboard_gen.go) and
 [playground](apps/playground/dist-go/templates_gen.go) keep only generated Go sources
-in each project's `dist-go/` directory. Commit these files with their source.
+in each project's `dist-go/` directory. Both apps name their generated Go package
+`vueApp`. Commit these files with their source.
 Go request and rendering adapters live in `platform/render/`.
 Only the selected root component exports a Go render function.
 Vite writes browser and reference SSR bundles to `dist/client/` and
@@ -204,7 +205,7 @@ The [HTTP handler](apps/dashboard/platform/http.go) loads once before rendering
 with the incoming request context.
 
 ```go
-state, err := renderer.LoadDashboard(r.Context(), client, &renderer.PortfolioQuery{
+state, err := vueApp.LoadDashboard(r.Context(), client, &vueApp.PortfolioQuery{
     Page: "Overview", Range: "6M",
 })
 ```
@@ -713,7 +714,7 @@ use ordinary typed fields and JSON tags. Use [`ssr.UnmarshalFresh`](go/ssr/recor
 when decoding a new payload into a record, especially when reusing a destination.
 
 ```go
-var book renderer.Book
+var book vueApp.Book
 if err := ssr.UnmarshalFresh(data, &book); err != nil {
     return err
 }

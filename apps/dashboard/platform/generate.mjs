@@ -9,7 +9,7 @@ function component(name) {
 }
 runGenerator(() => {
   const go = compile({
-    packageName: 'renderer',
+    packageName: 'vueApp',
     modules: { 'src/portfolio.go.ts': read('src/portfolio.go.ts') },
     components: {
       Root: { ...component('Root'), exported: true },
