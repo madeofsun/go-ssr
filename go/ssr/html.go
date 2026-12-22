@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"vue-go-ssr/go/pinia"
+	"vue-go-ssr/go/router"
 )
 
 const (
@@ -18,6 +19,7 @@ const (
 type Buffer struct {
 	strings.Builder
 	Pinia pinia.Root
+	Route *router.Route
 	slotState
 	redirect *strings.Builder
 	targets  map[string][]string

@@ -6,19 +6,20 @@
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build --outDir dist/client --manifest && node ../../scripts/precompress.mjs",
     "build:server": "vite build --ssr platform/entry-server.ts --outDir dist/server",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "node platform/generate.mjs --types && vue-tsc --noEmit"
   },
   "dependencies": {
     "@vue-go/runtime": "workspace:*",
     "pinia": "4.1.1",
     "sirv": "^3.0.2",
-    "vue": "3.5.26"
+    "vue": "3.5.48",
+    "vue-router": "5.7.6"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^6.0.3",
+    "@vitejs/plugin-vue": "6.1.2",
     "@vue-go/compiler-vue": "workspace:*",
-    "typescript": "~5.9.3",
-    "vite": "^8.0.0",
-    "vue-tsc": "^3.2.0"
+    "typescript": "6.0.3",
+    "vite": "8.4.5",
+    "vue-tsc": "3.4.4"
   }
 }

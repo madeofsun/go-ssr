@@ -13,7 +13,11 @@ export function forms(value, imports) {
     throw new Error(`Unsupported form model type ${v.type}`)
   }
 
-  const option = node => node.type === 'NullLiteral' ? '"null"' : display(value(node), imports)
+  function option(node) {
+    if (node.type === 'NullLiteral') return '"null"'
+    if (node.type === 'Identifier' && node.name === 'undefined') return '"undefined"'
+    return display(value(node), imports)
+  }
 
   function flag(node) {
     if (calls(node, '_ssrLooseEqual')) {
@@ -36,9 +40,10 @@ export function forms(value, imports) {
     return expect(v, 'bool')
   }
 
-  function dynamic([kind, bound, choice]) {
+  function dynamic([kind, bound, choice, trueValue]) {
     const type = kind.type === 'NullLiteral' ? '""' : expect(value(kind), 'string')
-    return `out.DynamicModel(${type}, ${model(value(bound))}, ${option(choice)})`
+    const extra = trueValue ? `, ${option(trueValue)}` : ''
+    return `out.DynamicModel(${type}, ${model(value(bound))}, ${option(choice)}${extra})`
   }
 
   // A root input may inherit its type/value. Vue evaluates merged props once

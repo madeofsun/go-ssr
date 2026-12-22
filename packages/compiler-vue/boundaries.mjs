@@ -3,6 +3,7 @@ import { posix as path } from 'node:path'
 import { babelParse, parse } from 'vue/compiler-sfc'
 import { clientOnly, clientOnlyContent, invalidClientMacro, plainVue, widgetImport, misplacedWidget } from './client-only.mjs'
 import { checkPiniaImport, inspectStore, registerStore } from './pinia.mjs'
+import { readRoutes } from './router.mjs'
 import { projectBrowser } from './browser.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
 import { checkSharedOperation, setupEffects } from './safety.mjs'
@@ -70,7 +71,7 @@ export function checkEdge(filename, target, location, { resolved, browser, widge
   if (to !== 'shared' && to !== from) {
     fail(`${from} code cannot import ${to}-only module ${target}`)
   }
-  if (!browser && !resolved && nativeSource(filename) && !['vue', 'pinia', formatModule, dataModule, asyncModule, clientOnly, vuetifyModule].includes(target)) {
+  if (!browser && !resolved && nativeSource(filename) && !['vue', 'pinia', 'vue-router', formatModule, dataModule, asyncModule, clientOnly, vuetifyModule].includes(target)) {
     if (!target.startsWith('.')) {
       fail(`Unsupported import: shared dependency ${target} needs a paired Go implementation`)
     }
@@ -139,7 +140,7 @@ function inspectSource(filename, source, requiredExtension, graph) {
   const clientImports = new Set()
   let projection = { source }
   let clientContent = new Set()
-  let emits, emitUse, store
+  let emits, emitUse, store, routes
   if (vue) {
     const { descriptor, errors } = parse(source, { filename })
     if (errors.length) throw errors[0]
@@ -250,7 +251,10 @@ function inspectSource(filename, source, requiredExtension, graph) {
       clientContent = clientOnlyContent(program, template)
       visitTemplate(template.ast)
     }
-    if (filename.endsWith('.go.ts')) store = inspectStore(filename, program)
+    if (filename.endsWith('.go.ts')) {
+      routes = readRoutes(filename, program)
+      if (!routes) store = inspectStore(filename, program)
+    }
     if (setup || filename.endsWith('.go.ts')) {
       projection = projectBrowser(source, program, template, { setup, emits, forGo: !!requiredExtension, clientContent, store })
       graph?.inspect(filename, source, program, projection)
@@ -275,5 +279,5 @@ function inspectSource(filename, source, requiredExtension, graph) {
   }
   if (emitUse && !emits) throw failure(emitUse, 'emit requires a defineEmits declaration.', emitHint)
   if (store && graph) registerStore(graph.storeIDs, filename, store.id)
-  return { source: projection.source, clientSource: projection.clientSource ?? source, clientImports, store }
+  return { source: projection.source, clientSource: projection.clientSource ?? source, clientImports, store, routes }
 }

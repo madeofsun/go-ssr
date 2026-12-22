@@ -31,7 +31,7 @@ hot module replacement and Go build diagnostics.
 | 3 · Templates | Vue SSR transforms translated into Go, compiler rejection tests and HTTP benchmarks | [Template compiler](packages/compiler-vue/index.mjs), [RPS runner](tests/rps/bench.mjs) |
 | 4 · Setup and parity | Go structs from interfaces, typed setup locals, pure helpers and a broader comparison against Vue | [Setup compiler](packages/compiler-vue/setup.mjs), [generated Go](apps/playground/dist-go), [parity tests](packages/compiler-vue/ssr-parity.test.mjs) |
 | 5 · Component composition | Default and named slots, fallbacks, attribute inheritance and class and style merging | [Reading card](apps/playground/src/components/ReadingCard.go.vue), [slots](go/ssr/slots.go), [attributes](go/ssr/attrs.go), [hydration checks](tests/hydration.test.mjs) |
-| 6 · Forms and styling | Native form models, `v-show`, scoped style IDs and additional loop aliases | [Display settings](apps/playground/src/pages/ReadingListPage.go.vue), [form models](go/ssr/forms.go), [scope propagation](go/ssr/scope.go), [hydration checks](tests/hydration.test.mjs) |
+| 6 · Forms and styling | Native form models, `v-show`, scoped style IDs and additional loop aliases | [Display settings](apps/playground/src/pages/%5Bshelf%5D/index.go.vue), [form models](go/ssr/forms.go), [scope propagation](go/ssr/scope.go), [hydration checks](tests/hydration.test.mjs) |
 | 7 · Shared language and boundaries | Pointer-backed optional fields and nullable objects, deterministic number and UTC formatting, client-only fallbacks and module checks | [Value rules](README.md#missing-fields-and-null), [paired formatters](packages/runtime/format.mjs), [boundaries](packages/compiler-vue/boundaries.mjs), [Vite tests](apps/playground/platform/boundaries.test.mjs) |
 | 7.1 · Control-flow narrowing | Presence checks, branch-specific types, short-circuit conditions and inferred constant guards | [Guard rules](README.md#control-flow-narrowing), [compiler](packages/compiler-vue/flow.mjs), [rating example](apps/playground/src/components/BookRow.go.vue) |
 | 7.2 · Lazy initialization | Computed values cached on first use and a synchronous immediate watcher for empty refs | [Setup rules](README.md#lazy-computed-values-and-immediate-watchers), [runtime](go/ssr/values.go) |
@@ -61,13 +61,14 @@ Others still need explicit diagnostics.
 | Components | Imported components, finite `:is` choices including computed selectors, literal HTML tags, explicit props and single-root attribute inheritance | Arbitrary string lookup, raw VNodes, recursive component trees and general runtime prop resolution |
 | [Vuetify 4.4.1](README.md#native-vuetify-subset) | Named imports of `VBtn`, `VCard`, `VChip`, `VAvatar` and `VTable` with default slots | Fixed variants and theme, no native dialogs or arbitrary Vuetify props |
 | Slots | Default and static named slots, fallback content, conditional registration, forwarding, typed scoped slots, computed names, `v-for` slot declarations, record bindings, transition outlets and `v-if="$slots.name"` | Computed keys require a common props shape. Dynamic scoped outlets must be separate from static outlets |
-| Templates | Static text, escaped scalar interpolation and `v-text`, explicit `v-html` for trusted strings, direct SVG attribute names, nested and void elements, multiple roots, hydration markers | Array and object display, custom directives and full SVG or custom element semantics |
-| Attributes | Named bindings, boolean flags, ARIA, optional scalars, typed `v-bind="record"`, reserved key and ref omission, `inheritAttrs: false` and `v-bind="$attrs"` | Dynamic keys, individual `$attrs` reads and ambiguous optional overrides |
+| Templates | Static text, escaped scalar interpolation and `v-text`, explicit `v-html` for trusted strings, SVG attribute casing including merged attributes, nested and void elements, multiple roots, hydration markers | Array and object display, custom directives and full SVG or custom element semantics |
+| Attributes | Named bindings, boolean flags, enumerated `hidden`, ARIA, optional scalars, typed `v-bind="record"`, reserved key and ref omission, `inheritAttrs: false` and `v-bind="$attrs"` | Dynamic keys, individual `$attrs` reads and ambiguous optional overrides |
 | Class and style | Merged strings, literal arrays and objects, boolean class maps, numeric styles, camelCase keys and CSS custom properties | `className` is forbidden. Computed keys, arbitrary object expressions, full CSS parsing and style fallback arrays per property |
 | Branches and loops | Boolean branches, object and optional array presence checks, nested loops, integer literals, fragments, array indices, shallow record destructuring and value/key/index aliases on literal objects | Implicit optional scalar truthiness, dynamic object iteration, dynamic numeric ranges, string iteration, arbitrary iterables and nested destructuring |
 | Form models | Text inputs, textareas, radio buttons, checkboxes, single and multiple selects, dynamic input types and scalar choices | Component models, file inputs, object-valued choices, sets and arbitrary object spreads |
 | UI and CSS | Browser events, hydrated controls, `v-show`, `v-once`, simple `v-memo`, initial Transition, KeepAlive and static TransitionGroup markup, scoped styles, child root IDs forwarded `:slotted()` selectors and Teleport with separate target output | SFC CSS `v-bind()` is forbidden. Custom scope ID generation, dynamic group tags and automatic shell target discovery |
 | [Interactive shared components](README.md#browser-handlers-in-shared-components) | `const handler = $clientOnly(() => { ... })` for browser functions, variables inferred from use, typed `const emit = defineEmits<T>()`, event handlers, browser lifecycle hooks, browser-only imports and [hydrated counter](apps/playground/src/components/Counter.go.vue) | All project Vue components forbid `$emit`. Shared setup and render paths must still be safe for Go. A shared use keeps the entire variable declaration in SSR. General function-valued SSR props remain unsupported |
+| [Vue Router 5.7.6](README.md#playground-routing) | Playground only. Vue Router discovers `src/pages/**/*.go.vue` for Vite and Go. Nested layouts, folder indexes, ranked static, required, optional, repeatable and catch-all segments, generated route types, `props: true`, `RouterView`, named links, active classes and browser history | Navigation guards are next. Named views, lazy pages, custom path regexes, query-dependent rendering and custom link slots remain unsupported |
 | [Pinia stores](README.md#pinia-stores) | Setup Stores in `src/stores/*.go.ts`, `ref`, chained `computed` getters, `storeToRefs`, pre-render `initialize`, actions wrapped in `$clientOnly` and SSR hydration | One store per file. One shared loader per initializer. No Option Stores, render-time writes or subscriptions. Revisit plugins only on explicit request |
 | Props and setup | Type-only `defineProps`, inline records, named interfaces, `const`, typed empty refs, lazy `computed` and single-assignment immediate watchers | Runtime prop declarations, defaults, general prop coercion, destructuring, arbitrary watchers and general mutation during SSR |
 | Shared TypeScript | Typed functions, arrow functions, a return or early return, ternaries, arithmetic, templates, record filtering, string array `includes`, object and array spread | General control flow, arbitrary iterables, argument spread, mutable collections, arbitrary npm code, transitive imports and unrestricted JS coercion |
@@ -75,25 +76,25 @@ Others still need explicit diagnostics.
 | Boundaries | Shared `*.go.vue` components, plain `*.vue` subtrees under [ClientOnly](README.md#client-only-components), opt-in `*.go.ts` for TypeScript, shared, client and server import checks and paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
 | Requests | [Shared typed queries](README.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | GET only, fixed local API paths, required string parameters and named record responses. No writes or shared query cache |
 | Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, `Routine.sleep`, `Routine.withTimeout`, recovery, synchronous cleanup and typed top-level `await` under Suspense with [component error capture](README.md#component-error-capture) | Loader-to-loader calls stay in one module. Parallel tasks require static names. Task and timeout callbacks require zero-argument async arrows. No arbitrary throws, async cleanup, raw timers, server prefetch hooks, automatic sibling concurrency, arbitrary Vue error handlers or streaming |
-| Tooling | Production builds, type checks, generated-source consistency checks, local preview and benchmarks | Automatic module discovery, full source mapping, HMR and a development server |
+| Tooling | Production builds, type checks, generated-source consistency checks, local preview and benchmarks | Automatic discovery beyond playground pages, full source mapping, HMR and a development server |
 
 ## How we compare with Vue
 
-The [compatibility matrix](tests/vue-ssr.md) tracks all 301 test declarations in
-Vue 3.5.26's [SSR compiler](https://github.com/vuejs/core/tree/v3.5.26/packages/compiler-ssr/__tests__)
-and [server renderer](https://github.com/vuejs/core/tree/v3.5.26/packages/server-renderer/__tests__).
-Vue runs the [55 render tests](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L64-L66)
+The [compatibility matrix](tests/vue-ssr.md) tracks 456 cases, including individual rows of parameterized tests, in
+Vue 3.5.48's [SSR compiler](https://github.com/vuejs/core/tree/v3.5.48/packages/compiler-ssr/__tests__)
+and [server renderer](https://github.com/vuejs/core/tree/v3.5.48/packages/server-renderer/__tests__).
+Vue runs the [73 render tests](https://github.com/vuejs/core/blob/v3.5.48/packages/server-renderer/__tests__/render.spec.ts#L64-L66)
 in three modes. We count each once under `renderToString`. The two Node.js
 stream APIs, `renderToNodeStream` and `pipeToNodeWritable`, are out of scope.
-Their 110 repeat runs are omitted from all totals, including exclusions.
+Their 146 repeat runs are omitted from all totals, including exclusions.
 
 | Suite | Passing | Unsupported | Excluded | Total |
 | --- | ---: | ---: | ---: | ---: |
-| SSR compiler | 99 | 22 | 8 | 129 |
-| Server renderer | 78 | 38 | 56 | 172 |
-| **Total** | **177** | **60** | **64** | **301** |
+| SSR compiler | 117 | 34 | 19 | 170 |
+| Server renderer | 120 | 88 | 78 | 286 |
+| **Total** | **237** | **122** | **97** | **456** |
 
-Of the 237 cases we target, **177 pass (74.7%)**.
+Of the 359 cases we target, **237 pass (66.0%)**.
 
 - **Passing** requires a unique [local example](packages/compiler-vue/ssr-parity.test.mjs)
   with the same observable behavior. We compile the example to Go and compare
@@ -104,13 +105,17 @@ Of the 237 cases we target, **177 pass (74.7%)**.
   and dynamic tags. Only the static form passes today.
 - **Excluded** identifies behavior outside the native template compiler, such
   as handwritten JavaScript render functions, Vue's VNode API and Web Streams.
-  This also includes seven tests for SFC CSS `v-bind()` and one for `className`,
+  This also includes 15 tests for SFC CSS `v-bind()` and five for `className`,
   which shared templates forbid.
 
-Run `npm run test:parity` offline to validate the inventory and run **297 templates
-× 4 states = 1188 HTML comparisons**. The 177 mapped examples and 120 additional
+Run `npm run test:parity` offline to validate the inventory and run **359 templates
+× 4 states = 1436 HTML comparisons**. The 237 mapped examples and 122 additional
 regression examples use the same runner. The browser suite separately checks
-hydration on three playground fixtures from both servers.
+hydration on three playground fixtures from both servers, direct page loads,
+escaped book IDs, retained layout DOM, optional progress filters, hydrated
+404 pages, history navigation and Pinia state across routes. The separate
+[routing tests](apps/playground/platform/routing.test.mjs) compare native
+HTML with Vue SSR for nested outlets and competing route patterns.
 
 ### Dashboard integration trial
 
@@ -155,20 +160,23 @@ Root layout changes only require editing the Vue template and regenerating Go.
 
 #### Which Vue gaps matter for this pilot?
 
-Of the previous 77 unsupported cases, nine gained passing equivalents and
-eight became explicit exclusions. The table groups the remaining 60 by the work needed.
+Vue 3.5.48 added 155 tracked cases compared with 3.5.26. All 177 previously
+mapped examples still pass. Of the added cases, 60 have passing equivalents,
+62 remain unsupported and 33 fall outside the shared subset.
+The table groups all 122 unsupported cases by the work needed.
 The [matrix](tests/vue-ssr.md) lists each case and its reason.
 A route only needs the rows it exercises.
 
 | Remaining behavior | Cases | Decision and implementation work |
 | --- | ---: | --- |
-| Parallel component setup and error propagation | 2 | The native boundary handles rejected setup under nested Suspense. Automatic sibling scheduling and invoking both parent and app error handlers while retaining the failed child template remain open. |
-| Server prefetch hooks and reactive mutation | 11 | Prefer typed loaders and immutable snapshots. Porting these hooks would require invalidation and a model for writes during render. |
-| Scope IDs across VNodes, VNode component selection, async wrapper slot forwarding, VNode and streamed Teleports | 9 | Only needed for those rendering APIs. They need a VNode renderer, lazy component resolution or streaming target buffers. Imported SFCs and buffered Teleports cover this dashboard. |
-| Custom directives | 13 | Add paired Go directive hooks for a concrete use case. |
+| Parallel component setup and error propagation | 8 | The native boundary handles rejected setup under nested Suspense. Automatic sibling scheduling and invoking both parent and app error handlers while retaining the failed child template remain open. |
+| Server prefetch hooks and reactive mutation | 12 | Prefer typed loaders and immutable snapshots. Porting these hooks would require invalidation and a model for writes during render. |
+| Recursive scopes, VNodes, async wrapper slots and Teleports | 12 | Only needed for those rendering APIs. They need a VNode renderer, lazy component resolution or streaming target buffers. Imported SFCs and buffered Teleports cover this dashboard. |
+| Custom directives | 19 | Add paired Go directive hooks for a concrete use case. |
 | Compiler options, authored comments and whitespace | 9 | Keep the current Vite production settings. Other settings need matching compiler inputs and hydration fixtures on both sides. |
 | Dynamic TransitionGroup tags and scope | 3 | Use fixed tags. Dynamic tags require validation and scope propagation. |
-| Listeners, element bindings, forms, display, lists and custom elements | 13 | Audit actual templates. Add typed key checks, object equality, serializers, iteration rules or case-preserving attributes as required. Use explicit fields, scalar choices and arrays for now. |
+| Sets, nullable scalar models and array-valued `true-value` | 25 | Use array models with scalar choices. Shared data currently excludes Set and nullable scalars. |
+| Listeners, element bindings, other forms, slots, display, lists and custom elements | 34 | Audit actual templates. Add typed key checks, object equality, serializers, iteration rules or case-preserving attributes as required. Use explicit fields, scalar choices and arrays for now. |
 
 **P1** covers the compiled template paths above. Before a pilot, compare a real
 read-only route against Vue with empty, populated and failed responses, verify
@@ -191,7 +199,7 @@ when a route needs it and test it against its real Vue implementation.
 2. Run `npm run test:parity`. The check rejects missing rows, duplicate mappings,
    unknown template names, unreviewed cases and version mismatches.
 3. To verify the original specs, use a checkout or extracted archive of
-   [Vue core v3.5.26](https://github.com/vuejs/core/tree/v3.5.26) and run
+   [Vue core v3.5.48](https://github.com/vuejs/core/tree/v3.5.48) and run
    `npm run check:upstream -- /path/to/core`. The [indexer](packages/compiler-vue/upstream.mjs)
    reads the TypeScript source without executing it. It checks case names,
    locations, modes and a digest of every spec, including its assertions.

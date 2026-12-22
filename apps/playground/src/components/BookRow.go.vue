@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
 import type { Book } from '../core/reading.go'
 import { formatRating } from '../utils/format.go'
 
-defineProps<{ readonly book: Book; readonly position: number; readonly showAuthors: boolean }>()
+defineProps<{ readonly book: Book; readonly shelf: string; readonly position: number; readonly showAuthors: boolean }>()
 </script>
 
 <template>
   <li :data-id="book.id">
     <div>
-      <span class="position" v-if="position > 0">{{ position }}. </span><strong>{{ book.title }}</strong>
+      <span class="position" v-if="position > 0">{{ position }}. </span><strong><RouterLink :to="{ name: 'book', params: { shelf, id: book.id } }">{{ book.title }}</RouterLink></strong>
       <small v-show="showAuthors">{{ book.author ?? 'Anonymous' }}</small>
       <small v-if="book.rating !== undefined" class="rating">
         {{ formatRating(book.rating) }} / 5

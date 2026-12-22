@@ -12,10 +12,12 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
 	assets "vue-go-ssr/apps/playground"
+	"vue-go-ssr/apps/playground/dist-go"
 	core "vue-go-ssr/apps/playground/dist-go/core"
 	"vue-go-ssr/apps/playground/platform/render"
 	static "vue-go-ssr/go/assets"
@@ -49,6 +51,11 @@ func playground() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	type shelf struct {
+		state core.ReadingList
+		end   string
+	}
+	shelves := make(map[string]shelf, len(names))
 	for _, file := range names {
 		data, err := fixtures.Files.ReadFile(file)
 		if err != nil {
@@ -66,23 +73,36 @@ func playground() (http.Handler, error) {
 		}
 		end := middle + string(safeJSON) + beforeStores
 		name := strings.TrimSuffix(path.Base(file), ".json")
-		mux.HandleFunc("/"+name, func(w http.ResponseWriter, r *http.Request) {
-			html, stores := render.Page(state)
-			payload, err := json.Marshal(stores)
-			if err != nil {
-				http.Error(w, "cannot prepare store data", http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprint(w, head, html, end, string(payload), tail)
-		})
+		shelves[name] = shelf{state, end}
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
+		if r.URL.EscapedPath() == "/" {
+			http.Redirect(w, r, "/reading", http.StatusFound)
+			return
+		}
+		route := vueApp.MatchRoute(r.URL.EscapedPath())
+		if route == nil {
 			http.NotFound(w, r)
 			return
 		}
-		http.Redirect(w, r, "/reading", http.StatusFound)
+		data, ok := shelves[route.Params["shelf"]]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		html, stores := render.Page(data.state, route)
+		payload, err := json.Marshal(stores)
+		if err != nil {
+			http.Error(w, "cannot prepare store data", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		id, bookRoute := route.Params["id"]
+		missingBook := bookRoute && !slices.ContainsFunc(data.state.Books, func(b core.Book) bool { return b.ID == id })
+		if route.Name == "notFound" || missingBook {
+			w.WriteHeader(http.StatusNotFound)
+		}
+		fmt.Fprint(w, head, html, data.end, string(payload), tail)
 	})
 	return mux, nil
 }

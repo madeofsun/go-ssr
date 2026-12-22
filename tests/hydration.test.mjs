@@ -40,7 +40,7 @@ for (const { name, state } of cases) {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
 
-    await checkHydration(t, `http://127.0.0.1:${server.address().port}/`, state)
+    await checkHydration(t, `http://127.0.0.1:${server.address().port}/${name}`, state)
   })
 
   test(`Native SSR and hydration: ${name}`, async t => {
@@ -69,7 +69,8 @@ async function checkHydration(t, url, input) {
   })
   const response = await page.goto(url)
   assert.equal(response.status(), 200)
-  const html = await render(state)
+  await page.waitForFunction(() => !!document.querySelector('#app').__vue_app__)
+  const html = await render(state, new URL(url).pathname)
   assert.ok((await response.text()).includes(`<div id="app">${html}</div>`),
     'The HTTP response must contain the exact Vue SSR output')
   assert.equal(await page.evaluate(() => window.injected), undefined)
@@ -161,4 +162,91 @@ async function checkHydration(t, url, input) {
   }
   assert.equal(await output.textContent(), '5 sprints · 10 min')
   assert.deepEqual(issues, [])
+}
+
+for (const mode of ['Vue', 'Go']) {
+  test(`${mode} router deep links, history, escaped IDs and Pinia across pages`, async t => {
+    let origin = nativeURL
+    if (mode === 'Vue') {
+      const server = referenceServer(shelf => cases.find(c => c.name === shelf)?.state)
+      t.after(() => server.close())
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      origin = `http://127.0.0.1:${server.address().port}`
+    }
+    const page = await browser.newPage()
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    const issues = []
+    page.on('pageerror', e => issues.push(e.message))
+    const missing = '/reading/archive/a%2Fb/%3Cscript%3E'
+    page.on('console', m => {
+      if (m.location().url === origin + missing && m.text().includes('404')) return
+      if (['warning', 'error'].includes(m.type())) issues.push(m.text())
+    })
+    await page.addInitScript(() => document.addEventListener('readystatechange', () => {
+      if (document.readyState === 'interactive') window.heading = document.querySelector('h1')
+    }))
+    async function direct(path, title, status = 200) {
+      const response = await page.goto(origin + path)
+      assert.equal(response.status(), status)
+      const fixture = cases.find(c => c.name === path.split('/')[1])
+      const html = await render(publicState(fixture.state), path)
+      assert.ok((await response.text()).includes(`<div id="app">${html}</div>`), path)
+      await page.waitForFunction(() => !!document.querySelector('#app').__vue_app__)
+      assert.equal(await page.locator('h1').textContent(), title)
+      assert.ok(await page.evaluate(() => window.heading === document.querySelector('h1')))
+    }
+
+    await direct('/reading/progress/unread', 'Reading progress')
+    assert.equal(await page.locator('.summary li').count(), 2)
+    assert.equal(await page.locator('nav a').last().getAttribute('class'), 'router-link-active')
+    await page.getByText('Show finished books').click()
+    await page.waitForURL(origin + '/reading/progress')
+    assert.equal(await page.locator('.summary li').count(), 1)
+    await direct('/empty/progress', 'Reading progress')
+    await direct('/escaping/books/a%22&%3Cb', cases.find(c => c.name === 'escaping').state.books[0].title)
+    assert.equal(await page.evaluate(() => window.injected), undefined)
+    await direct('/reading/books/9007199254740993', 'The Left Hand of Darkness')
+    await page.evaluate(() => { window.libraryNav = document.querySelector('nav') })
+    const listLink = page.getByRole('link', { name: 'Reading list' })
+    assert.equal(await listLink.getAttribute('class'), 'router-link-active')
+    assert.equal(await listLink.getAttribute('aria-current'), null)
+    const sprints = page.locator('.counter output')
+    await page.getByRole('button', { name: 'Log 2 minutes' }).click()
+    await page.getByRole('link', { name: 'Progress' }).click()
+    await page.waitForURL(origin + '/reading/progress')
+    assert.equal(await page.locator('[aria-current="page"]').textContent(), 'Progress')
+    assert.equal(await page.locator('h2').first().textContent(), '1 of 3 books finished')
+    assert.equal(await sprints.textContent(), '1 sprint · 2 min')
+    await page.getByText('Show unread books').click()
+    await page.waitForURL(origin + '/reading/progress/unread')
+    assert.equal(await page.locator('.summary li').count(), 2)
+    assert.equal(await sprints.textContent(), '1 sprint · 2 min')
+    await page.goBack()
+    await page.waitForSelector('nav a[aria-current][href="/reading/progress"]')
+    await page.getByRole('link', { name: 'Pride & Prejudice' }).click()
+    await page.waitForURL(origin + '/reading/books/2')
+    assert.equal(await page.locator('h1').textContent(), 'Pride & Prejudice')
+    await page.goBack()
+    await page.waitForSelector('nav a[aria-current][href="/reading/progress"]')
+    await page.getByRole('link', { name: 'Reading list' }).click()
+    await page.locator('li strong a').first().click()
+    await page.waitForURL(origin + '/reading/books/9007199254740993')
+    assert.equal(await sprints.textContent(), '1 sprint · 2 min')
+    assert.ok(await page.evaluate(() => window.libraryNav === document.querySelector('nav')))
+    await page.reload()
+    assert.equal(await sprints.textContent(), '0 sprints · 0 min')
+    await direct(missing, 'Page not found', 404)
+    assert.equal(await page.locator('code').textContent(), '/reading/archive/a/b/<script>')
+    await page.getByText('Return to the reading list').click()
+    await page.waitForURL(origin + '/reading')
+    assert.equal(await page.locator('h1').textContent(), 'Reading list')
+    assert.deepEqual(issues, [])
+    for (const path of ['/unknown', '/reading/', '/reading/Progress', '/reading/books', '/reading/books/missing']) {
+      const response = await fetch(origin + path)
+      assert.equal(response.status, 404, path)
+      if (path.endsWith('missing')) assert.match(await response.text(), /Book not found/)
+    }
+  })
 }

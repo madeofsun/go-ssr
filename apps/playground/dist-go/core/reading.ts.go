@@ -55,6 +55,44 @@ func (v ReadingList) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(v))
 }
 
+type ShelfProps struct {
+	Shelf string `json:"shelf"`
+	Books []Book `json:"books"`
+}
+
+func (v *ShelfProps) UnmarshalJSON(data []byte) error {
+	return v.UnmarshalFreshJSON(data)
+}
+
+func (v *ShelfProps) UnmarshalFreshJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return fmt.Errorf("expected a ShelfProps object")
+	}
+	type plain ShelfProps
+	var next plain
+	in := struct {
+		*plain
+		Books ssr.ArrayInput[Book] `json:"books"`
+	}{plain: &next}
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	next.Books = in.Books
+	if next.Books == nil {
+		next.Books = []Book{}
+	}
+	*v = ShelfProps(next)
+	return nil
+}
+
+func (v ShelfProps) MarshalJSON() ([]byte, error) {
+	if v.Books == nil {
+		v.Books = []Book{}
+	}
+	type plain ShelfProps
+	return json.Marshal(plain(v))
+}
+
 func SharedVisibleBooks(argBooks []Book, argUnreadOnly bool) []Book {
 	if argUnreadOnly {
 		return ssr.Filter(argBooks, func(item2 *Book) bool { return !(item2.Read) })

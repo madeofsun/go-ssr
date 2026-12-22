@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"vue-go-ssr/apps/playground/dist-go"
 	core "vue-go-ssr/apps/playground/dist-go/core"
 	"vue-go-ssr/go/ssr"
 )
@@ -40,7 +41,7 @@ func TestRender(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := HTML(readList(t, file)); got != string(want) {
+			if got, _ := Page(readList(t, file), vueApp.MatchRoute("/"+name)); got != string(want) {
 				t.Errorf("Go:  %s\nVue: %s", got, want)
 			}
 		})

@@ -11,6 +11,9 @@
     "./ClientOnly.go.vue": "./ClientOnly.go.vue"
   },
   "dependencies": {
-    "vue": "3.5.26"
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
   }
 }

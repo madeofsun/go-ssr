@@ -8,7 +8,7 @@ import { cases } from './cases.mjs'
 
 for (const { name, state, expected } of cases) {
   test(`Vue SSR bytes: ${name}`, async () => {
-    assert.equal(await render(publicState(state)), readFileSync(expected, 'utf8'))
+    assert.equal(await render(publicState(state), '/' + name), readFileSync(expected, 'utf8'))
   })
 }
 

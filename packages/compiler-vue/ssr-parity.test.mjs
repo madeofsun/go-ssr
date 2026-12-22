@@ -15,7 +15,61 @@ import { compile } from './index.mjs'
 import { checkMatrix } from './upstream.mjs'
 import * as formats from '../runtime/format.mjs'
 
+// Exercise each of Vue's checkbox compilation paths against the same
+// models. Array membership takes precedence over a scalar true-value.
+const checkboxes = {}
+for (const [mode, input] of Object.entries({
+  Root: 'type="checkbox"',
+  Nested: 'type="checkbox"',
+  Dynamic: `:type="'checkbox'"`,
+  Spread: `v-bind="{ type: 'checkbox' }"`,
+})) {
+  for (const [name, model, truth] of [
+    ['Mismatch', 'choice', "'yes'"], ['False', 'enabled', 'false'], ['Zero', 'count', '0'],
+    ['Empty', 'choice', 'empty'], ['Undefined', 'enabled', 'undefined'],
+    ['Loose', 'count', "'0'"], ['Array', 'numbers', "'yes'"],
+  ]) {
+    const field = `<input ${input} value="1" v-model="${model}" :true-value="${truth}">`
+    checkboxes[`Checkbox${mode}${name}`] = mode === 'Root' ? field : `<div>${field}</div>`
+  }
+}
+
 const examples = {
+  ...checkboxes,
+  SlotKeyedRepeated: '<TwinBox><template v-for="name in labels" #[name]><LabelBox :key="name" :label="name"/></template></TwinBox>',
+  StyleVendorPrefixes: `<section :style="{WebkitLineClamp: 3, MozAppearance: 'none', msOverflowStyle: 'auto'}"/>`,
+  CheckboxOverride: '<TruthBox :label="choice" true-value="no" :checked="true"/>',
+  CheckboxRootScalar: '<input type="checkbox" v-model="choice" true-value="yes" false-value="no">',
+  CheckboxMergedTruth: `<div><input v-model="choice" type="checkbox" true-value="no" v-bind="{ 'true-value': 'yes' }"></div>`,
+  CheckboxPresence: '<div><input type="checkbox" v-model="enabled"><input type="checkbox" v-model="enabled" :true-value="undefined"></div>',
+  CheckboxLiteralTruth: '<div><input :type="kind" v-model="choice" true-value="yes"></div>',
+  CheckboxBoundTruth: '<div><input :type="kind" v-model="choice" :true-value="text"></div>',
+  CheckboxAbsentTruth: '<div><input :type="kind" v-model="enabled" :true-value="undefined"></div>',
+  CheckboxInherited: '<CheckBox :checked="enabled" type="checkbox" true-value="false"/>',
+  SvgMerged: '<div><svg :viewBox="text" v-bind="{preserveAspectRatio: choice}"/></div>',
+  SvgTitle: '<svg><title v-bind="{customName: choice}">{{ text }}</title></svg>',
+  SvgInherited: '<IconBox :viewBox="text" :preserveAspectRatio="choice" aria-hidden="true"/>',
+  SvgPathChild: '<svg><PathBox stroke-width="1"/></svg>',
+  TitleBoolean: '<title v-bind="{itemScope: enabled}">{{ text }}</title>',
+  HiddenDirect: `<div><b :hidden="enabled"/><i :hidden="count"/><p :hidden="'until-found'"/></div>`,
+  HiddenMerged: `<div :hidden="enabled"><p :hidden="flag"/><b :hidden="amount"/><i :hidden="empty"/><span :hidden="'until-found'"/></div>`,
+  MediaBoolean: '<video :disablepictureinpicture="enabled" :disableremoteplayback="enabled"/>',
+  VideoInline: '<video :playsinline="enabled"/>',
+  FileDirectory: '<input type="file" :webkitdirectory="enabled">',
+  StaticChildStyle: '<LabelBox :label="text" style="padding: 0; color: navy"/>',
+  StaticElementStyle: '<div><span style="display: flex; padding: 2px">{{ text }}</span></div>',
+  StaticStyleEscape: '<div><p style="font-family: &quot;A &amp; B&quot;"/></div>',
+  StaticAfterBound: `<div><b :style="{color: choice}" style="color: navy; padding: 0"/></div>`,
+  StaticRootStyle: '<section style="color: navy; margin: 0"/>',
+  StaticSharedStyle: '<StyleBox :enabled="enabled" style="padding: 4px"/>',
+  StaticStyleBranches: '<StyleBox :enabled="enabled" class="theme"/>',
+  StaticLabelFor: '<div><label htmlFor="book">Title</label></div>',
+  StaticOutputFor: '<div><output htmlFor="book">{{ text }}</output></div>',
+  StaticFormCharset: '<div><form acceptCharset="utf-8"/></div>',
+  StaticMetaEquiv: '<div><meta httpEquiv="refresh"/></div>',
+  StaticDivFor: '<div><div htmlFor="book"/></div>',
+  StaticBareFor: '<div><label for htmlFor="book"/></div>',
+  EmptyRange: '<ol><li v-for="i in 0">{{ i }}</li></ol>',
   AsyncSetup: '<div><AsyncBox :label="text"/></div>',
   AsyncPortal: '<AsyncPortalBox :label="text"/>',
   AsyncSuspense: '<Suspense><AsyncBox :label="text"/><template #fallback>loading</template></Suspense>',
@@ -429,6 +483,11 @@ const children = {
     script: "import PanelBox from './PanelBox.go.vue'",
   },
   SlotCheck: { template: '<div><aside v-if="$slots.extra"><slot name="extra"/></aside></div>' },
+  TruthBox: { props: ['label'], script: 'defineProps<{label:string}>()', template: '<input type="checkbox" v-model="label" true-value="yes">' },
+  IconBox: { template: '<svg viewBox="0 0 16 16"><path d="M1 1"/></svg>' },
+  PathBox: { template: '<path :pathLength="12"/>' },
+  StyleBox: { props: ['enabled'], script: 'defineProps<{enabled:boolean}>()',
+    template: '<p v-if="enabled" style="font-size: 15px; margin: 0"/><span v-else style="font-size: 12px"/>' },
   ManualBox: { inheritAttrs: false, template: '<div><span class="inner" v-bind="$attrs"/></div>' },
   SplitBox: { template: '<header>First</header><footer>Last</footer>' },
   OrderBox: { inheritAttrs: false, template: '<p v-bind="$attrs" title="local" class="inner" style="color:blue"/>' },

@@ -1,6 +1,6 @@
 # Vue SSR in native Go
 
-The playground serves the same Vue client from two SSR implementations. Vue 3.5.26
+The playground serves the same Vue client from two SSR implementations. Vue 3.5.48
 provides the reference in Node. The [compiler](packages/compiler-vue)
 generates [native Go types and functions](apps/playground/dist-go)
 from the [shared reading-list UI](apps/playground/src). The binary embeds the
@@ -27,7 +27,7 @@ at the project root so tools can discover it automatically.
 
 Both frontends start their shared component tree at `src/App.go.vue`.
 The [playground app](apps/playground/src/App.go.vue) passes its books to the
-reading list. The [dashboard app](apps/dashboard/src/App.go.vue) hosts the
+active [route](#playground-routing). The [dashboard app](apps/dashboard/src/App.go.vue) hosts the
 dashboard page, refresh status and browser dialogs. Both the browser and
 server use that same root component. Use `.go.vue` for shared components
 and plain `.vue` for [browser-only components](#client-only-components) inside
@@ -35,14 +35,15 @@ and plain `.vue` for [browser-only components](#client-only-components) inside
 
 | Location | Responsibility | Example |
 | --- | --- | --- |
-| `pages/` | Compose a complete screen | [ReadingListPage.go.vue](apps/playground/src/pages/ReadingListPage.go.vue) |
+| `pages/` | Compose a complete screen | [index.go.vue](apps/playground/src/pages/%5Bshelf%5D/index.go.vue) |
 | `components/` | Render parts of a screen, including client-only widgets | [AssetRows.go.vue](apps/dashboard/src/components/AssetRows.go.vue) |
 | `stores/` | Share Pinia state across components | [counter.go.ts](apps/playground/src/stores/counter.go.ts), [portfolio.go.ts](apps/dashboard/src/stores/portfolio.go.ts) |
 | `composables/` | Keep Vue composables that use reactivity or lifecycle hooks | [useNavigation.client.ts](apps/dashboard/src/composables/useNavigation.client.ts), [useChartTooltip.client.ts](apps/dashboard/src/composables/useChartTooltip.client.ts) |
 | `core/` | Define domain models, queries and loaders | [portfolio.go.ts](apps/dashboard/src/core/portfolio.go.ts) |
 | `utils/` | Format values and build display data | [format.go.ts](apps/playground/src/utils/format.go.ts), [portfolioView.ts](apps/dashboard/src/utils/portfolioView.ts) |
 
-Register native inputs in each project's `platform/generate.mjs`. The
+The playground discovers all `src/pages/**/*.go.vue` files automatically.
+Register other native inputs in each project's `platform/generate.mjs`. The
 [dashboard](apps/dashboard/dist-go) and [playground](apps/playground/dist-go)
 mirror registered sources in `dist-go/`. For example, `src/pages/Dashboard.go.vue`
 produces [dist-go/pages/Dashboard.vue.go](apps/dashboard/dist-go/pages/Dashboard.vue.go).
@@ -63,7 +64,9 @@ remain in the workspace `go/` and `packages/`.
 ## Run
 
 The module requires Go 1.26.0 or later and selects Go 1.27.5 as the
-preferred toolchain. `.nvmrc` selects Node 26.15.1.
+preferred toolchain. `.nvmrc` selects Node 26.15.1. Both apps use Vue 3.5.48,
+Pinia 4.1.1, Vite 8.4.5 and TypeScript 6.0.3. Keep the compiler and runtime
+on the same Vue and TypeScript versions so pnpm resolves one Vue build.
 With nvm installed, run `nvm use` in the workspace root before
 running npm scripts. Check the active versions with `go version` and
 `node --version`. Use a POSIX shell and install dependencies from the lockfile once.
@@ -90,6 +93,85 @@ The Go preview loads embedded public JSON at startup and renders fresh HTML for
 each request. Run `npm run build:go` to regenerate the Go code, build the browser
 bundle and compile the binary. Run `npm run build` for the Vite reference builds.
 There is no watch server.
+
+## Playground routing
+
+The playground uses Vue Router 5.7.6. Click a book title, log a reading sprint,
+then select **Progress** and **Show unread books**. The shelf layout stays
+mounted and the Pinia counter keeps its value across navigation and Back.
+A full reload starts a fresh store. Try [unread books](http://127.0.0.1:4174/reading/progress/unread)
+or [an unknown page](http://127.0.0.1:4174/reading/archive/missing) directly.
+
+The [Vue Router file-based routing plugin](https://router.vuejs.org/file-based-routing/)
+discovers the [playground pages](apps/playground/src/pages). A page beside a
+folder of the same name is its layout. Each layout can render another
+`<RouterView>`, including through a child component. Folders without a layout
+do not consume an outlet. An index page fills the outlet at the parent's URL.
+An unmatched outlet renders Vue's empty comment.
+
+| File under `src/pages/` | Purpose | Example |
+| --- | --- | --- |
+| [`[shelf].go.vue`](apps/playground/src/pages/%5Bshelf%5D.go.vue) | Shelf layout with shared navigation | All shelf pages |
+| [`[shelf]/index.go.vue`](apps/playground/src/pages/%5Bshelf%5D/index.go.vue) | Default child | `/reading` |
+| [`[shelf]/progress/[[section]].go.vue`](apps/playground/src/pages/%5Bshelf%5D/progress/%5B%5Bsection%5D%5D.go.vue) | Optional filter | `/reading/progress` or `/reading/progress/unread` |
+| [`[shelf]/books/[id].go.vue`](apps/playground/src/pages/%5Bshelf%5D/books/%5Bid%5D.go.vue) | Required book ID | `/reading/books/2` |
+| [`[shelf]/[...path].go.vue`](apps/playground/src/pages/%5Bshelf%5D/%5B...path%5D.go.vue) | Catch-all with an interactive 404 page | `/reading/archive/missing` |
+
+Add a page under `src/pages/[shelf]/` and run `npm run generate`. The URL comes
+from the filename. An optional [route block](https://router.vuejs.org/file-based-routing/extending-routes.html)
+can give links a short, stable name and pass URL parameters into `defineProps`.
+For example, the book page declares the following block.
+
+```vue
+<route lang="json">
+{"name": "book", "props": true}
+</route>
+```
+
+[App.go.vue](apps/playground/src/App.go.vue) passes `books` to the shelf
+layout, which forwards it to the child outlet. With `props: true` the
+component also receives the current location's params. On a layout this can
+include child params. Undeclared attributes follow normal Vue inheritance.
+
+| Segment | Example prop | Native Go type |
+| --- | --- | --- |
+| `[id]` | `id: string` | `string` |
+| `[[section]]` | `section?: string` | `*string` |
+| `[...path]` or `[[...path]]` | `path: string` or `path?: string` | `string` or `*string` |
+| `[ids]+` or `[[ids]]+` | `ids: readonly string[]` or `ids?: readonly string[]` | `[]string` or `*[]string` |
+| `[...parts]+` or `[[...parts]]+` | `parts: readonly string[]` or `parts?: readonly string[]` | `[]string` or `*[]string` |
+
+Omitted optional params are `undefined` in Vue and `nil` in Go. A scalar
+catch-all captures the entire suffix, including slashes. Repeatable params
+split on raw slashes before decoding, so `a%2Fb/c` becomes `['a/b', 'c']`.
+The required scalar catch-all can capture the empty string after a slash.
+
+[BookRow.go.vue](apps/playground/src/components/BookRow.go.vue) links to a book
+with `:to="{ name: 'book', params: { shelf, id: book.id } }"`. Named links
+inherit required params and optional parent params. An explicit `null` in
+the destination clears an optional param. The shelf index link stays active
+on descendant pages. Only an exact match gets `aria-current="page"`.
+
+- [Routing configuration](apps/playground/platform/routing.mjs) drives both
+  Vite's `vue-router/auto-routes` and the standalone Go generator. Builds and
+  `npm run typecheck` generate route types in `dist/typed-router.d.ts`.
+  `npm run check:generated` checks for stale Go files without writing output.
+- The [compiler](packages/compiler-vue/router.mjs) uses Vue Router's matcher
+  at build time for route ranking and path expressions. The [generated Go table](apps/playground/dist-go/router.go)
+  compiles these expressions once at startup. Requests run entirely in Go.
+  Matching is case-sensitive and strict about trailing slashes.
+- The playground HTTP handlers choose a fixture by shelf. Unknown shelves and
+  books return 404. The catch-all under a known shelf also returns 404 with
+  the layout and working links. Other applications can choose a different
+  HTTP status for a catch-all. `/` redirects to `/reading`.
+- The [Node reference](apps/playground/platform/entry-server.ts) uses fresh memory
+  history for each request. The [browser](apps/playground/platform/entry-client.ts)
+  waits for the initial route before hydrating with web history.
+- Use one default outlet per layout depth and whole path segments. Named views,
+  custom regular expressions, lazy pages, query-driven rendering, custom
+  link slots and navigation guards are outside the current native subset.
+
+The dashboard keeps its own navigation and has no Vue Router dependency.
 
 ## Embedded browser assets
 
@@ -694,7 +776,7 @@ Regular TypeScript files and browser handlers can use JavaScript APIs and Vite t
 
 Use a store when multiple components need the same state. For example, the
 [playground counter](apps/playground/src/components/Counter.go.vue) logs
-two minutes and the [reading page](apps/playground/src/pages/ReadingListPage.go.vue)
+two minutes and the [reading page](apps/playground/src/pages/%5Bshelf%5D/index.go.vue)
 updates its progress bar. Both call `useCounterStore()`. The parent keeps
 its display settings local.
 
@@ -1054,13 +1136,13 @@ build outputs. They are not a sandbox for third-party packages.
 Use a [browser handler](#browser-handlers-in-shared-components) in a shared
 component when its initial HTML should render on the server. For a component
 that only runs after mount, write ordinary Vue in a plain `.vue` file. The
-[reading list](apps/playground/src/pages/ReadingListPage.go.vue) imports
+[reading list](apps/playground/src/pages/%5Bshelf%5D/index.go.vue) imports
 [PrintList.vue](apps/playground/src/components/PrintList.vue) this way.
 
 ```vue
 <script setup lang="ts">
 import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
-import PrintList from '../components/PrintList.vue'
+import PrintList from '../../components/PrintList.vue'
 
 defineProps<{ listTitle: string }>()
 </script>
@@ -1160,7 +1242,7 @@ or `v-model`. A missing optional string renders empty content.
   unknown destinations before sending the page.
 
 - [ReadingCard.go.vue](apps/playground/src/components/ReadingCard.go.vue) renders the default slot
-  and two named slots. [ReadingListPage.go.vue](apps/playground/src/pages/ReadingListPage.go.vue) supplies the list,
+  and two named slots. [index.go.vue](apps/playground/src/pages/%5Bshelf%5D/index.go.vue) supplies the list,
   heading and filter button. Slot expressions use the parent's bindings. Use
   `<template #actions v-if="enabled">` to conditionally provide a slot or
   `v-if="$slots.actions"` to check its presence. An unscoped outlet may select
@@ -1194,14 +1276,14 @@ or `v-model`. A missing optional string renders empty content.
 
 ## What must match
 
-- [ReadingListPage.go.vue](apps/playground/src/pages/ReadingListPage.go.vue) uses typed props, a computed list,
+- [index.go.vue](apps/playground/src/pages/%5Bshelf%5D/index.go.vue) uses typed props, a computed list,
   a nested component, conditional content and a client-side filter. The Go version
   renders the initial unfiltered state. Vue takes over interactivity in the browser.
 - [Compiler tests](packages/compiler-vue/compiler.test.mjs) build and run a separate
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
-  Go HTML and Teleport targets with Vue 3.5.26 for 297 templates across four input states.
+  Go HTML and Teleport targets with Vue 3.5.48 for 359 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify
   the inventory against a Vue checkout or update it for a new release.

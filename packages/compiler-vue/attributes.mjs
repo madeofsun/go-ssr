@@ -2,7 +2,7 @@ import { isBooleanAttr, propsToAttrMap } from '@vue/shared'
 import { condition, display, expect, expression } from './expressions.mjs'
 import { branch } from './flow.mjs'
 import { forms } from './forms.mjs'
-import { field, isLiteral, optionalScalar } from './types.mjs'
+import { baseType, field, isLiteral, optionalScalar } from './types.mjs'
 import { recordFields } from './spread.mjs'
 
 const quote = JSON.stringify
@@ -130,7 +130,7 @@ export function attributes(scope, models, imports) {
 
   function entry(key, expr, inSlot) {
     const name = attrName(key)
-    const prefix = `Name: ${quote(name)}`
+    const prefix = `Name: ${quote(name)}` + (key === name ? '' : `, Original: ${quote(key)}`)
     if (name === 'class') return `{${prefix}, Value: ${classes(expr)}}`
     if (name === 'style') {
       const css = style(expr)
@@ -146,7 +146,14 @@ export function attributes(scope, models, imports) {
     }
     const v = value(expr)
     if (isLiteral(v.type)) return `{${prefix}, Omit: true}`
-    if (optionalScalar(v.type)) return `ssr.OptionalAttr(${quote(name)}, ${v.code})`
+    if (name === 'hidden' && ['bool', 'int', 'float64'].includes(baseType(v.type))) {
+      const omit = optionalScalar(v.type) ? `!ssr.OptionalTruthy(${v.code})` : `!ssr.Truthy(${v.code})`
+      return `{${prefix}, Omit: ${omit}}`
+    }
+    if (optionalScalar(v.type)) {
+      const attr = `ssr.OptionalAttr(${quote(name)}, ${v.code})`
+      return key === name ? attr : `${attr}.WithName(${quote(key)})`
+    }
     return `{${prefix}, Value: ${display(v, imports)}}`
   }
 

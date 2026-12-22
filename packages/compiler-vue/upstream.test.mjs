@@ -49,6 +49,18 @@ test('inventory skips only Node stream modes and reopens changed specs even when
   const changed = refresh(discover(root), matrix)
   assert.match(changed, /compile` \| Review/)
   assert.throws(() => checkMatrix([], changed), /Unreviewed case/)
+  spec('compiler-ssr', `
+    describe.each([['root', 1], ['nested', 2]])('checkbox %s', () => {
+      test.each([false, null, '', undefined])('value %j', () => {})
+    })
+    describe.skipIf(!global.gc)('watch', () => {
+      it('cleanup', () => {})
+    })
+  `)
+  assert.deepEqual(discover(root).filter(c => c.path.startsWith('compiler-')).map(c => c.title), [
+    ...['root', 'nested'].flatMap(mode => ['false', 'null', '""', 'undefined'].map(value => `checkbox ${mode} › value ${value}`)),
+    'watch › cleanup',
+  ])
   spec('compiler-ssr', "test.each([])('compile', () => {})")
   assert.throws(() => discover(root), /Review test format/)
 })

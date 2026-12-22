@@ -50,13 +50,14 @@ export function vueGoBoundaries() {
       const file = local(id)
       if (!file || id.includes('?') || !/\.(?:vue|[cm]?[jt]s)$/.test(file)) return
       checkTarget(id)
-      const { source, clientSource, clientImports: browserDeps, store } = checkSource(file, code, undefined, graph)
+      const { source, clientSource, clientImports: browserDeps, store, routes } = checkSource(file, code, undefined, graph)
       if (target === 'client') clientImports.set(file, browserDeps)
       const input = target === 'client' ? clientSource : source
       if (file.endsWith('.go.vue')) {
+        // Vue Router may inject parameter types even on otherwise untouched pages.
+        originals.set(file, code)
         const transformed = transformSetup(file, source, input)
         if (transformed || input !== code) {
-          originals.set(file, code)
           return transformed ?? { code: input, map: null }
         }
       }
@@ -67,7 +68,7 @@ export function vueGoBoundaries() {
           edits.call(store.initialize.call)
           return edits.result()
         }
-        if (store) return input !== code ? { code: input, map: null } : undefined
+        if (store || routes) return input !== code ? { code: input, map: null } : undefined
         return transformLoaders(file, source, input) ?? (input !== code ? { code: input, map: null } : undefined)
       }
     },

@@ -7,10 +7,40 @@ import "strings"
 type Attrs []Attribute
 
 type Attribute struct {
-	Name  string
-	Value string
-	Style Style
-	Omit  bool
+	Name     string
+	Original string // Preserve the original spelling until an SVG outlet is known.
+	Value    string
+	Style    Style
+	Omit     bool
+}
+
+func (a Attribute) WithName(original string) Attribute {
+	a.Original = original
+	return a
+}
+
+// Attributes may have passed through a component before the compiler
+// learns that the target element is in the SVG namespace.
+func SVGAttrs(attrs Attrs) Attrs {
+	var result Attrs
+	for i, a := range attrs {
+		if a.Original != "" {
+			if result == nil {
+				result = append(Attrs(nil), attrs...)
+			}
+			result[i].Name = a.Original
+		}
+	}
+	if result != nil {
+		return result
+	}
+	return attrs
+}
+
+func Truthy[T formScalar](value T) bool { return Scalar(value).truthy }
+
+func OptionalTruthy[T formScalar](value *T) bool {
+	return value != nil && Truthy(*value)
 }
 
 func OptionalAttr[T formScalar](name string, value *T) Attribute {
@@ -175,6 +205,17 @@ func ParseStyle(css string) Style {
 	return result
 }
 
+// Vue adds a leading hyphen to webkit-, moz- and ms- after hyphenation.
+func vendorProperty(name string) bool {
+	for _, prefix := range []string{"webkit", "moz", "ms"} {
+		n := len(prefix)
+		if len(name) > n && strings.EqualFold(name[:n], prefix) && (name[n] == '-' || name[n] >= 'A' && name[n] <= 'Z') {
+			return true
+		}
+	}
+	return false
+}
+
 func (s Style) String() string {
 	var b strings.Builder
 	size := 0
@@ -191,6 +232,9 @@ func (s Style) String() string {
 		if strings.HasPrefix(p.Name, "--") {
 			b.WriteString(p.Name)
 		} else {
+			if vendorProperty(p.Name) {
+				b.WriteByte('-')
+			}
 			for i, r := range p.Name {
 				if r >= 'A' && r <= 'Z' {
 					if i > 0 && p.Name[i-1] != '-' {

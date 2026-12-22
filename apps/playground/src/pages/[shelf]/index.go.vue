@@ -1,14 +1,18 @@
+<route lang="json">
+{"name": "list", "props": true}
+</route>
+
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useCounterStore } from '../stores/counter.go'
+import { useCounterStore } from '../../stores/counter.go'
 import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
-import PrintList from '../components/PrintList.vue'
-import BookRow from '../components/BookRow.go.vue'
-import Counter from '../components/Counter.go.vue'
-import ReadingCard from '../components/ReadingCard.go.vue'
-import { visibleBooks, type ReadingList } from '../core/reading.go'
+import PrintList from '../../components/PrintList.vue'
+import BookRow from '../../components/BookRow.go.vue'
+import Counter from '../../components/Counter.go.vue'
+import ReadingCard from '../../components/ReadingCard.go.vue'
+import { visibleBooks, type ShelfProps } from '../../core/reading.go'
 
-const props = defineProps<ReadingList>()
+const props = defineProps<ShelfProps>()
 const unreadOnly = ref(false)
 const listTitle = ref('Reading list')
 const showAuthors = ref(true)
@@ -51,7 +55,7 @@ const counter = useCounterStore()
     <ul>
       <BookRow
         v-for="(book, i) in books" :key="book.id" :book="book"
-        :position="numbering === 'numbered' ? i + 1 : 0" :show-authors="showAuthors"
+        :shelf="props.shelf" :position="numbering === 'numbered' ? i + 1 : 0" :show-authors="showAuthors"
       />
     </ul>
     <p v-if="books.length === 0">No books to show.</p>

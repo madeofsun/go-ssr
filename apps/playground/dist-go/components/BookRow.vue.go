@@ -9,11 +9,13 @@ import (
 	"fmt"
 	view1 "vue-go-ssr/apps/playground/dist-go/core"
 	view2 "vue-go-ssr/apps/playground/dist-go/utils"
+	"vue-go-ssr/go/router"
 	"vue-go-ssr/go/ssr"
 )
 
 type BookRowProps struct {
 	Book        *view1.Book `json:"book"`
+	Shelf       string      `json:"shelf"`
 	Position    float64     `json:"position"`
 	ShowAuthors bool        `json:"showAuthors"`
 }
@@ -53,23 +55,30 @@ func renderBookRow(out *ssr.Buffer, props *BookRowProps) {
 func RenderBookRowWith(out *ssr.Buffer, props *BookRowProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	out.WriteString("<li")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "data-id", Value: props.Book.ID}}, attrs), scopeIDs)
-	out.WriteString(" data-v-3d9327e5><div data-v-3d9327e5>")
+	out.WriteString(" data-v-4c7139a2><div data-v-4c7139a2>")
 	if props.Position > float64(0) {
-		out.WriteString("<span class=\"position\" data-v-3d9327e5>")
+		out.WriteString("<span class=\"position\" data-v-4c7139a2>")
 		out.Text(ssr.NumberString(props.Position))
 		out.WriteString(". </span>")
 	} else {
 		out.WriteString("<!---->")
 	}
-	out.WriteString("<strong data-v-3d9327e5>")
-	out.Text(props.Book.Title)
+	var slot0 func(string)
+	out.WriteString("<strong data-v-4c7139a2>")
+	slot0 = func(slotScope string) {
+		out.SlotContent()
+		out.Text(props.Book.Title)
+	}
+	out.RouterLink("book", router.Params{"shelf": {props.Shelf}, "id": {props.Book.ID}}, ssr.Slots{
+		{Name: "default", Render: slot0},
+	}, ssr.Scope{Owner: "data-v-4c7139a2"})
 	out.WriteString("</strong><small style=\"")
 	out.Text(ssr.Show(props.ShowAuthors).String())
-	out.WriteString("\" data-v-3d9327e5>")
+	out.WriteString("\" data-v-4c7139a2>")
 	out.Text(ssr.Coalesce(props.Book.Author, func() string { return "Anonymous" }))
 	out.WriteString("</small>")
 	if props.Book.Rating != nil {
-		out.WriteString("<small class=\"rating\" data-v-3d9327e5>")
+		out.WriteString("<small class=\"rating\" data-v-4c7139a2>")
 		out.Text(view2.SharedFormatRating(*props.Book.Rating))
 		out.WriteString(" / 5 </small>")
 	} else {
@@ -77,7 +86,7 @@ func RenderBookRowWith(out *ssr.Buffer, props *BookRowProps, attrs ssr.Attrs, sl
 	}
 	out.WriteString("</div>")
 	if props.Book.Read {
-		out.WriteString("<span data-v-3d9327e5>Read</span>")
+		out.WriteString("<span data-v-4c7139a2>Read</span>")
 	} else {
 		out.WriteString("<!---->")
 	}

@@ -1,6 +1,7 @@
 import { posix as path } from 'node:path'
 import { babelParse, MagicString, parse } from 'vue/compiler-sfc'
 import { condition, expect, expression, field, goType, resultBody } from './expressions.mjs'
+import { bindOutlets, routeTable } from './router.mjs'
 import { bindStore, compileStore, storeRefs } from './pinia.mjs'
 import { member } from './flow.mjs'
 import { union, isLiteral, isOptional } from './types.mjs'
@@ -294,6 +295,12 @@ function readImport(node, env) {
     }
     check(spec.type === 'ImportSpecifier', 'Expected named imports')
     const symbol = spec.imported.name
+    if (source === 'vue-router') {
+      check(env.routes && !typeOnly && name === symbol && ['RouterLink', 'RouterView'].includes(name) && !env.components[name],
+        'Import RouterLink or RouterView directly and register a route table', spec)
+      env.router.add(name)
+      continue
+    }
     if (source === 'pinia') {
       check(!typeOnly && symbol === 'storeToRefs', 'Import storeToRefs from pinia in shared setup', spec)
       env.apis.set(name, symbol)
@@ -519,16 +526,27 @@ function setupDeclaration(node, env) {
   env.members.set(name, binding)
 }
 
-export function prepareScripts(components, modules, models, imports) {
+export function prepareScripts(components, modules, models, imports, routes) {
   const files = new Map()
   const shared = new Map()
   const common = { imports, functions: new Set(), modules: shared }
+  if (routes) {
+    const unit = sourceFile(models)
+    files.set('src/pages', unit)
+    imports.add('vue-go-ssr/go/router')
+    unit.declarations.push(routeTable(routes, components))
+  }
   const stores = [], graph = boundaryGraph()
   for (const [file, original] of Object.entries(modules)) {
-    const { source, store } = checkSource(file, original, 'ts', graph)
+    const { source, store, routes: records } = checkSource(file, original, 'ts', graph)
     const unit = sourceFile(models)
     files.set(file, unit)
-    if (store) stores.push({ file, source, store, unit })
+    if (records) {
+      if (routes) throw new Error('Register only one route table')
+      routes = records
+      imports.add('vue-go-ssr/go/router')
+      unit.declarations.push(routeTable(routes, components))
+    } else if (store) stores.push({ file, source, store, unit })
     else shared.set(file, sharedModule(file, source, { ...common, ...unit }))
   }
   for (const { file, source, store, unit } of stores) {
@@ -553,7 +571,7 @@ export function prepareScripts(components, modules, models, imports) {
     const env = {
       ...common, ...unit, name, filename: spec.filename, components, modules: shared,
       types: new Map(), scope: new Map(), members: new Map(), apis: new Map(),
-      children: new Set(), vuetify: new Set(), selectors: new Map(), locals: [],
+      routes, router: new Set(), children: new Set(), vuetify: new Set(), selectors: new Map(), locals: [],
     }
     const statements = script(setup.content, setup.loc.start)
     env.capture = setupEffects(statements).capture
@@ -565,7 +583,8 @@ export function prepareScripts(components, modules, models, imports) {
       }, node)
     }
     const { props, members, locals, children, inheritAttrs, vuetify } = env
-    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { props, members, locals, children, inheritAttrs, vuetify, clientOnly: env.clientOnly, selectors: env.selectors, async: env.async, capture: env.capture?.code } }
+    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { routes, router: env.router, props, members, locals, children, inheritAttrs, vuetify, clientOnly: env.clientOnly, selectors: env.selectors, async: env.async, capture: env.capture?.code } }
   }
+  if (routes) bindOutlets(routes, prepared)
   return { files, prepared }
 }

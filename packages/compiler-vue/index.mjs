@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { SourceMapConsumer } from 'source-map-js'
 import { babelParse, compileTemplate, parse } from 'vue/compiler-sfc'
 import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
-import { isBooleanAttr, camelize } from '@vue/shared'
+import { isBooleanAttr, isSVGTag, camelize } from '@vue/shared'
 import { attributes, attrName, properties } from './attributes.mjs'
 import { forms } from './forms.mjs'
 import { allows, baseType, isArray, isLiteral, isOptional, optionalScalar } from './types.mjs'
@@ -14,10 +14,12 @@ import { prepareScripts } from './setup.mjs'
 import { condition, display, expect, expression, field } from './expressions.mjs'
 import { branch } from './flow.mjs'
 import { recordFields } from './spread.mjs'
+import { linkProps, paramType, viewCases } from './router.mjs'
 import { slotBindings, slotContract } from './slots.mjs'
 import { vuetifyProps } from './vuetify.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
 import { generatedBanner, splitFiles } from './output.mjs'
+export { fileRoutes } from './router.mjs'
 export { writeGenerated } from './output.mjs'
 export { CompilerDiagnostic, formatDiagnostic, runGenerator } from './diagnostics.mjs'
 export { vueGoBoundaries } from './vite.mjs'
@@ -212,7 +214,7 @@ function component(name, spec, components, models, imports, resolve) {
 
   // Vue only inserts _attrs at fallthrough roots. Explicit $attrs works
   // independently of inheritAttrs and preserves its position in v-bind.
-  function inputs(node, scope, target, direct = false) {
+  function inputs(node, scope, target, direct = false, routeParams) {
     const required = new Map(Object.entries(target ? components[target].bindings : {}))
     const args = new Map()
     scope = new Map(scope)
@@ -237,6 +239,9 @@ function component(name, spec, components, models, imports, resolve) {
         for (const [key, expr] of expand(group, scope, bindings)) {
           current = expr
           const prop = camelize(key)
+          if (routeParams && (prop === 'name' || prop === 'route')) {
+            throw new Error('Named RouterView outlets and route overrides are unsupported')
+          }
           if (prop === 'className') throw new Error('Use class or :class instead of className')
           if (target && required.has(prop)) {
             const type = required.get(prop)
@@ -256,6 +261,29 @@ function component(name, spec, components, models, imports, resolve) {
         for (const code of overwritten) emit(`_ = ${code}`)
       }
       if (part !== 'nil') inherited = inherited === 'nil' ? part : `ssr.MergeAttrs(${inherited}, ${part})`
+    }
+    const fallthrough = []
+    for (const param of routeParams ?? []) {
+      const key = param.name
+      if (args.has(key)) continue // RouterView attributes override route props.
+      const type = paramType(param)
+      const code = param.optional
+        ? `out.Route.${param.repeatable ? 'OptionalList' : 'Optional'}(${quote(key)})`
+        : `out.Route.${param.repeatable ? 'Lists' : 'Params'}[${quote(key)}]`
+      if (required.has(key)) {
+        args.set(key, expect({ type, code }, required.get(key)))
+      } else if (components[target].setup?.inheritAttrs !== false) {
+        // Undeclared params on layouts fall through to the root element.
+        // Vue's SSR attribute renderer omits array values.
+        if (param.repeatable) continue
+        const binding = Symbol(key)
+        scope.set(binding, { type, code })
+        fallthrough.push([key, { type: 'Identifier', name: binding }])
+      }
+    }
+    if (fallthrough.length) {
+      const routeAttrs = attrs.local(fallthrough)
+      inherited = inherited === 'nil' ? routeAttrs : `ssr.MergeAttrs(${routeAttrs}, ${inherited})`
     }
     const missing = [...required.keys()].filter(k => !args.has(k) && !allows(required.get(k), 'undefined'))
     if (missing.length) throw new Error(`Missing props for ${target}: ${missing.join(', ')}`)
@@ -314,10 +342,15 @@ function component(name, spec, components, models, imports, resolve) {
       }
       return
     }
-    if (calls(node, '_ssrRenderAttrs') && (!second || second.value === 'textarea')) {
+    if (calls(node, '_ssrRenderDynamicAttr') && arg.value === 'hidden') {
+      const attrs = attributes(scope, models, imports).local([['hidden', second]])
+      return emit(`out.Attrs(${attrs})`)
+    }
+    const svg = second?.type === 'StringLiteral' && isSVGTag(second.value)
+    if (calls(node, '_ssrRenderAttrs') && (!second || svg || second.value === 'textarea')) {
       // Vue reads the merged value again for textarea content. Evaluate
       // the bindings once, including fallthrough and optional record keys.
-      if (second && arg.type === 'AssignmentExpression' && arg.operator === '=' && temps.has(arg.left.name)) {
+      if (second?.value === 'textarea' && arg.type === 'AssignmentExpression' && arg.operator === '=' && temps.has(arg.left.name)) {
         const { inherited } = inputs(arg.right, scope)
         textareas.add(arg.left.name)
         emit(`var ${arg.left.name} ssr.Attrs = ${inherited}`)
@@ -327,9 +360,11 @@ function component(name, spec, components, models, imports, resolve) {
         const attrs = form.merged(arg, temps, n => inputs(n, scope).inherited)
         return emit(`out.Attrs(${attrs})`)
       }
-      const { inherited, trailingScope } = inputs(arg, scope, null, !second)
+      const textarea = second?.value === 'textarea'
+      const { inherited: raw, trailingScope } = inputs(arg, scope, null, !textarea)
+      const inherited = svg ? `ssr.SVGAttrs(${raw})` : raw
       if (trailingScope) return emit(`out.RootAttrs(${inherited}, scopeIDs)`)
-      return emit(`out.${second ? 'TextareaAttrs' : 'Attrs'}(${inherited})`)
+      return emit(`out.${textarea ? 'TextareaAttrs' : 'Attrs'}(${inherited})`)
     }
     throw new Error(`Unsupported SSR binding: ${node.callee?.name ?? node.type}`)
   }
@@ -449,11 +484,28 @@ function component(name, spec, components, models, imports, resolve) {
     emit('})')
   }
 
-  function child(node, scope, selected) {
+  function child(node, scope, selected, routeParams) {
     const [ref, props, slots, parent, slotted] = node.arguments
     const target = selected ?? children.get(ref.name)
     if (!target || !identifier(parent, '_parent') || (slotted && !(slotDepth && identifier(slotted, '_scopeId')))) {
       throw new Error('Expected a static component')
+    }
+    const ids = [scopeID && 'Owner: ' + quote(scopeID), slotted && 'Slotted: slotScope'].filter(Boolean)
+    if (setup?.router.has(target)) {
+      if (target === 'RouterView') {
+        if (slots.type !== 'NullLiteral') throw new Error('RouterView slots are unsupported')
+        emit('switch out.Route.Name {')
+        for (const group of viewCases(setup.routes, setup.outlets)) {
+          emit(`case ${group.names.map(quote).join(', ')}:`)
+          child(node, scope, group.component, group.params)
+        }
+        emit('default: out.WriteString("<!---->")')
+        return emit('}')
+      }
+      const [destination, params] = linkProps(setup.routes, setup.outlets, props, slots, (expr, type) =>
+        expect(expression(expr, scope, models, imports, false, baseType(type)), type))
+      const provided = slotTable(slots, scope, slotContract(target, models))
+      return emit(`out.RouterLink(${destination}, ${params}, ${provided}, ssr.Scope{${ids.join(', ')}})`)
     }
     if (target === 'ClientOnly' && setup?.clientOnly) {
       // Its browser content has already been removed. Emit the fallback here
@@ -469,14 +521,13 @@ function component(name, spec, components, models, imports, resolve) {
       imports.add('vue-go-ssr/go/vuetify')
       return emit(`vuetify.${target}(out, ${quote(variant)}, ${attrs}, ${provided})`)
     }
-    const { args, inherited } = inputs(props, scope, target)
+    const { args, inherited } = inputs(props, scope, target, false, routeParams)
     const childComponent = resolve(target)
     if (!suspenseDepth && childComponent.needsSuspense) needsSuspense = true
     const provided = slotTable(slots, scope, childComponent.contract)
     const childSetup = components[target].setup
     const type = childSetup ? childSetup.props?.replace(/^\*/, '&') : target + 'Bindings'
     const input = type ? `, ${type}{${args.join(', ')}}` : ''
-    const ids = [scopeID && 'Owner: ' + quote(scopeID), slotted && 'Slotted: slotScope'].filter(Boolean)
     emit(`render${target}With(out${input}, ${inherited}, ${provided}, ssr.Scope{${ids.join(', ')}})`)
   }
 
@@ -638,7 +689,7 @@ function component(name, spec, components, models, imports, resolve) {
         const { id, init } = node.declarations[0]
         if (!calls(init, '_resolveComponent')) throw new Error('Unsupported SSR declaration')
         const target = init.arguments[0].value
-        const external = setup?.vuetify.has(target) || (target === 'ClientOnly' && setup?.clientOnly)
+        const external = setup?.router.has(target) || setup?.vuetify.has(target) || (target === 'ClientOnly' && setup?.clientOnly)
         if (!external && (!Object.hasOwn(components, target) || (setup && !setup.children.has(target)))) {
           throw new Error(`Unknown component ${target}`)
         }
@@ -709,10 +760,16 @@ function component(name, spec, components, models, imports, resolve) {
   return { code: lines.join('\n'), contract, needsSuspense }
 }
 
-function lower({ records = {}, components = {}, modules = {} }) {
+function lower({ records = {}, components = {}, modules = {}, pages }) {
+  if (pages) {
+    for (const name of Object.keys(pages.components)) {
+      if (Object.hasOwn(components, name)) throw new Error(`Conflicting page component ${name}`)
+    }
+    components = { ...components, ...pages.components }
+  }
   const imports = new Set()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))
-  const { files, prepared } = prepareScripts(components, modules, models, imports)
+  const { files, prepared } = prepareScripts(components, modules, models, imports, pages?.routes)
   for (const [name, spec] of Object.entries(prepared)) {
     if (!spec.setup) models.set(name + 'Bindings', spec.bindings)
   }

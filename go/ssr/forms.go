@@ -66,20 +66,23 @@ func (m FormModel) Matches(value string) bool {
 	return false
 }
 
-func (m FormModel) Checked(value string) bool {
+func (m FormModel) Checked(value string, trueValue ...string) bool {
 	if m.choices != nil {
 		return m.Matches(value)
+	}
+	if len(trueValue) > 0 {
+		return m.Matches(trueValue[0])
 	}
 	return m.truthy
 }
 
 // DynamicModel writes a direct binding. Empty text values keep their quotes.
-func (b *Buffer) DynamicModel(kind string, model FormModel, value string) {
+func (b *Buffer) DynamicModel(kind string, model FormModel, value string, trueValue ...string) {
 	switch kind {
 	case "radio":
 		b.BoolAttr("checked", model.Matches(value))
 	case "checkbox":
-		b.BoolAttr("checked", model.Checked(value))
+		b.BoolAttr("checked", model.Checked(value, trueValue...))
 	default:
 		if model.choices == nil {
 			b.Attr("value", model.text)
@@ -88,10 +91,18 @@ func (b *Buffer) DynamicModel(kind string, model FormModel, value string) {
 }
 
 // ModelAttrs applies Vue's dynamic model props after merging inherited attrs.
-// A negative radio or checkbox result contributes no additional property.
+// An unchecked checkbox overrides an inherited checked, unlike a radio.
 func ModelAttrs(attrs Attrs, model FormModel) Attrs {
 	kind, value := "", "undefined"
+	var trueValue []string
 	for _, a := range attrs {
+		if a.Name == "true-value" {
+			text := a.Value
+			if a.Omit {
+				text = "undefined"
+			}
+			trueValue = []string{text}
+		}
 		if a.Omit {
 			continue
 		}
@@ -108,9 +119,7 @@ func ModelAttrs(attrs Attrs, model FormModel) Attrs {
 			return attrs
 		}
 	case "checkbox":
-		if !model.Checked(value) {
-			return attrs
-		}
+		return MergeAttrs(attrs, Attrs{{Name: "checked", Omit: !model.Checked(value, trueValue...)}})
 	default:
 		return MergeAttrs(attrs, Attrs{{Name: "value", Value: model.text, Omit: model.choices != nil}})
 	}
