@@ -109,7 +109,7 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
       }
       if (node.object.type === 'MemberExpression' && !node.object.computed &&
           node.object.object.name === '_ctx' && node.object.property.name === '$slots') {
-        return { type: 'bool', code: `(slots.Get(${JSON.stringify(key)}) != nil)` }
+        return { type: 'bool', code: `slots.Has(${JSON.stringify(key)})` }
       }
       const local = node.object.type === 'Identifier' && scope.get(node.object.name)
       if (local?.ref && key === 'value') {
@@ -160,6 +160,15 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         imports.add('errors')
         const kind = fn.property.name === 'isCancelled' ? 'Canceled' : 'DeadlineExceeded'
         return { type: 'bool', code: `errors.Is(${error.code}, context.${kind})` }
+      }
+      if (fn.type === 'MemberExpression' && !fn.computed && fn.property.name === 'includes') {
+        const list = sub(fn.object)
+        if (list.type !== '[]string' || node.typeParameters || node.arguments.length !== 1) {
+          throw new Error('includes requires a string array and one string argument')
+        }
+        const item = expect(sub(node.arguments[0]), 'string')
+        imports.add('slices')
+        return { type: 'bool', code: `slices.Contains(${list.code}, ${item})` }
       }
       if (fn.type === 'MemberExpression' && !fn.computed && fn.property.name === 'filter') {
         const list = sub(fn.object)

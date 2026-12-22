@@ -796,8 +796,15 @@ and raw HTML fail generation.
   and two named slots. [App.go.vue](apps/playground/src/App.go.vue) supplies the list,
   heading and filter button. Slot expressions use the parent's bindings. Use
   `<template #actions v-if="enabled">` to conditionally provide a slot or
-  `v-if="$slots.actions"` to check its presence. Names must be static. Scoped
-  slot props are unsupported.
+  `v-if="$slots.actions"` to check its presence. An unscoped outlet may select
+  a declared slot with a string expression in `:name`.
+- Pass data from a child with `<slot name="row" :asset="asset" :index="i"/>`.
+  The parent can read `#row="props"` or destructure `#row="{ asset: item, index }"`.
+  The [compiler](packages/compiler-vue/slots.mjs) infers a typed Go callback
+  per scoped slot. Use static names, explicit fields in a consistent order
+  and a single shape per slot. Nested patterns, defaults and rest are unsupported.
+  A string array can test selection with `selected.includes(item.symbol)` using
+  the one-argument form.
 - The [slot runtime](go/ssr/slots.go) preserves Vue's fragment comments. Missing
   slots and comment-only branches select fallback content. A standalone
   interpolation that produces an empty string still supplies content.
@@ -823,7 +830,7 @@ and raw HTML fail generation.
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
-  Go HTML with Vue 3.5.26 for 227 templates across four input states.
+  Go HTML with Vue 3.5.26 for 240 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify
   the inventory against a Vue checkout or update it for a new release.

@@ -196,6 +196,19 @@ const examples = {
   SlotsNamedOutlet: '<NamedBox><template #title>{{ text }}</template></NamedBox>',
   SlotsFallback: '<FallbackBox :label="text"/>',
   SlotsForwardEmpty: '<PlainForward/>',
+  SlotsProps: '<MessageBox v-slot="{ msg }">{{ msg + text }}</MessageBox>',
+  SlotsNestedProps: '<div>parent<MessageBox v-slot="{ msg }"><span>{{ msg }}</span></MessageBox></div>',
+  SlotsNamedProps: '<NumberBox><template #foo="{ p, bar }">{{ p }} / {{ bar }}</template></NumberBox>',
+  SlotsDynamicOutlet: '<ChoiceBox :choice="other"><template #Updated>selected</template></ChoiceBox>',
+  SlotsRecord: '<RowBox :rows="rows" v-slot="{ row: entry, index }">{{ index }}: {{ entry.title }} {{ text }}</RowBox>',
+  SlotsSelection: '<RowBox :rows="rows" v-slot="{ row }"><i :aria-pressed="labels.includes(row.title)">{{ row.title }}</i></RowBox>',
+  ArrayContains: '<p>{{ labels.includes("red") }} {{ labels.includes("") }} {{ ["β"].includes("β") }}</p>',
+  SlotsObject: '<RowBox :rows="rows" v-slot="data"><b v-if="data.row.active">{{ data.row.title }} {{ data.index }}</b></RowBox>',
+  SlotsIgnoreProps: '<MessageBox>static</MessageBox>',
+  SlotsScopedFallback: '<RowBox :rows="rows"/><MessageBox/>',
+  SlotsPropsConditional: '<MessageBox><template v-if="enabled" #default="{ msg }">{{ msg }}</template><template #heading>Head</template></MessageBox>',
+  SlotsShadow: '<RowBox :rows="rows" v-slot="{ row, index }"><RowBox :rows="rows" v-slot="{ row: inner }">{{ index }} {{ row.title }} {{ inner.title }}</RowBox></RowBox>',
+  ScopeSlotProps: '<ScopeMessage v-slot="{ msg: text }"><b>{{ text }}</b></ScopeMessage>',
 
   // Inheritance
   InheritanceBasic: '<PanelBox id="parent" class="incoming" :data-count="count" :title="note"/>',
@@ -273,6 +286,13 @@ const examples = {
 
 // Each pair shares a template. Vue receives runtime props, Go receives typed SFCs.
 const children = {
+  MessageBox: { template: '<div class="child"><slot name="heading"/><slot msg="from slot">missing</slot><b v-if="$slots.default">set</b></div>' },
+  ScopeMessage: { template: '<div><slot msg="scoped"/></div>' },
+  NumberBox: { template: '<slot name="foo" :p="1" bar="2"/>' },
+  ChoiceBox: { props: ['choice'], script: "import type { Other } from './data.go'; defineProps<{choice: Other}>()",
+    template: '<slot :name="choice.title">fallback</slot>' },
+  RowBox: { props: ['rows'], script: "import type { Row } from './data.go'; defineProps<{rows: Row[]}>()",
+    template: '<ul><li v-for="(row,index) in rows"><slot :row="row" :index="index">empty</slot></li></ul>' },
   ListGroup: { template: '<TransitionGroup tag="ul" class="list"><li key="row">row</li></TransitionGroup>' },
   BoundBox: { props: ['obj'], script: 'interface Classes { class: string }; defineProps<{obj: Classes}>()',
     template: '<div v-bind="obj"/>' },
@@ -383,7 +403,7 @@ before(async () => {
   try {
     for (const [name, spec] of Object.entries(components)) {
       if (!name.startsWith('Scope') && name !== 'SlottedBox') continue
-      const slotted = ['SlottedBox', 'ScopedForward'].includes(name)
+      const slotted = ['SlottedBox', 'ScopedForward', 'ScopeMessage'].includes(name)
       spec.source += `<style scoped>${slotted ? ':slotted(b)' : 'div'} { color: red }</style>`
       const id = hash('sha256', spec.filename + spec.source).slice(0, 8)
       const template = children[name]?.template ?? examples[name]

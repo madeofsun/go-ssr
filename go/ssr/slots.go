@@ -11,6 +11,17 @@ type Slot struct {
 	Render func(string)
 }
 
+func (s Slots) Has(name string) bool { return s.Get(name) != nil }
+
+// BindSlot keeps a scoped callback typed until the outlet supplies its props.
+// A missing callback must still trigger the ordinary fallback.
+func BindSlot[T any](render func(string, T), props T) func(string) {
+	if render == nil {
+		return nil
+	}
+	return func(scope string) { render(scope, props) }
+}
+
 func (s Slots) Get(name string) func(string) {
 	for _, slot := range s {
 		if slot.Name == name {

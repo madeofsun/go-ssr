@@ -14,6 +14,7 @@ import { prepareScripts } from './setup.mjs'
 import { condition, display, expect, expression, field } from './expressions.mjs'
 import { branch } from './flow.mjs'
 import { localRecords, recordFields } from './spread.mjs'
+import { slotBindings, slotContract } from './slots.mjs'
 import { vuetifyProps } from './vuetify.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
 export { CompilerDiagnostic, formatDiagnostic, runGenerator } from './diagnostics.mjs'
@@ -52,8 +53,8 @@ function checkTemplate(node) {
       if (!/^[\w$]+(\.[\w$]+)*$/.test(prop.exp?.content ?? '')) fail('Expected a simple v-model field path')
     }
     if (prop.name === 'show' && (prop.arg || prop.modifiers.length)) fail('Expected plain v-show')
-    if (prop.name === 'slot' && (prop.exp?.content || (prop.arg && !prop.arg.isStatic))) {
-      fail('Expected a static slot name without slot props')
+    if (prop.name === 'slot' && prop.arg && !prop.arg.isStatic) {
+      fail('Expected a static slot name')
     }
     if (prop.name === 'bind') {
       if (['TransitionGroup', 'transition-group'].includes(node.tag) && prop.arg?.content === 'tag') {
@@ -126,8 +127,9 @@ function ssrBody({ source, filename, original = source }) {
 // stays undefined. Nested record fields never undergo prop casting.
 const booleanDefault = type => allows(type, 'undefined') && baseType(type) === 'bool'
 
-function component(name, spec, components, models, imports) {
+function component(name, spec, components, models, imports, resolve) {
   const lines = []
+  const contract = slotContract(name, models)
   const { setup } = spec
   const { body, scopeID, location } = ssrBody(spec)
   let current
@@ -155,8 +157,8 @@ function component(name, spec, components, models, imports) {
     }
     lines.push('props = &defaults')
   }
-  lines.push(`render${name}With(out${pass}, nil, nil, ssr.Scope{})`, '}', '',
-    `func render${name}With(out *ssr.Buffer${input}, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {`)
+  // The slot parameter type is known once every outlet has been checked.
+  const signature = lines.length
   const setupStart = lines.length
   const children = new Map()
   const temps = new Set()
@@ -305,20 +307,23 @@ function component(name, spec, components, models, imports) {
 
   let slotDepth = 0
   let slotIndex = 0
-  function slotTable(node, scope) {
-    if (node.type === 'NullLiteral') return 'nil'
+  function slotTable(node, scope, childSlots) {
     const table = new Map()
+    if (node.type === 'NullLiteral') return childSlots.provide(table)
     const start = lines.length
     function register(key, fn, inner = scope) {
       const callback = calls(fn, '_withCtx') && fn.arguments[0]
       const branch = callback?.body?.body?.[0]
       // Vue emits both SSR and VNode implementations. Only lower the push branch.
       if (branch?.type !== 'IfStatement' || !identifier(branch.test, '_push') ||
-          !identifier(callback.params[0], '_')) throw new Error('Expected an unscoped SSR slot')
+          callback.params.length !== 4) throw new Error('Expected an SSR slot with one props parameter')
       if (!table.has(key)) table.set(key, 'slot' + slotIndex++)
-      emit(`${table.get(key)} = func(slotScope string) {`)
+      const type = childSlots.scoped.get(key)?.type
+      const code = table.get(key) + 'Props'
+      const bindings = slotBindings(inner, callback.params[0], type, code, models)
+      emit(`${table.get(key)} = func(slotScope string${type ? ', ' + code + ' ' + type : ''}) {`)
       slotDepth++
-      statements(branch.consequent.body, inner)
+      statements(branch.consequent.body, bindings)
       slotDepth--
       emit('}')
     }
@@ -348,16 +353,17 @@ function component(name, spec, components, models, imports) {
       for (const entry of dynamic.elements) conditional(entry)
     }
     // Both branches of a conditional may provide the same named slot.
-    lines.splice(start, 0, ...Array.from(table.values(), name => `var ${name} func(string)`))
-    const entries = Array.from(table, ([key, name]) => `{Name: ${quote(key)}, Render: ${name}},`)
-    return `ssr.Slots{\n${entries.join('\n')}\n}`
+    lines.splice(start, 0, ...Array.from(table, ([key, name]) => {
+      const type = childSlots.scoped.get(key)?.type
+      return `var ${name} func(string${type ? ', ' + type : ''})`
+    }))
+    return childSlots.provide(table)
   }
 
   function outlet(node, scope) {
     const [source, key, props, fallback] = node.arguments
-    if (source.type !== 'MemberExpression' || !identifier(source.property, '$slots') ||
-        key.type !== 'StringLiteral' || properties(props).length) {
-      throw new Error('Expected a static slot outlet without slot props')
+    if (source.type !== 'MemberExpression' || !identifier(source.property, '$slots')) {
+      throw new Error('Expected a slot outlet')
     }
     const id = node.arguments[6]
     let forwarded = '""'
@@ -369,7 +375,8 @@ function component(name, spec, components, models, imports) {
                identifier(id.right, '_scopeId')) forwarded = local + ' + slotScope'
       else throw new Error('Unsupported slot scope')
     }
-    const slot = `slots.Get(${quote(key.value)}), ${forwarded}`
+    const render = contract.outlet(key, props, n => expression(n, scope, models, imports))
+    const slot = `${render}, ${forwarded}`
     if (fallback.type === 'NullLiteral') return emit(`out.Slot(${slot}, nil)`)
     if (fallback.type !== 'ArrowFunctionExpression') throw new Error('Unsupported slot fallback')
     emit(`out.Slot(${slot}, func() {`)
@@ -386,12 +393,12 @@ function component(name, spec, components, models, imports) {
     if (setup?.vuetify.has(target)) {
       if (scopeID) throw new Error('Native Vuetify components require unscoped styles')
       const { variant, attrs } = vuetifyProps(target, props, slots, attributes(scope, models, imports))
-      const provided = slotTable(slots, scope)
+      const provided = slotTable(slots, scope, slotContract(target, models))
       imports.add('vue-go-ssr/go/vuetify')
       return emit(`vuetify.${target}(out, ${quote(variant)}, ${attrs}, ${provided})`)
     }
     const { args, inherited } = inputs(props, scope, target)
-    const provided = slotTable(slots, scope)
+    const provided = slotTable(slots, scope, resolve(target).contract)
     const childSetup = components[target].setup
     const type = childSetup ? childSetup.props?.replace(/^\*/, '&') : target + 'Bindings'
     const input = type ? `, ${type}{${args.join(', ')}}` : ''
@@ -548,7 +555,11 @@ function component(name, spec, components, models, imports) {
       statement ?? (binding.used ? `${code} := ${rhs}` : `_ = ${rhs}`))
     lines.splice(setupStart, 0, ...locals)
   }
-  return lines.join('\n')
+  lines.splice(signature, 0,
+    `render${name}With(out${pass}, nil, ${contract.provide([])}, ssr.Scope{})`, '}', '',
+    contract.declaration(),
+    `func render${name}With(out *ssr.Buffer${input}, attrs ssr.Attrs, slots ${contract.type}, scopeIDs ssr.Scope) {`)
+  return { code: lines.join('\n'), contract }
 }
 
 export function compile({ packageName, records = {}, components = {}, modules = {} }) {
@@ -558,9 +569,20 @@ export function compile({ packageName, records = {}, components = {}, modules = 
   for (const [name, spec] of Object.entries(prepared)) {
     if (!spec.setup) models.set(name + 'Bindings', spec.bindings)
   }
-  const functions = Object.entries(prepared).map(([name, spec]) =>
-    diagnose(spec.filename, spec.original ?? spec.source, () => component(name, spec, prepared, models, imports))
-  ).join('\n\n')
+  // Check children before typing a parent's slot parameters, independent of
+  // registration order. Preserve registration order in generated source.
+  const compiled = new Map()
+  function resolve(name) {
+    if (compiled.get(name)) return compiled.get(name)
+    if (compiled.has(name)) throw new Error(`Recursive component ${name} is unsupported`)
+    const spec = prepared[name]
+    compiled.set(name, null)
+    const result = diagnose(spec.filename, spec.original ?? spec.source, () =>
+      component(name, spec, prepared, models, imports, resolve))
+    compiled.set(name, result)
+    return result
+  }
+  const functions = Object.keys(prepared).map(name => resolve(name).code).join('\n\n')
   const definitions = [...declarations, ...localRecords(models)].join('\n\n')
   // Standalone loaders may only use context and the transport. Ignore Go
   // string literals when looking for references to shared rendering helpers.

@@ -90,6 +90,9 @@ for (const [source, error] of [
   ['<p>{{ missing }}</p>', /Unknown field ListBindings.missing/],
   ['<p v-if="title">Text</p>', /Expected bool, got string/],
   ['<p>{{ title.toUpperCase() }}</p>', /Unsupported expression: CallExpression/],
+  ['<p>{{ entries.includes(title) }}</p>', /requires a string array/],
+  ['<p>{{ [title].includes(title, 0) }}</p>', /one string argument/],
+  ['<p>{{ [title].includes(1) }}</p>', /Expected string/],
   ['<p v-html="title" />', /1:14: Unsupported directive v-html/],
   ['<p v-text.foo="title"/>', /plain v-text/],
   ['<List v-text="title"/>', /native element/],
@@ -104,9 +107,11 @@ for (const [source, error] of [
   ['<p :class="{ a: true, a: false }" />', /duplicate class\/style key a/],
   ['<p :style="{ marginTop: 1, marginTop: 2 }" />', /duplicate class\/style key marginTop/],
   ['<p :class="{ __proto__: true }" />', /class\/style key __proto__/],
-  ['<slot :title="title"/>', /without slot props/],
-  ['<slot :name="title"/>', /static slot outlet/],
-  ['<List><template #row="data">{{ data }}</template></List>', /without slot props/],
+  ['<slot :name="title" :title="title"/>', /require unscoped slots/],
+  ['<slot :name="entries"/>', /Expected string/],
+  ['<slot :title="title"/><slot/>', /same fields/],
+  ['<slot :a="title" :A="title"/>', /Duplicate slot field/],
+  ['<List :entries="entries" :title="title"/>', /Recursive component/],
   ['<List><template #[title]>Title</template></List>', /static slot name/],
   ['<p v-for="(row, key, index) in entries">{{ index }}</p>', /optional index/],
   ['<p v-for="({ missing }, i) in entries">{{ i }}</p>', /known v-for record field/],
@@ -127,5 +132,22 @@ for (const [source, error] of [
       assert.match(err.message, error)
       return true
     })
+  })
+}
+
+for (const [outlet, param, error] of [
+  ['<slot/>', '{ msg }', /provides slot props/],
+  ['<slot msg="ok"/>', '{ missing }', /Unknown slot prop missing/],
+  ['<slot msg="ok"/>', '{ msg = "default" }', /without defaults/],
+  ['<slot msg="ok"/>', '{ ...rest }', /without defaults/],
+  ['<slot msg="ok"/>', '{ msg: { text } }', /shallow slot/],
+  ['<slot msg="ok"/>', 'props', /Unknown field .*\.missing/],
+]) {
+  test(`reject invalid slot binding ${param} for ${outlet}`, () => {
+    const source = `<template><Child v-slot='${param}'>{{ props.missing }}</Child></template>`
+    assert.throws(() => compile({ packageName: 'main', components: {
+      Parent: { filename: 'Parent.go.vue', source },
+      Child: { filename: 'Child.go.vue', source: `<template>${outlet}</template>` },
+    } }), error)
   })
 }

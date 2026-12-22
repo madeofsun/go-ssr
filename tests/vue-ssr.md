@@ -22,7 +22,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L21](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L21) | `ssr: components › event listeners` | Unsupported | Passing listeners to server code |
 | [L34](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L34) | `ssr: components › dynamic component` | Unsupported | Dynamic components |
 | [L57](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L57) | `ssr: components › slots › implicit default slot` | Passing | `SlotsImplicit` |
-| [L82](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L82) | `ssr: components › slots › explicit default slot` | Unsupported | Scoped default slot with destructuring |
+| [L82](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L82) | `ssr: components › slots › explicit default slot` | Passing | `SlotsProps` |
 | [L107](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L107) | `ssr: components › slots › empty attribute should not produce syntax error` | Passing | `SlotsEmptyAttribute` |
 | [L112](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L112) | `ssr: components › slots › named slots` | Passing | `SlotsNamed` |
 | [L150](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrComponent.spec.ts#L150) | `ssr: components › slots › v-if slot` | Passing | `SlotsConditional` |
@@ -129,8 +129,8 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | --- | --- | --- | --- |
 | [L5](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L5) | `ssr: <slot> › basic` | Passing | `SlotsOutlet` |
 | [L15](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L15) | `ssr: <slot> › with name` | Passing | `SlotsNamedOutlet` |
-| [L25](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L25) | `ssr: <slot> › with dynamic name` | Unsupported | Dynamic slot name |
-| [L35](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L35) | `ssr: <slot> › with props` | Unsupported | Scoped slot props |
+| [L25](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L25) | `ssr: <slot> › with dynamic name` | Passing | `SlotsDynamicOutlet` |
+| [L35](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L35) | `ssr: <slot> › with props` | Passing | `SlotsNamedProps` |
 | [L49](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L49) | `ssr: <slot> › with fallback` | Passing | `SlotsFallback` |
 | [L62](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L62) | `ssr: <slot> › with scopeId` | Passing | `ScopeOutlet` |
 | [L76](https://github.com/vuejs/core/blob/v3.5.26/packages/compiler-ssr/__tests__/ssrSlotOutlet.spec.ts#L76) | `ssr: <slot> › with scopeId + slotted:false` | Passing | `ScopePlain` |
@@ -270,7 +270,7 @@ See the [roadmap](../ROADMAP.md) for the update procedure.
 | [L348](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L348) | `renderToString › components › parallel async components` | Unsupported | Parallel asynchronous components |
 | [L403](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L403) | `renderToString › slots › nested components with optimized slots` | Excluded | Handwritten JavaScript slot functions |
 | [L468](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L468) | `renderToString › slots › nested components with vnode slots` | Excluded | JavaScript render functions and VNodes |
-| [L514](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L514) | `renderToString › slots › nested components with template slots` | Unsupported | Scoped template slots |
+| [L514](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L514) | `renderToString › slots › nested components with template slots` | Passing | `SlotsNestedProps` |
 | [L532](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L532) | `renderToString › slots › nested render fn components with template slots` | Excluded | JavaScript render functions and VNodes |
 | [L559](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L559) | `renderToString › slots › template slots forwarding` | Passing | `SlotsForwarding` |
 | [L579](https://github.com/vuejs/core/blob/v3.5.26/packages/server-renderer/__tests__/render.spec.ts#L579) | `renderToString › slots › template slots forwarding, empty slot` | Passing | `SlotsForwardEmpty` |
