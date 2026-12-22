@@ -97,7 +97,46 @@ The 31 spec files contain 301 test declarations. Vue runs the 55 declarations in
 Run `npm run test:parity` offline to validate the inventory and run **240 templates
 × 4 states = 960 HTML comparisons**. The 146 mapped examples and 94 additional
 regression examples use the same runner. The browser suite separately checks
-hydration on three fixtures from both servers.
+hydration on three playground fixtures from both servers.
+
+### Dashboard integration trial
+
+The [dashboard suite](apps/dashboard/platform/dashboard.test.mjs) compares
+Go and Vue/Vuetify HTML for 192 requests covering four routes, six chart
+ranges, four filters and both balance visibility settings. It varies the
+selected assets and sends eight requests at a time. These checks cover
+server output and state isolation. Browser tests separately verify element
+identity through hydration, zero initial refetches, partial results, retries,
+keyboard and touch controls, simulated trades and history navigation.
+
+[AssetRows](apps/dashboard/src/AssetRows.go.vue) and
+[Comparison](apps/dashboard/src/Comparison.go.vue) exercise typed scoped
+slots, keyed lists, a numeric range model, computed values, conditional
+formatting and emitted events. [Root.vue](apps/dashboard/src/Root.vue)
+still owns dialogs, URL changes, downloads and edits. The Go shell
+[writes its initial wrapper](apps/dashboard/platform/render/render.go)
+and two placeholders by hand. Keep that wrapper aligned with Root and
+run the HTML comparisons after changing the initial layout.
+
+The 99 unsupported cases group by upstream spec as follows. A case may
+exercise several features. The counts measure tests, not production risk.
+
+| Upstream spec families | Cases | What to check on a proposed route |
+| --- | ---: | --- |
+| Elements, directives, rendered attributes, lists and interpolation | 31 | Look for dynamic keys, object-valued forms, raw HTML and custom directives. Prefer escaped scalars, explicit fields and arrays. |
+| General rendering, computed reactivity and Suspense | 24 | Load data before rendering. Check for async setup, server prefetch and mutations during render. |
+| Fallthrough, CSS variables, scope IDs, text, TransitionGroup and compiler options | 19 | Match production whitespace and scope IDs. Check style variables, dynamic tags and fragment boundaries. |
+| Components, dynamic components, slot outlets and runtime slots | 16 | Check component resolution, loop-generated slots and transitions around outlets. Static scoped slots cover the dashboard table. |
+| Teleport and portal | 9 | Open overlays in the browser. Server-rendered targets need a separate design. |
+
+Start with one read-only route whose data can be sent to the browser. Compare
+its real loading, empty, error and populated states against Vue. Verify
+hydration and cancellation under overlapping requests and retain a way to
+roll back the route. Before using private data, design authorization and
+per-request identity propagation. The sample service has no user identity.
+Masking leaves the full data in the hydration payload and CSV export.
+Before using writes, replace the simulated edits with an API and test
+validation, failure recovery and persistence.
 
 ### Maintaining the matrix
 

@@ -481,6 +481,15 @@ Keep other components such as `VDialog` in the browser layer. Run
 `npm run test:dashboard` after changing the template, renderer or Vuetify version.
 It compares Go HTML with real Vue and Vuetify SSR in Node and checks hydration,
 navigation and interactions in Chromium. The full `npm test` includes these checks.
+See the [integration trial](ROADMAP.md#dashboard-integration-trial) for tested
+scenarios and remaining gaps. To run the same suite with other Playwright
+engines, install the matching browsers once and choose the engine per run.
+
+```sh
+npx playwright install firefox webkit
+DASHBOARD_BROWSER=firefox npm run test:dashboard
+DASHBOARD_BROWSER=webkit npm run test:dashboard
+```
 
 ## Compiling setup and templates
 

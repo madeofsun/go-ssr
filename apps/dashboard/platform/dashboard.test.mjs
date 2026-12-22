@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { before, after, test } from 'node:test'
-import { chromium } from 'playwright'
+import { chromium, firefox, webkit } from 'playwright'
 import { checkEmbeddedAssets, checkNotices } from '../../../tests/embedded-assets.mjs'
 import { render } from '../dist/server/entry-server.js'
 
@@ -28,7 +28,11 @@ async function start(binary, args = []) {
 before(async () => {
   const service = await start('portfolio-service')
   origin = await start('dashboard', ['-service', service])
-  browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
+  const engine = [chromium, firefox, webkit].find(b => b.name() === (process.env.DASHBOARD_BROWSER || 'chromium'))
+  assert.ok(engine, 'Set DASHBOARD_BROWSER to chromium, firefox or webkit')
+  const useChrome = engine === chromium && !existsSync(chromium.executablePath())
+  browser = await engine.launch(useChrome ? { channel: 'chrome' } : {})
+  console.log('Dashboard browser', engine.name(), browser.version())
 })
 after(async () => {
   for (const server of processes.reverse()) server.kill()
@@ -132,7 +136,7 @@ test('standalone client and native responses before JS', async (t) => {
   await page.goto(origin)
   assert.equal(await page.locator('tbody tr').count(), 8)
   assert.ok(await page.locator('.plot svg').isVisible())
-  assert.equal(await page.locator('.balance-main').innerText(), '$125,733.36')
+  assert.equal(await page.locator('.balance-main h2').innerText(), '$125,733.36')
   await page.goto(origin + '/holdings?compare=AAPL,NVDA')
   assert.equal(await page.locator('.projections article').count(), 2)
   assert.equal(await page.locator('.compare-toggle[aria-pressed=true]').count(), 2)
@@ -181,7 +185,7 @@ test('partial SSR hydrates without refetch and retries only the missing chart', 
   assert.deepEqual(browserRequests, [url + '/api/portfolio/trend?range=1Y'])
   assert.equal(requests.length, 3)
   assert.match(await page.locator('.returns').innerText(), /past year/)
-  assert.doesNotMatch(await page.locator('.balance-main').innerText(), /\$/)
+  assert.doesNotMatch(await page.locator('.balance-main h2').innerText(), /\$/)
   assert.equal(await page.locator('tbody tr').count(), 2)
   assert.deepEqual(errors, [])
 })
@@ -326,7 +330,7 @@ for (const path of ['/client', '/']) {
     await page.locator('.data-status').waitFor({ state: 'detached' })
     assert.match(await page.locator('.returns').innerText(), /past month/)
     await button('Hide balances').click()
-    assert.doesNotMatch(await page.locator('.balance-main').innerText(), /\$/)
+    assert.doesNotMatch(await page.locator('.balance-main h2').innerText(), /\$/)
     await button('Show balances').click()
     await button('Allocation details').click()
     await page.getByText('Stocks ·', { exact: false }).waitFor()
@@ -435,7 +439,7 @@ for (const path of ['/?compare=AAPL,NVDA', '/client']) {
     assert.equal(await slider.inputValue(), '-20')
     assert.match(await apple.innerText(), /\$205\.17 → \$164\.14/)
     assert.match(await apple.innerText(), /−\$5252\.35/)
-    assert.equal(await page.locator('.balance-main').innerText(), '$125,733.36')
+    assert.equal(await page.locator('.balance-main h2').innerText(), '$125,733.36')
     await button('Hide balances').click()
     assert.match(await apple.innerText(), /Position change · •••/)
     assert.doesNotMatch(await apple.innerText(), /5252/)
@@ -555,7 +559,7 @@ test('balance masking covers the chart, trade form, comparison and account contr
   await page.locator('.profile').click()
   await popup.getByText('Show balances').click()
   assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
-  assert.equal(await page.locator('.balance-main').innerText(), '$125,733.36')
+  assert.equal(await page.locator('.balance-main h2').innerText(), '$125,733.36')
   assert.deepEqual(requests, [])
   assert.deepEqual(errors, [])
 })
