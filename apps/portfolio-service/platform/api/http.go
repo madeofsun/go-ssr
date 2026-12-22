@@ -10,15 +10,15 @@ import (
 	"net/http"
 	"net/url"
 
-	"vue-go-ssr/apps/dashboard/dist-go"
+	core "vue-go-ssr/apps/dashboard/dist-go/core"
 	assets "vue-go-ssr/apps/portfolio-service"
 	portfolio "vue-go-ssr/apps/portfolio-service/src"
 )
 
 type queries interface {
-	Load(vueApp.PortfolioQuery) (*vueApp.Portfolio, error)
-	Summary(vueApp.SummaryQuery) (*vueApp.PortfolioSummary, error)
-	Trend(vueApp.TrendQuery) (*vueApp.Trend, error)
+	Load(core.PortfolioQuery) (*core.Portfolio, error)
+	Summary(core.SummaryQuery) (*core.PortfolioSummary, error)
+	Trend(core.TrendQuery) (*core.Trend, error)
 }
 
 // Handler keeps the in-memory fixture for isolated loader benchmarks.
@@ -32,14 +32,14 @@ func Handler() (http.Handler, error) {
 
 func routes(demo queries) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc(vueApp.LoadSummaryPath, queryHandler(func(q url.Values) (*vueApp.PortfolioSummary, error) {
-		return demo.Summary(vueApp.SummaryQuery{Page: q.Get("page")})
+	mux.HandleFunc(core.LoadSummaryPath, queryHandler(func(q url.Values) (*core.PortfolioSummary, error) {
+		return demo.Summary(core.SummaryQuery{Page: q.Get("page")})
 	}))
-	mux.HandleFunc(vueApp.LoadTrendPath, queryHandler(func(q url.Values) (*vueApp.Trend, error) {
-		return demo.Trend(vueApp.TrendQuery{Range: q.Get("range")})
+	mux.HandleFunc(core.LoadTrendPath, queryHandler(func(q url.Values) (*core.Trend, error) {
+		return demo.Trend(core.TrendQuery{Range: q.Get("range")})
 	}))
-	mux.HandleFunc(vueApp.LoadPortfolioPath, queryHandler(func(q url.Values) (*vueApp.Portfolio, error) {
-		return demo.Load(vueApp.PortfolioQuery{Page: q.Get("page"), Range: q.Get("range")})
+	mux.HandleFunc(core.LoadPortfolioPath, queryHandler(func(q url.Values) (*core.Portfolio, error) {
+		return demo.Load(core.PortfolioQuery{Page: q.Get("page"), Range: q.Get("range")})
 	}))
 	return mux
 }

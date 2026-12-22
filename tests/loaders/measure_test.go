@@ -11,7 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"vue-go-ssr/apps/dashboard/dist-go"
+	core "vue-go-ssr/apps/dashboard/dist-go/core"
 	"vue-go-ssr/apps/portfolio-service/platform/api"
 	"vue-go-ssr/go/data"
 )
@@ -20,10 +20,10 @@ func TestMeasurementWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Four loads start before the cutoff. The last finishes at 100 ms.
 		latencies := []time.Duration{10, 20, 30, 40}
-		load := func(_ context.Context, _ *data.Client, q *vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
+		load := func(_ context.Context, _ *data.Client, q *core.PortfolioQuery) (*core.Portfolio, error) {
 			time.Sleep(latencies[0] * time.Millisecond)
 			latencies = latencies[1:]
-			return &vueApp.Portfolio{Page: q.Page, SelectedRange: q.Range, Trend: &vueApp.Trend{Range: q.Range}}, nil
+			return &core.Portfolio{Page: q.Page, SelectedRange: q.Range, Trend: &core.Trend{Range: q.Range}}, nil
 		}
 		r, err := window(nil, load, 1, 80*time.Millisecond)
 		if err != nil || r.count != 4 || r.rps != 40 || r.p50 != 20*time.Millisecond ||
@@ -52,7 +52,7 @@ func TestDashboardComparison(t *testing.T) {
 	if err := verify(h); err != nil {
 		t.Fatal(err)
 	}
-	for _, load := range []loader{vueApp.LoadDashboardSequential, vueApp.LoadDashboard} {
+	for _, load := range []loader{core.LoadDashboardSequential, core.LoadDashboard} {
 		if _, err := measure(h, delays{}, load, 2, 20*time.Millisecond, 50*time.Millisecond); err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,7 @@ func TestDashboardComparison(t *testing.T) {
 	// A recovered chart failure is valid product behavior but invalidates a
 	// successful-load comparison. A cached result would skip the queries.
 	failing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == vueApp.LoadTrendPath {
+		if r.URL.Path == core.LoadTrendPath {
 			w.WriteHeader(503)
 			return
 		}
@@ -69,13 +69,13 @@ func TestDashboardComparison(t *testing.T) {
 	if err := verify(failing); err == nil || !strings.Contains(err.Error(), "incomplete") {
 		t.Fatalf("accepted partial dashboard: %v", err)
 	}
-	cached := func(_ context.Context, _ *data.Client, q *vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
-		return &vueApp.Portfolio{Page: q.Page, SelectedRange: q.Range, Trend: &vueApp.Trend{Range: q.Range}}, nil
+	cached := func(_ context.Context, _ *data.Client, q *core.PortfolioQuery) (*core.Portfolio, error) {
+		return &core.Portfolio{Page: q.Page, SelectedRange: q.Range, Trend: &core.Trend{Range: q.Range}}, nil
 	}
 	if _, err := measure(h, delays{}, cached, 1, 0, time.Millisecond); err == nil || !strings.Contains(err.Error(), "0 summaries") {
 		t.Fatalf("accepted missing requests: %v", err)
 	}
-	failed := func(context.Context, *data.Client, *vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
+	failed := func(context.Context, *data.Client, *core.PortfolioQuery) (*core.Portfolio, error) {
 		return nil, context.DeadlineExceeded
 	}
 	if _, err := window(nil, failed, 2, time.Second); !errors.Is(err, context.DeadlineExceeded) {

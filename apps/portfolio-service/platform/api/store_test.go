@@ -12,7 +12,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
-	"vue-go-ssr/apps/dashboard/dist-go"
+	core "vue-go-ssr/apps/dashboard/dist-go/core"
 )
 
 func TestPrefillAndReopen(t *testing.T) {
@@ -42,7 +42,7 @@ func TestPrefillAndReopen(t *testing.T) {
 	// Simulate a future write without exposing any mutation API.
 	err = store.db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucketName))
-		var state vueApp.Portfolio
+		var state core.Portfolio
 		if err := json.Unmarshal(b.Get([]byte("state")), &state); err != nil {
 			return err
 		}
@@ -69,7 +69,7 @@ func TestPrefillAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer again.Close()
-	got, err := again.Summary(vueApp.SummaryQuery{Page: "Watchlist"})
+	got, err := again.Summary(core.SummaryQuery{Page: "Watchlist"})
 	if err != nil || got.Cash != 17.25 {
 		t.Fatal("restart overwrote existing state", got, err)
 	}

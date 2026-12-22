@@ -12,13 +12,13 @@ import (
 	"strings"
 
 	assets "vue-go-ssr/apps/dashboard"
-	"vue-go-ssr/apps/dashboard/dist-go"
+	core "vue-go-ssr/apps/dashboard/dist-go/core"
 	"vue-go-ssr/apps/dashboard/platform/render"
 	static "vue-go-ssr/go/assets"
 	"vue-go-ssr/go/data"
 )
 
-type loader func(context.Context, vueApp.PortfolioQuery) (*vueApp.Portfolio, error)
+type loader func(context.Context, core.PortfolioQuery) (*core.Portfolio, error)
 
 func dashboard(load loader) (*http.ServeMux, error) {
 	return dashboardWithClient(load, nil)
@@ -68,7 +68,7 @@ func dashboardWithClient(load loader, upstream *data.Client) (*http.ServeMux, er
 			http.Error(w, "unknown chart range or filter", http.StatusBadRequest)
 			return
 		}
-		state, err := load(r.Context(), vueApp.PortfolioQuery{Page: page, Range: period})
+		state, err := load(r.Context(), core.PortfolioQuery{Page: page, Range: period})
 		if r.Context().Err() != nil {
 			return
 		}
@@ -88,7 +88,7 @@ func dashboardWithClient(load loader, upstream *data.Client) (*http.ServeMux, er
 			}
 			for i, symbol := range symbols {
 				if symbol == "" || slices.Contains(symbols[:i], symbol) || !slices.ContainsFunc(state.Positions,
-					func(p vueApp.Position) bool { return p.Symbol == symbol }) {
+					func(p core.Position) bool { return p.Symbol == symbol }) {
 					http.Error(w, "unknown or duplicate asset", http.StatusBadRequest)
 					return
 				}

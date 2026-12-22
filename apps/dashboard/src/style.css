@@ -320,7 +320,7 @@ body .QQQ i {
   min-height: 20px;
   margin: 0 -19px;
   opacity: 0.29;
-  background: url('./contours.svg') no-repeat center bottom/cover;
+  background: url('./assets/contours.svg') no-repeat center bottom/cover;
   mask-image: linear-gradient(transparent, black 45%, transparent);
 }
 .profile {

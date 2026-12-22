@@ -4,12 +4,12 @@ package portfolio
 import (
 	"errors"
 
-	"vue-go-ssr/apps/dashboard/dist-go"
+	core "vue-go-ssr/apps/dashboard/dist-go/core"
 )
 
 type Dataset struct {
-	State  vueApp.Portfolio
-	Trends map[string]*vueApp.Trend
+	State  core.Portfolio
+	Trends map[string]*core.Trend
 }
 
 func validatePage(page string) error {
@@ -21,19 +21,19 @@ func validatePage(page string) error {
 	}
 }
 
-func (d *Dataset) Summary(query vueApp.SummaryQuery) (*vueApp.PortfolioSummary, error) {
+func (d *Dataset) Summary(query core.SummaryQuery) (*core.PortfolioSummary, error) {
 	if err := validatePage(query.Page); err != nil {
 		return nil, err
 	}
 	s := &d.State
-	return &vueApp.PortfolioSummary{
+	return &core.PortfolioSummary{
 		Page: query.Page, Positions: s.Positions, Cash: s.Cash, Balance: s.Balance,
 		Assets: s.Assets, Trades: s.Trades, Segments: s.Segments, Donut: s.Donut,
 		Ranges: s.Ranges, Unread: s.Unread,
 	}, nil
 }
 
-func (d *Dataset) Trend(query vueApp.TrendQuery) (*vueApp.Trend, error) {
+func (d *Dataset) Trend(query core.TrendQuery) (*core.Trend, error) {
 	trend := d.Trends[query.Range]
 	if trend == nil {
 		return nil, errors.New("unknown chart range")
@@ -41,11 +41,11 @@ func (d *Dataset) Trend(query vueApp.TrendQuery) (*vueApp.Trend, error) {
 	return trend, nil
 }
 
-func (d *Dataset) Load(query vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
+func (d *Dataset) Load(query core.PortfolioQuery) (*core.Portfolio, error) {
 	if err := validatePage(query.Page); err != nil {
 		return nil, err
 	}
-	trend, err := d.Trend(vueApp.TrendQuery{Range: query.Range})
+	trend, err := d.Trend(core.TrendQuery{Range: query.Range})
 	if err != nil {
 		return nil, err
 	}

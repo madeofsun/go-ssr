@@ -9,19 +9,19 @@ import (
 	"strings"
 	"testing"
 
-	"vue-go-ssr/apps/playground/dist-go"
+	core "vue-go-ssr/apps/playground/dist-go/core"
 	"vue-go-ssr/go/ssr"
 )
 
 const testDir = "../../../../tests"
 
-func readList(t testing.TB, filename string) vueApp.ReadingList {
+func readList(t testing.TB, filename string) core.ReadingList {
 	t.Helper()
 	data, err := os.ReadFile(filename)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var state vueApp.ReadingList
+	var state core.ReadingList
 	if err := ssr.UnmarshalFresh(data, &state); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestRender(t *testing.T) {
 }
 
 func TestPublicStateRoundTrip(t *testing.T) {
-	var book vueApp.Book
+	var book core.Book
 	const base = `"id":"123","title":"A","read":false`
 	for _, tc := range []struct{ input, want string }{
 		{`,"author":"Sam","rating":1.5`, `,"author":"Sam","rating":1.5`},
@@ -77,12 +77,12 @@ func TestPublicStateRoundTrip(t *testing.T) {
 			t.Fatalf("got %s for %s", encoded, data)
 		}
 	}
-	if err := ssr.UnmarshalFresh([]byte(`{"title":null}`), &book); err != nil || book != (vueApp.Book{}) {
+	if err := ssr.UnmarshalFresh([]byte(`{"title":null}`), &book); err != nil || book != (core.Book{}) {
 		t.Fatalf("expected a zero-valued book, got %+v, %v", book, err)
 	}
 	for _, data := range []string{`null`, `{"books":null}`, `{"books":[null]}`,
 		`{"books":[{"rating":"4.25"}]}`, `{"books":[{"read":1}]}`} {
-		var state vueApp.ReadingList
+		var state core.ReadingList
 		if err := ssr.UnmarshalFresh([]byte(data), &state); err == nil {
 			t.Fatalf("accepted %s", data)
 		}
@@ -91,7 +91,7 @@ func TestPublicStateRoundTrip(t *testing.T) {
 
 func TestFreshDecodeIsAtomic(t *testing.T) {
 	rating := 4.25
-	book := vueApp.Book{Title: "previous", Rating: &rating}
+	book := core.Book{Title: "previous", Rating: &rating}
 	for _, input := range []string{`{"title":"changed","rating":"bad"}`, " null ", `{} trailing`} {
 		if err := ssr.UnmarshalFresh([]byte(input), &book); err == nil ||
 			book.Title != "previous" || book.Rating != &rating || rating != 4.25 {
@@ -99,7 +99,7 @@ func TestFreshDecodeIsAtomic(t *testing.T) {
 		}
 	}
 
-	state := vueApp.ReadingList{Books: []vueApp.Book{book}}
+	state := core.ReadingList{Books: []core.Book{book}}
 	for _, input := range []string{`{"books":[{}, null]}`, `{"books":[{"id":123}]}`, " null ", `{} trailing`} {
 		if err := ssr.UnmarshalFresh([]byte(input), &state); err == nil ||
 			len(state.Books) != 1 || state.Books[0] != book {
@@ -107,17 +107,17 @@ func TestFreshDecodeIsAtomic(t *testing.T) {
 		}
 	}
 	if err := ssr.UnmarshalFresh([]byte(`{"books":[{}]}`), &state); err != nil ||
-		len(state.Books) != 1 || state.Books[0] != (vueApp.Book{}) {
+		len(state.Books) != 1 || state.Books[0] != (core.Book{}) {
 		t.Fatalf("reused list retained previous fields: %+v, %v", state, err)
 	}
 }
 
 func TestArrayDefault(t *testing.T) {
-	state := vueApp.ReadingList{Books: []vueApp.Book{{ID: "previous"}}}
+	state := core.ReadingList{Books: []core.Book{{ID: "previous"}}}
 	if err := ssr.UnmarshalFresh([]byte("{}"), &state); err != nil || state.Books == nil || len(state.Books) != 0 {
 		t.Fatalf("missing books should default to an empty array: %+v, %v", state, err)
 	}
-	for _, item := range []vueApp.ReadingList{state, {}} {
+	for _, item := range []core.ReadingList{state, {}} {
 		data, err := json.Marshal(item)
 		if err != nil || string(data) != `{"books":[]}` {
 			t.Fatalf("expected an empty array, got %s, %v", data, err)
@@ -134,13 +134,13 @@ func BenchmarkPublicStateJSON(b *testing.B) {
 	b.Run("decode", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			var state vueApp.ReadingList
+			var state core.ReadingList
 			if err := ssr.UnmarshalFresh(data, &state); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
-	var state vueApp.ReadingList
+	var state core.ReadingList
 	if err := ssr.UnmarshalFresh(data, &state); err != nil {
 		b.Fatal(err)
 	}
@@ -158,12 +158,12 @@ var result string
 
 func BenchmarkRender(b *testing.B) {
 	reading := readList(b, testDir+"/fixtures/reading.json")
-	large := vueApp.ReadingList{Books: make([]vueApp.Book, 1000)}
+	large := core.ReadingList{Books: make([]core.Book, 1000)}
 	for i := range large.Books {
 		large.Books[i] = reading.Books[i%len(reading.Books)]
 		large.Books[i].ID = strconv.Itoa(i)
 	}
-	for _, state := range []vueApp.ReadingList{{}, reading, large} {
+	for _, state := range []core.ReadingList{{}, reading, large} {
 		b.Run(strconv.Itoa(len(state.Books)), func(b *testing.B) {
 			b.ReportAllocs()
 			b.SetBytes(int64(len(HTML(state))))

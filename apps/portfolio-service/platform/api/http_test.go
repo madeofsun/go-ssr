@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"vue-go-ssr/apps/dashboard/dist-go"
+	core "vue-go-ssr/apps/dashboard/dist-go/core"
 )
 
 func TestIndependentQueries(t *testing.T) {
@@ -20,12 +20,12 @@ func TestIndependentQueries(t *testing.T) {
 		method, path string
 		status       int
 	}{
-		{"GET", vueApp.LoadSummaryPath + "?page=Holdings", 200},
-		{"GET", vueApp.LoadTrendPath + "?range=1Y", 200},
-		{"GET", vueApp.LoadSummaryPath + "?page=Unknown", 400},
-		{"GET", vueApp.LoadTrendPath + "?range=Unknown", 400},
-		{"POST", vueApp.LoadSummaryPath, 405},
-		{"POST", vueApp.LoadTrendPath, 405},
+		{"GET", core.LoadSummaryPath + "?page=Holdings", 200},
+		{"GET", core.LoadTrendPath + "?range=1Y", 200},
+		{"GET", core.LoadSummaryPath + "?page=Unknown", 400},
+		{"GET", core.LoadTrendPath + "?range=Unknown", 400},
+		{"POST", core.LoadSummaryPath, 405},
+		{"POST", core.LoadTrendPath, 405},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		w := httptest.NewRecorder()
@@ -43,7 +43,7 @@ func TestIndependentQueries(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &fields); err != nil {
 			t.Fatal(err)
 		}
-		if req.URL.Path == vueApp.LoadSummaryPath {
+		if req.URL.Path == core.LoadSummaryPath {
 			if string(fields["page"]) != `"Holdings"` || fields["positions"] == nil || fields["trend"] != nil {
 				t.Fatal("expected a summary without chart data")
 			}
@@ -68,7 +68,7 @@ func TestService(t *testing.T) {
 		{"GET", "?range=unknown&page=Overview", 400},
 		{"POST", "?range=1M&page=Overview", 405},
 	} {
-		req := httptest.NewRequest(tc.method, vueApp.LoadPortfolioPath+tc.path, nil)
+		req := httptest.NewRequest(tc.method, core.LoadPortfolioPath+tc.path, nil)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		if w.Code != tc.code {
@@ -77,7 +77,7 @@ func TestService(t *testing.T) {
 		if tc.code != 200 {
 			continue
 		}
-		var p vueApp.Portfolio
+		var p core.Portfolio
 		if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil {
 			t.Fatal(err)
 		}

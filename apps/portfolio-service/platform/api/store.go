@@ -13,7 +13,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
-	"vue-go-ssr/apps/dashboard/dist-go"
+	core "vue-go-ssr/apps/dashboard/dist-go/core"
 	assets "vue-go-ssr/apps/portfolio-service"
 	portfolio "vue-go-ssr/apps/portfolio-service/src"
 )
@@ -93,11 +93,11 @@ func (s *Store) read(state bool, period string) (*portfolio.Dataset, error) {
 		}
 		if period != "" {
 			if raw := bucket.Get([]byte("trend/" + period)); raw != nil {
-				var trend vueApp.Trend
+				var trend core.Trend
 				if err := json.Unmarshal(raw, &trend); err != nil {
 					return err
 				}
-				d.Trends = map[string]*vueApp.Trend{period: &trend}
+				d.Trends = map[string]*core.Trend{period: &trend}
 			}
 		}
 		return nil
@@ -108,21 +108,21 @@ func (s *Store) read(state bool, period string) (*portfolio.Dataset, error) {
 	return &d, nil
 }
 
-func (s *Store) Summary(q vueApp.SummaryQuery) (*vueApp.PortfolioSummary, error) {
+func (s *Store) Summary(q core.SummaryQuery) (*core.PortfolioSummary, error) {
 	d, err := s.read(true, "")
 	if err != nil {
 		return nil, err
 	}
 	return d.Summary(q)
 }
-func (s *Store) Trend(q vueApp.TrendQuery) (*vueApp.Trend, error) {
+func (s *Store) Trend(q core.TrendQuery) (*core.Trend, error) {
 	d, err := s.read(false, q.Range)
 	if err != nil {
 		return nil, err
 	}
 	return d.Trend(q)
 }
-func (s *Store) Load(q vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
+func (s *Store) Load(q core.PortfolioQuery) (*core.Portfolio, error) {
 	d, err := s.read(true, q.Range)
 	if err != nil {
 		return nil, err

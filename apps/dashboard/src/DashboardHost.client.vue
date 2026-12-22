@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
-import Root from './Root.go.vue'
-import { portfolio, money } from './data'
+import App from './App.go.vue'
+import { portfolio, money } from './utils/portfolioView'
 import { useSetupBoundary } from '@vue-go/runtime/setup'
 import { Routine, type RoutineController } from '@vue-go/runtime/async'
-import { loadDashboard, loadPerformance, type Portfolio, type Position, type Trade } from './portfolio.go'
+import { loadDashboard, loadPerformance, type Portfolio, type Position, type Trade } from './core/portfolio.go'
 
 useSetupBoundary()
 const props = defineProps<{ initialState: Portfolio; syncURL?: boolean }>()
@@ -325,7 +325,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Root :model="model" :status="status" @action="action" @retry="reload" @pointermove="hover">
+  <App :model="model" :status="status" @action="action" @retry="reload" @pointermove="hover">
     <template v-if="dialog" #dialog>
       <VDialog :model-value="true" max-width="420" @update:model-value="dialog = ''">
         <VCard class="popup">
@@ -425,5 +425,5 @@ onUnmounted(() => {
         </VCard>
       </VDialog>
     </template>
-  </Root>
+  </App>
 </template>

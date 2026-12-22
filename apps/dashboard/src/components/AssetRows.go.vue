@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Asset } from './portfolio.go'
+import type { Asset } from '../core/portfolio.go'
 
 defineProps<{ items: Asset[]; compared: string[] }>()
 defineEmits<{ open: [symbol: string]; compare: [symbol: string] }>()

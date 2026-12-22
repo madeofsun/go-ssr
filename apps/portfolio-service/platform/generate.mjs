@@ -1,6 +1,6 @@
 // Prepare the demo service's read-only dataset. No HTML is pre-rendered.
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { portfolio, ranges, trend } from '../../dashboard/src/data.ts'
+import { portfolio, ranges, trend } from '../../dashboard/src/utils/portfolioView.ts'
 import { cash, history, initial } from '../src/fixture.mjs'
 
 mkdirSync(new URL('../dist/', import.meta.url), { recursive: true })

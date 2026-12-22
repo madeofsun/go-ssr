@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { loadWeekPercent } from './portfolio.go'
+import { loadWeekPercent } from '../core/portfolio.go'
 
 const percent = await loadWeekPercent()
 </script>

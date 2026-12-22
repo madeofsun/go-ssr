@@ -1,4 +1,4 @@
-import type { Asset, Portfolio, Trend, Trade, Position } from './portfolio.go'
+import type { Asset, Portfolio, Trend, Trade, Position } from '../core/portfolio.go'
 
 export const money = (amount: number) =>
   amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' })

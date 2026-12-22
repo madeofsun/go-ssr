@@ -29,23 +29,23 @@ hot module replacement and Go build diagnostics.
 | 2 · Native baseline | Go output buffer, escaping, optional values and an HTTP executable with embedded assets | [Go runtime](go/ssr), [server](apps/playground/platform/main.go) |
 | 3 · Templates | Vue SSR transforms translated into Go, compiler rejection tests and HTTP benchmarks | [Template compiler](packages/compiler-vue/index.mjs), [RPS runner](tests/rps/bench.mjs) |
 | 4 · Setup and parity | Go structs from interfaces, typed setup locals, pure helpers and a broader comparison against Vue | [Setup compiler](packages/compiler-vue/setup.mjs), [generated Go](apps/playground/dist-go), [parity tests](packages/compiler-vue/ssr-parity.test.mjs) |
-| 5 · Component composition | Default and named slots, fallbacks, attribute inheritance and class and style merging | [Reading card](apps/playground/src/ReadingCard.go.vue), [slots](go/ssr/slots.go), [attributes](go/ssr/attrs.go), [hydration checks](tests/hydration.test.mjs) |
-| 6 · Forms and styling | Native form models, `v-show`, scoped style IDs and additional loop aliases | [Display settings](apps/playground/src/App.go.vue), [form models](go/ssr/forms.go), [scope propagation](go/ssr/scope.go), [hydration checks](tests/hydration.test.mjs) |
+| 5 · Component composition | Default and named slots, fallbacks, attribute inheritance and class and style merging | [Reading card](apps/playground/src/components/ReadingCard.go.vue), [slots](go/ssr/slots.go), [attributes](go/ssr/attrs.go), [hydration checks](tests/hydration.test.mjs) |
+| 6 · Forms and styling | Native form models, `v-show`, scoped style IDs and additional loop aliases | [Display settings](apps/playground/src/pages/ReadingListPage.go.vue), [form models](go/ssr/forms.go), [scope propagation](go/ssr/scope.go), [hydration checks](tests/hydration.test.mjs) |
 | 7 · Shared language and boundaries | Pointer-backed optional fields and nullable objects, deterministic number and UTC formatting, client-only fallbacks and module checks | [Value rules](README.md#missing-fields-and-null), [paired formatters](packages/runtime/format.mjs), [boundaries](packages/compiler-vue/boundaries.mjs), [Vite tests](apps/playground/platform/boundaries.test.mjs) |
-| 7.1 · Control-flow narrowing | Presence checks, branch-specific types, short-circuit conditions and inferred constant guards | [Guard rules](README.md#control-flow-narrowing), [compiler](packages/compiler-vue/flow.mjs), [rating example](apps/playground/src/BookRow.go.vue) |
+| 7.1 · Control-flow narrowing | Presence checks, branch-specific types, short-circuit conditions and inferred constant guards | [Guard rules](README.md#control-flow-narrowing), [compiler](packages/compiler-vue/flow.mjs), [rating example](apps/playground/src/components/BookRow.go.vue) |
 | 7.2 · Lazy initialization | Computed values cached on first use and a synchronous immediate watcher for empty refs | [Setup rules](README.md#lazy-computed-values-and-immediate-watchers), [runtime](go/ssr/values.go) |
 | 7.3 · Immutable construction | Typed object copies, explicit overrides and array concatenation | [Spread rules](README.md#object-array-and-prop-spread), [compiler](packages/compiler-vue/spread.mjs) |
 | 7.4 · Typed prop spread | Expand known fields into props and fallthrough attributes, reject dynamic index signatures | [Compiler](packages/compiler-vue/index.mjs), [Vue comparisons](packages/compiler-vue/ssr-parity.test.mjs) |
-| Vuetify demo | Five native component renderers, request-specific dashboard views and browser hydration | [Dashboard](apps/dashboard/src/Dashboard.go.vue), [Go renderers](go/vuetify/render.go), [HTML and browser comparisons](apps/dashboard/platform/dashboard.test.mjs) |
-| 8 · Unified data client | Typed HTTP GET in Go and JS, request cancellation, initial state reuse and navigation refresh | [Query contract](apps/dashboard/src/portfolio.go.ts), [Go transport](go/data/client.go), [JS transport](packages/runtime/data.mjs), [sample service](apps/portfolio-service/platform/main.go), [browser tests](apps/dashboard/platform/dashboard.test.mjs) |
+| Vuetify demo | Five native component renderers, request-specific dashboard views and browser hydration | [Dashboard](apps/dashboard/src/pages/Dashboard.go.vue), [Go renderers](go/vuetify/render.go), [HTML and browser comparisons](apps/dashboard/platform/dashboard.test.mjs) |
+| 8 · Unified data client | Typed HTTP GET in Go and JS, request cancellation, initial state reuse and navigation refresh | [Query contract](apps/dashboard/src/core/portfolio.go.ts), [Go transport](go/data/client.go), [JS transport](packages/runtime/data.mjs), [sample service](apps/portfolio-service/platform/main.go), [browser tests](apps/dashboard/platform/dashboard.test.mjs) |
 | 9.1–9.2 · Context and sequential await | Implicit per-invocation context, typed async functions, nested awaits in sequence and error propagation | [Compiler](packages/compiler-vue/loaders.mjs), [JS runtime](packages/runtime/async.mjs), [Go tests](packages/compiler-vue/loaders.test.mjs), [Vite tests](apps/playground/platform/boundaries.test.mjs) |
 | 9.3 · Error handling | Nested try/catch, typed cancellation and timeout checks, rethrows and synchronous finally | [Error handling](README.md#recovering-from-loader-errors), [cleanup fixture](tests/fixtures/cleanup.go.ts), [Go cleanup checks](packages/compiler-vue/testdata/loaders_test.go) |
 | 9.4 · Parallel groups | Named tasks, typed results, nested scopes, sibling cancellation and cleanup before error propagation | [Usage](README.md#parallel-loaders), [Go runtime](go/routine/parallel.go), [JS runtime](packages/runtime/async.mjs), [shared fixture](tests/fixtures/parallel.go.ts) |
 | 9.5 · Deadlines and delays | Cancellable sleep, typed timeout callbacks, inherited cancellation and recovery in a live parent | [Usage](README.md#deadlines-and-delays), [Go runtime](go/routine/time.go), [JS runtime](packages/runtime/async.mjs), [shared fixture](tests/fixtures/timers.go.ts) |
 | 9.6 · Concurrency safety and diagnostics | Reject shared writes and detached callbacks, highlight the offending source and suggest a fix | [Guide](README.md#concurrency-safety-and-diagnostics), [safety checks](packages/compiler-vue/safety.mjs), [diagnostics](packages/compiler-vue/diagnostics.mjs), [race fixture](packages/compiler-vue/testdata/parallel_test.go) |
-| 9.7 · Dashboard integration | Parallel Overview queries, per-query deadlines, partial SSR, hydration and chart-only retry | [Shared loader](apps/dashboard/src/portfolio.go.ts), [Go tests](apps/dashboard/platform/parallel_test.go), [browser tests](apps/dashboard/platform/dashboard.test.mjs) |
+| 9.7 · Dashboard integration | Parallel Overview queries, per-query deadlines, partial SSR, hydration and chart-only retry | [Shared loader](apps/dashboard/src/core/portfolio.go.ts), [Go tests](apps/dashboard/platform/parallel_test.go), [browser tests](apps/dashboard/platform/dashboard.test.mjs) |
 | 9.8 · Loader benchmarks | Sequential and parallel throughput, latency, peak service concurrency and scheduling costs | [Results and methodology](tests/loaders/README.md), [HTTP benchmark](tests/loaders/measure.go), [runtime overhead](go/routine/parallel_test.go) |
-| Integration trial | Finite component choices, named slot loops, transition outlets, Teleport targets and async setup under Suspense | [Dashboard comparison](apps/dashboard/src/Comparison.go.vue), [async setup](README.md#async-component-setup), [Vue matrix](tests/vue-ssr.md) |
+| Integration trial | Finite component choices, named slot loops, transition outlets, Teleport targets and async setup under Suspense | [Dashboard comparison](apps/dashboard/src/components/Comparison.go.vue), [async setup](README.md#async-component-setup), [Vue matrix](tests/vue-ssr.md) |
 | Sample storage | Seed a local bbolt database on startup and read consistent snapshots over HTTP | [Storage](apps/portfolio-service/platform/api/store.go), [restart tests](apps/portfolio-service/platform/api/store_test.go) |
 
 ## Support today
@@ -113,18 +113,18 @@ server output and state isolation. Browser tests separately verify element
 identity through hydration, zero initial refetches, partial results, retries,
 keyboard and touch controls, simulated trades and history navigation.
 
-[Comparison](apps/dashboard/src/Comparison.go.vue) selects an imported note
+[Comparison](apps/dashboard/src/components/Comparison.go.vue) selects an imported note
 component with `computed`, projects changes through slots named for each symbol
 and sends a live announcement to `#comparison-status` outside the app.
-[WeeklyContext](apps/dashboard/src/WeeklyContext.go.vue) awaits a deadline-bound
+[WeeklyContext](apps/dashboard/src/components/WeeklyContext.go.vue) awaits a deadline-bound
 loader for Holdings. The browser checks include a slow query, recovery, removal
 during a request, reuse of initial data and a fresh request after remount.
 
 #### Shared dashboard root
 
-[Root.go.vue](apps/dashboard/src/Root.go.vue) owns the outer container,
+[App.go.vue](apps/dashboard/src/App.go.vue) owns the outer container,
 dashboard, refresh status and optional dialog slot. The Go compiler generates
-`RenderRoot`, including the conditional comments Vue needs for hydration.
+`RenderApp`, including the conditional comments Vue needs for hydration.
 The [Node reference](apps/dashboard/platform/entry-server.ts) renders the same
 component with an empty status and no dialog.
 

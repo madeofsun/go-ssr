@@ -4,130 +4,15 @@
 package vueApp
 
 import (
-	"strconv"
+	view1 "vue-go-ssr/apps/playground/dist-go/core"
+	view2 "vue-go-ssr/apps/playground/dist-go/pages"
 	"vue-go-ssr/go/ssr"
 )
 
-func RenderApp(out *ssr.Buffer, props *ReadingList) {
+func RenderApp(out *ssr.Buffer, props *view1.ReadingList) {
 	renderAppWith(out, props, nil, nil, ssr.Scope{})
 }
 
-func renderAppWith(out *ssr.Buffer, props *ReadingList, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
-	vUnreadOnly := false
-	vListTitle := "Reading list"
-	vShowAuthors := true
-	vNumbering := "plain"
-	vBooks := ssr.Computed(func() []Book { return sharedVisibleBooks(props.Books, vUnreadOnly) })
-	var slot0 func(string)
-	var slot1 func(string)
-	var slot3 func(string)
-	slot0 = func(slotScope string) {
-		if len(props.Books) > 0 {
-			out.SlotContent()
-			out.WriteString("<h1 data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString(">")
-			out.Text(func() string {
-				if vUnreadOnly {
-					return "Unread books"
-				}
-				return vListTitle
-			}())
-			out.WriteString("</h1>")
-		} else {
-			out.SlotText("<!---->")
-		}
-	}
-	slot1 = func(slotScope string) {
-		if len(props.Books) > 0 {
-			out.SlotContent()
-			out.WriteString("<details class=\"settings\" data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString("><summary data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString(">Display settings</summary><div data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString("><label data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString(">List title <input")
-			out.Attr("value", vListTitle)
-			out.WriteString(" maxlength=\"60\" data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString("></label><label data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString(">List format <select data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString("><option value=\"plain\" data-v-e19bbf6d")
-			out.BoolAttr("selected", ssr.Scalar(vNumbering).Matches("plain"))
-			out.WriteString(slotScope)
-			out.WriteString(">Plain</option><option value=\"numbered\" data-v-e19bbf6d")
-			out.BoolAttr("selected", ssr.Scalar(vNumbering).Matches("numbered"))
-			out.WriteString(slotScope)
-			out.WriteString(">Numbered</option></select></label><label data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString("><input type=\"checkbox\"")
-			out.BoolAttr("checked", ssr.Scalar(vShowAuthors).IncludeChecked())
-			out.WriteString(" data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			var slot2 func(string)
-			out.WriteString("> Show authors</label>")
-			slot2 = func(slotScope string) {
-				out.SlotContent()
-				out.WriteString("<button type=\"button\" data-print-fallback disabled data-v-e19bbf6d")
-				out.WriteString(slotScope)
-				out.WriteString(">Print list</button>")
-			}
-			out.Slot(ssr.Slots{
-				{Name: "fallback", Render: slot2},
-			}.Get("fallback"), "", nil)
-			out.WriteString("</div></details>")
-		} else {
-			out.SlotText("<!---->")
-		}
-		out.SlotContent()
-		out.WriteString("<ul data-v-e19bbf6d")
-		out.WriteString(slotScope)
-		out.WriteString("><!--[-->")
-		items0 := vBooks()
-		for i0 := range items0 {
-			renderBookRowWith(out, &BookRowProps{Book: &items0[i0], Position: func() float64 {
-				if vNumbering == "numbered" {
-					return (ssr.Number(float64(i0)) + float64(1))
-				}
-				return float64(0)
-			}(), ShowAuthors: vShowAuthors}, nil, nil, ssr.Scope{Owner: "data-v-e19bbf6d", Slotted: slotScope})
-		}
-		out.WriteString("<!--]--></ul>")
-		if len(vBooks()) == 0 {
-			out.WriteString("<p data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString(">No books to show.</p>")
-		} else {
-			out.WriteString("<!---->")
-		}
-	}
-	if len(props.Books) > 0 {
-		slot3 = func(slotScope string) {
-			out.SlotContent()
-			out.WriteString("<button type=\"button\"")
-			out.Attr("aria-pressed", strconv.FormatBool(vUnreadOnly))
-			out.WriteString(" data-v-e19bbf6d")
-			out.WriteString(slotScope)
-			out.WriteString(">Unread only</button>")
-		}
-	}
-	renderReadingCardWith(out, ReadingCardBindings{}, ssr.MergeAttrs(ssr.Attrs{
-		{Name: "id", Value: "reading"},
-		{Name: "class", Value: ssr.Classes(ssr.ClassString("reading-list"), ssr.Classes(ssr.ClassIf("filtered", vUnreadOnly), ssr.ClassIf("empty", (len(vBooks()) == 0))))},
-		{Name: "style", Style: ssr.Style{{Name: "--accent", Value: func() string {
-			if vUnreadOnly {
-				return "#214989"
-			}
-			return "#25644f"
-		}()}}},
-	}, scopeIDs.Apply(attrs)), ssr.Slots{
-		{Name: "header", Render: slot0},
-		{Name: "default", Render: slot1},
-		{Name: "actions", Render: slot3},
-	}, ssr.Scope{Owner: "data-v-e19bbf6d"})
+func renderAppWith(out *ssr.Buffer, props *view1.ReadingList, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+	view2.RenderReadingListPageWith(out, &view1.ReadingList{Books: props.Books}, scopeIDs.Apply(attrs), nil, ssr.Scope{})
 }

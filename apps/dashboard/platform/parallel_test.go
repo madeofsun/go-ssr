@@ -14,7 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"vue-go-ssr/apps/dashboard/dist-go"
+	core "vue-go-ssr/apps/dashboard/dist-go/core"
 	"vue-go-ssr/go/data"
 )
 
@@ -90,8 +90,8 @@ func TestOverviewLoaders(t *testing.T) {
 				}
 				var handler http.Handler
 				if tc.name == "sequential baseline" {
-					handler, err = dashboard(func(ctx context.Context, q vueApp.PortfolioQuery) (*vueApp.Portfolio, error) {
-						return vueApp.LoadDashboardSequential(ctx, client, &q)
+					handler, err = dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.Portfolio, error) {
+						return core.LoadDashboardSequential(ctx, client, &q)
 					})
 				} else {
 					handler, err = liveDashboard(client)

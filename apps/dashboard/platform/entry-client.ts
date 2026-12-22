@@ -5,7 +5,7 @@ import '../src/style.css'
 import DashboardHost from '../src/DashboardHost.client.vue'
 import { provideSetup } from '@vue-go/runtime/setup'
 import { Routine } from '@vue-go/runtime/async'
-import { loadDashboard, type Portfolio } from '../src/portfolio.go'
+import { loadDashboard, type Portfolio } from '../src/core/portfolio.go'
 
 async function start() {
   const payload = document.getElementById('portfolio')

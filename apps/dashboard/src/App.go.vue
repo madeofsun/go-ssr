@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import Dashboard from './Dashboard.go.vue'
-import type { Portfolio } from './portfolio.go'
+import Dashboard from './pages/Dashboard.go.vue'
+import type { Portfolio } from './core/portfolio.go'
 
 defineProps<{ model: Portfolio; status: string }>()
 defineEmits<{ action: [kind: string, value?: string]; retry: [] }>()

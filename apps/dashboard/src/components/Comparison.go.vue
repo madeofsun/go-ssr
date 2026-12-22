@@ -4,7 +4,7 @@ import { formatFixed } from '@vue-go/runtime/format'
 import { VAvatar } from 'vuetify/components'
 import WeeklyContext from './WeeklyContext.go.vue'
 import ScenarioNote from './ScenarioNote.go.vue'
-import type { Position } from './portfolio.go'
+import type { Position } from '../core/portfolio.go'
 
 const props = defineProps<{ items: Position[]; weekly: boolean }>()
 defineEmits<{ remove: [symbol: string]; clear: [] }>()

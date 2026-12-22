@@ -3,8 +3,9 @@
 The playground serves the same Vue client from two SSR implementations. Vue 3.5.26
 provides the reference in Node. The [compiler](packages/compiler-vue)
 generates [native Go types and functions](apps/playground/dist-go)
-from App.go.vue, ReadingCard.go.vue, BookRow.go.vue and reading.go.ts. The binary embeds the Vite browser assets and public
-fixture data. It runs without a server-side JavaScript engine.
+from the [shared reading-list UI](apps/playground/src). The binary embeds the
+Vite browser assets and public fixture data. It runs without a server-side
+JavaScript engine.
 
 See the [roadmap](ROADMAP.md) for supported features and proposed milestones.
 The [Vue SSR compatibility matrix](tests/vue-ssr.md) links each upstream case
@@ -23,24 +24,30 @@ at the project root so tools can discover it automatically.
 | Playground | [Reading list and presentation helpers](apps/playground/src) | [Go and Node previews, browser startup and code generation](apps/playground/platform) |
 | Portfolio service | [Sample data and portfolio selection](apps/portfolio-service/src) | [Dataset generation and HTTP server](apps/portfolio-service/platform) |
 
-The [dashboard](apps/dashboard/dist-go) and [playground](apps/playground/dist-go)
-mirror registered shared sources in `dist-go/`. The top-level Go package remains
-`vueApp`. Commit generated files with their sources and keep handwritten Go in
-`platform/`. Browser-only components, ordinary TypeScript, CSS and assets stay
-in the Vite build.
+Both frontends start their shared component tree at `src/App.go.vue`.
+The [playground app](apps/playground/src/App.go.vue) passes its books to the
+reading list. The [dashboard app](apps/dashboard/src/App.go.vue) hosts the
+dashboard page, refresh status and dialog slot. Its browser host and the
+global styles stay at the top of `src/`.
 
-| Shared source | Generated Go |
-| --- | --- |
-| [src/Root.go.vue](apps/dashboard/src/Root.go.vue) | [dist-go/Root.vue.go](apps/dashboard/dist-go/Root.vue.go) |
-| [src/portfolio.go.ts](apps/dashboard/src/portfolio.go.ts) | [dist-go/portfolio.ts.go](apps/dashboard/dist-go/portfolio.ts.go) |
-| `src/components/Card.go.vue` | `dist-go/components/Card.vue.go` |
+| Location | Responsibility | Example |
+| --- | --- | --- |
+| `pages/` | Compose a complete screen | [ReadingListPage.go.vue](apps/playground/src/pages/ReadingListPage.go.vue) |
+| `components/` | Render parts of a screen, including client-only widgets | [AssetRows.go.vue](apps/dashboard/src/components/AssetRows.go.vue) |
+| `core/` | Define domain models, queries and loaders | [portfolio.go.ts](apps/dashboard/src/core/portfolio.go.ts) |
+| `utils/` | Format values and build display data | [format.go.ts](apps/playground/src/utils/format.go.ts), [portfolioView.ts](apps/dashboard/src/utils/portfolioView.ts) |
 
-Register native inputs in the project's `platform/generate.mjs`. Each generated
-file names its source and contains that source's declarations and functions.
-Only selected roots expose a public render entry point. Go treats subdirectories
-as separate packages, so the compiler generates imports for cross-directory
-references. Keep package dependencies acyclic. For example, put models used by
-both `src/Root.go.vue` and `src/components/Card.go.vue` in `src/shared/`.
+Register native inputs in each project's `platform/generate.mjs`. The
+[dashboard](apps/dashboard/dist-go) and [playground](apps/playground/dist-go)
+mirror registered sources in `dist-go/`. For example, `src/pages/Dashboard.go.vue`
+produces [dist-go/pages/Dashboard.vue.go](apps/dashboard/dist-go/pages/Dashboard.vue.go).
+Browser-only components, ordinary TypeScript, CSS and assets stay out of Go.
+
+Both platform renderers call `vueApp.RenderApp` from `dist-go/App.vue.go`.
+Go treats each subdirectory as a separate package. Import `dist-go/core`
+as `core` for models and loaders. Keep dependencies acyclic by placing types
+used by both pages and components in `src/core/`. Commit generated files with
+their sources and keep handwritten Go in `platform/`.
 
 Vite writes browser and reference SSR bundles to `dist/client/` and
 `dist/server/` beside `dist-go/`. The portfolio service writes `dist/data.json`.
@@ -100,7 +107,7 @@ serves the requested representation directly from the embedded filesystem.
 
 ## Vuetify dashboard
 
-The [portfolio dashboard](apps/dashboard/src/Root.go.vue) uses two Go
+The [portfolio dashboard](apps/dashboard/src/App.go.vue) uses two Go
 processes. Build both and start the [sample service](apps/portfolio-service/platform/main.go)
 in one terminal.
 
@@ -133,7 +140,7 @@ or [watchlist](http://127.0.0.1:4181/watchlist). With JavaScript enabled, Vue
 hydrates the page. Search, CSV export, watchlist edits and simulated trades
 run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 
-[Root.go.vue](apps/dashboard/src/Root.go.vue) defines the initial layout, refresh
+[App.go.vue](apps/dashboard/src/App.go.vue) defines the initial layout, refresh
 messages and optional dialog slot. Both the Go and Vue reference servers
 render this component. The [browser host](apps/dashboard/src/DashboardHost.client.vue)
 hydrates it with the same initial state, handles events and supplies the
@@ -146,10 +153,10 @@ Even with JavaScript disabled, the server shows all three projections. After
 hydration, use the **Price change** slider to model a move between −20% and
 +20%. The calculation leaves cash, holdings and exported data unchanged.
 
-- [AssetRows.go.vue](apps/dashboard/src/AssetRows.go.vue) owns keyed rows and
+- [AssetRows.go.vue](apps/dashboard/src/components/AssetRows.go.vue) owns keyed rows and
   emits separate open and compare events. Its scoped slot supplies each
   asset and its selection state to the parent, which renders Vuetify cells.
-- [Comparison.go.vue](apps/dashboard/src/Comparison.go.vue) uses a numeric
+- [Comparison.go.vue](apps/dashboard/src/components/Comparison.go.vue) uses a numeric
   range model, a computed factor and a typed presentation function. Both
   targets start at +5%. The slider stays local to the mounted component.
 - [DashboardHost.client.vue](apps/dashboard/src/DashboardHost.client.vue) manages browser history and
@@ -162,7 +169,7 @@ hydration, use the **Price change** slider to model a move between −20% and
 ### Unified data client
 
 Declare a query in a registered shared `.go.ts` module alongside the input
-and output interfaces. The [dashboard loader](apps/dashboard/src/portfolio.go.ts)
+and output interfaces. The [dashboard loader](apps/dashboard/src/core/portfolio.go.ts)
 runs the two Overview queries in parallel. Holdings, Transactions and
 Watchlist only request the summary.
 
@@ -213,12 +220,12 @@ export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio |
 The `snapshot` helper checks the page, positions and assets, then combines
 the summary, `selectedRange` and nullable chart into a `Portfolio`.
 The [compiler](packages/compiler-vue/setup.mjs) generates a typed Go query,
-a path constant and a [native loader](apps/dashboard/dist-go/portfolio.ts.go).
+a path constant and a [native loader](apps/dashboard/dist-go/core/portfolio.ts.go).
 The [HTTP handler](apps/dashboard/platform/http.go) loads once before rendering
 with the incoming request context.
 
 ```go
-state, err := vueApp.LoadDashboard(r.Context(), client, &vueApp.PortfolioQuery{
+state, err := core.LoadDashboard(r.Context(), client, &core.PortfolioQuery{
     Page: "Overview", Range: "6M",
 })
 ```
@@ -259,13 +266,13 @@ servers on ephemeral ports and exercise the complete flow.
 
 ### Async component setup
 
-[WeeklyContext.go.vue](apps/dashboard/src/WeeklyContext.go.vue) shows how to
+[WeeklyContext.go.vue](apps/dashboard/src/components/WeeklyContext.go.vue) shows how to
 load data owned by a component. Import a typed loader from `*.go.ts` and
 await it directly in a top-level `const`.
 
 ```vue
 <script setup lang="ts">
-import { loadWeekPercent } from './portfolio.go'
+import { loadWeekPercent } from '../core/portfolio.go'
 
 const percent = await loadWeekPercent()
 </script>
@@ -608,7 +615,7 @@ Regular TypeScript and Vue files use normal JavaScript APIs and Vite tooling.
   block with optional leading `const` bindings, an optional early return and
   a final return. Examples include
   string formatting, arithmetic, ternaries and the record filter in
-  [visibleBooks](apps/playground/src/reading.go.ts). Filter predicates must be
+  [visibleBooks](apps/playground/src/core/reading.go.ts). Filter predicates must be
   single-parameter expression arrows. Shared modules can export interfaces and
   pure functions, queries, [sequential loaders](#sequential-async-loaders),
   [parallel groups](#parallel-loaders) and [deadlines and delays](#deadlines-and-delays).
@@ -724,12 +731,12 @@ absent Boolean component props to false. Nested record fields retain their
 missing state.
 
 Native rendering accepts typed Go models directly. JSON conversion occurs at
-input and hydration boundaries. The [generated structs](apps/playground/dist-go/reading.ts.go)
+input and hydration boundaries. The [generated structs](apps/playground/dist-go/core/reading.ts.go)
 use ordinary typed fields and JSON tags. Use [`ssr.UnmarshalFresh`](go/ssr/record.go)
 when decoding a new payload into a record, especially when reusing a destination.
 
 ```go
-var book vueApp.Book
+var book core.Book
 if err := ssr.UnmarshalFresh(data, &book); err != nil {
     return err
 }
@@ -794,7 +801,7 @@ shared module. These [JavaScript functions](packages/runtime/format.mjs) have
 
 Supply time and random data through the public state. Native expressions cannot call
 the system clock, random generators or locale-dependent formatters. See the
-rating in [BookRow.go.vue](apps/playground/src/BookRow.go.vue) for a live example.
+rating in [BookRow.go.vue](apps/playground/src/components/BookRow.go.vue) for a live example.
 
 ### Module boundaries
 
@@ -805,8 +812,8 @@ rating in [BookRow.go.vue](apps/playground/src/BookRow.go.vue) for a live exampl
 | Client only | `entry-client.ts`, `*.client.vue`, `*.client.ts`, `client/` | Shared and client modules, browser dependencies |
 | Server only | `entry-server.ts`, `*.server.ts`, `server/` | Shared and server modules, Node dependencies for the reference build |
 
-Use `import type { Book } from './reading.go'` for `reading.go.ts` and
-`import BookRow from './BookRow.go.vue'` for the component. The suffix opts in to
+Use `import type { Book } from '../core/reading.go'` for `reading.go.ts` and
+`import BookRow from '../components/BookRow.go.vue'` for the component. The suffix opts in to
 the native language. Register each native source in [generate.mjs](apps/playground/platform/generate.mjs).
 The Go compiler rejects ordinary files as inputs. Use plain files for JavaScript
 glue such as [app.ts](apps/playground/platform/app.ts). Keep production services in Go.
@@ -889,7 +896,7 @@ and raw HTML fail generation.
   Vue's inner markers. Dynamic group tags remain unsupported.
 - `v-show` accepts a condition and merges `display:none` into the existing style
   when hidden. The browser keeps the element in the DOM.
-- Use `<style scoped>` and `:slotted(...)` as in [ReadingCard.go.vue](apps/playground/src/ReadingCard.go.vue).
+- Use `<style scoped>` and `:slotted(...)` as in [ReadingCard.go.vue](apps/playground/src/components/ReadingCard.go.vue).
   Vite builds the stylesheet. The native compiler uses the same production
   hash of the project-relative filename and full SFC source. Register paths
   relative to the Vite root and regenerate Go after CSS edits. Custom scope ID
@@ -909,8 +916,8 @@ and raw HTML fail generation.
   `#app` in the HTML shell for each allowed selector. The dashboard rejects
   unknown destinations before sending the page.
 
-- [ReadingCard.go.vue](apps/playground/src/ReadingCard.go.vue) renders the default slot
-  and two named slots. [App.go.vue](apps/playground/src/App.go.vue) supplies the list,
+- [ReadingCard.go.vue](apps/playground/src/components/ReadingCard.go.vue) renders the default slot
+  and two named slots. [ReadingListPage.go.vue](apps/playground/src/pages/ReadingListPage.go.vue) supplies the list,
   heading and filter button. Slot expressions use the parent's bindings. Use
   `<template #actions v-if="enabled">` to conditionally provide a slot or
   `v-if="$slots.actions"` to check its presence. An unscoped outlet may select
@@ -944,7 +951,7 @@ and raw HTML fail generation.
 
 ## What must match
 
-- [App.go.vue](apps/playground/src/App.go.vue) uses typed props, a computed list,
+- [ReadingListPage.go.vue](apps/playground/src/pages/ReadingListPage.go.vue) uses typed props, a computed list,
   a nested component, conditional content and a client-side filter. The Go version
   renders the initial unfiltered state. Vue takes over interactivity in the browser.
 - [Compiler tests](packages/compiler-vue/compiler.test.mjs) build and run a separate

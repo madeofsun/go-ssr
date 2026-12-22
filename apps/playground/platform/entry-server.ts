@@ -1,6 +1,6 @@
 import { renderToString } from 'vue/server-renderer'
 import { createApp } from './app'
-import type { Book, ReadingList } from '../src/reading.go'
+import type { Book, ReadingList } from '../src/core/reading.go'
 
 type BookInput = { [K in keyof Book]?: Book[K] | null }
 

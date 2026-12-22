@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { VAvatar, VBtn, VCard, VChip, VTable } from 'vuetify/components'
-import AssetRows from './AssetRows.go.vue'
-import Comparison from './Comparison.go.vue'
-import type { Portfolio } from './portfolio.go'
+import AssetRows from '../components/AssetRows.go.vue'
+import Comparison from '../components/Comparison.go.vue'
+import type { Portfolio } from '../core/portfolio.go'
 
 const p = defineProps<Portfolio>()
 defineEmits<{ action: [kind: string, value?: string] }>()

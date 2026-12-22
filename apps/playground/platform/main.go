@@ -16,7 +16,7 @@ import (
 	"time"
 
 	assets "vue-go-ssr/apps/playground"
-	"vue-go-ssr/apps/playground/dist-go"
+	core "vue-go-ssr/apps/playground/dist-go/core"
 	"vue-go-ssr/apps/playground/platform/render"
 	static "vue-go-ssr/go/assets"
 	"vue-go-ssr/go/ssr"
@@ -53,7 +53,7 @@ func playground() (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
-		var state vueApp.ReadingList
+		var state core.ReadingList
 		if err := ssr.UnmarshalFresh(data, &state); err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}

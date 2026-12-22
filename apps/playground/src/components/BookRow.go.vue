@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Book } from './reading.go'
-import { formatFixed } from '@vue-go/runtime/format'
+import type { Book } from '../core/reading.go'
+import { formatRating } from '../utils/format.go'
 
 defineProps<{ readonly book: Book; readonly position: number; readonly showAuthors: boolean }>()
 </script>
@@ -11,7 +11,7 @@ defineProps<{ readonly book: Book; readonly position: number; readonly showAutho
       <span class="position" v-if="position > 0">{{ position }}. </span><strong>{{ book.title }}</strong>
       <small v-show="showAuthors">{{ book.author ?? 'Anonymous' }}</small>
       <small v-if="book.rating !== undefined" class="rating">
-        {{ formatFixed(book.rating, 1) }} / 5
+        {{ formatRating(book.rating) }} / 5
       </small>
     </div>
     <span v-if="book.read">Read</span>
