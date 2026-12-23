@@ -25,7 +25,14 @@ import {
 } from '@go-ssr/compiler/core'
 import { posix as path } from 'node:path'
 import { MagicString, parse } from 'vue/compiler-sfc'
-import { bindOutlets, middlewareName, routeTable, type ComponentSource, type PreparedComponent } from './router.js'
+import {
+  bindOutlets,
+  middlewareName,
+  routerPackage,
+  routeTable,
+  type ComponentSource,
+  type PreparedComponent,
+} from './router.js'
 import { bindStore, compileStore, storeRefs } from './pinia.js'
 import { sourceFile } from './bindings.js'
 import { boundaryGraph, checkSource, clientOnly, routerModule, vuetifyModule } from './boundaries.js'
@@ -311,7 +318,8 @@ export const transformSetup = (filename: string, source: string, output = source
       )
     }
   }
-  if (js.hasChanged()) return { code: js.toString(), map: js.generateMap({ source: filename, hires: true }) }
+  if (js.hasChanged())
+    return { code: js.toString(), map: js.generateMap({ source: filename, hires: true, includeContent: true }) }
 }
 
 const awaitSetup = (init, id, code, env) => {
@@ -478,7 +486,7 @@ export const prepareScripts = (
   if (routes) {
     const unit = sourceFile(models)
     files.set('src/pages', unit)
-    imports.add('vue-go-ssr/go/router')
+    imports.add(routerPackage)
     unit.declarations.push(routeTable(routes, components))
   }
 
@@ -493,7 +501,7 @@ export const prepareScripts = (
     if (records) {
       if (routes) throw new Error('Register only one route table')
       routes = records
-      imports.add('vue-go-ssr/go/router')
+      imports.add(routerPackage)
       unit.declarations.push(routeTable(routes, components))
     } else if (store) stores.push({ file, source, store, unit })
     else if (file.startsWith('src/middleware/')) middleware.push({ file, source, unit })

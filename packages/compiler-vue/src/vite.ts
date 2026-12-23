@@ -112,6 +112,10 @@ export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } =>
       }
     },
     async resolveId(source, importer, options) {
+      // Vite scans raw SFC imports before transform classifies browser-only
+      // code. Validate edges during normal resolution with those facts available.
+      if ('scan' in options && options.scan) return
+
       const file = local(importer)
       if (!file || source.startsWith('\0') || !/\.(?:vue|[cm]?[jt]s)$/.test(file)) return
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })

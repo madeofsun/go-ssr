@@ -3,49 +3,31 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io/fs"
 	"log"
-	"net"
 	"net/http"
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"vue-go-ssr/apps/playground/dist-go"
 	core "vue-go-ssr/apps/playground/dist-go/core"
 	"vue-go-ssr/apps/playground/platform/render"
-	"vue-go-ssr/go/ssr"
+	platform "vue-go-ssr/packages/platform/go"
+	"vue-go-ssr/packages/runtime/go/ssr"
 	"vue-go-ssr/tests/fixtures"
 )
 
 func playground() (http.Handler, error) {
-	shell, bundles, err := clientAssets()
-	if err != nil {
-		return nil, err
-	}
-	head, rest, hasHTML := strings.Cut(string(shell), "<!--app-html-->")
-	middle, rest, hasState := strings.Cut(rest, "<!--app-state-->")
-	beforeStores, tail, hasStores := strings.Cut(rest, "<!--pinia-state-->")
-	if !hasHTML || !hasState || !hasStores {
-		return nil, fmt.Errorf("missing SSR or state marker in Vite page shell")
-	}
-
-	mux := http.NewServeMux()
-	if bundles != nil {
-		mux.Handle("/assets/", bundles)
-	}
-
 	names, err := fs.Glob(fixtures.Files, "*.json")
 	if err != nil {
 		return nil, err
 	}
 	type shelf struct {
-		state core.ReadingList
-		end   string
+		state   core.ReadingList
+		payload platform.State
 	}
 	shelves := make(map[string]shelf, len(names))
 	for _, file := range names {
@@ -59,78 +41,40 @@ func playground() (http.Handler, error) {
 		}
 		// Only declared public state belongs in the page. The generated JSON
 		// encoder omits undefined keys and escapes script terminators.
-		safeJSON, err := json.Marshal(state)
+		payload, err := platform.PublicState(state)
 		if err != nil {
 			return nil, err
 		}
-		end := middle + string(safeJSON) + beforeStores
 		name := strings.TrimSuffix(path.Base(file), ".json")
-		shelves[name] = shelf{state, end}
+		shelves[name] = shelf{state, payload}
 	}
 
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		var access *accessLog
-		if logRequests {
-			access = &accessLog{start: time.Now()}
-			ctx = access.trace.WithContext(ctx)
-			defer access.write(r)
-		}
-
+	return platform.New(clientAssets, func(w http.ResponseWriter, r *http.Request, page *platform.Page) {
 		if r.URL.EscapedPath() == "/" {
 			http.Redirect(w, r, "/reading", http.StatusFound)
 			return
 		}
-		route := vueApp.MatchRoute(r.URL.EscapedPath())
-		if route == nil {
-			http.NotFound(w, r)
-			return
-		}
-		out := &ssr.Buffer{Route: route}
-		ctx = out.SetRequest(ctx, nil)
-		decision, err := route.Navigate(ctx, r.URL.RawQuery)
-		if err != nil {
-			http.Error(w, "Navigation failed", http.StatusInternalServerError)
-			return
-		}
-		if decision != nil {
-			if decision.Blocked {
-				w.WriteHeader(http.StatusForbidden)
-			} else {
-				w.Header().Set("Location", decision.Path)
-				w.WriteHeader(http.StatusFound)
-			}
+
+		if !page.Match(vueApp.MatchRoute) || !page.Navigate(nil) {
 			return
 		}
 
+		route := page.Out.Route
 		data, ok := shelves[route.Params["shelf"]]
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
 
-		if logRequests {
-			access.renderStart = time.Now()
-		}
-		html, stores := render.Page(out, data.state)
-		if logRequests {
-			access.renderEnd = time.Now()
-		}
-
-		payload, err := json.Marshal(stores)
-		if err != nil {
-			http.Error(w, "cannot prepare store data", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		id, bookRoute := route.Params["id"]
 		missingBook := bookRoute && !slices.ContainsFunc(data.state.Books, func(b core.Book) bool { return b.ID == id })
 		if route.Name == "notFound" || missingBook {
-			w.WriteHeader(http.StatusNotFound)
+			page.Status = http.StatusNotFound
 		}
-		fmt.Fprint(w, head, html, data.end, string(payload), tail)
+
+		page.State = data.payload
+		page.Render(func(out *ssr.Buffer) { render.Page(out, data.state) })
 	})
-	return mux, nil
 }
 
 func main() {
@@ -140,11 +84,5 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", *addr)
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Printf("http://%s\n", listener.Addr())
-	server := http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
-	log.Fatal(server.Serve(listener))
+	log.Fatal(platform.Serve(*addr, handler))
 }

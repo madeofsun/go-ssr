@@ -1,0 +1,100 @@
+package platform
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	router "vue-go-ssr/go-forks/vue-router"
+	"vue-go-ssr/packages/runtime/go/data"
+	"vue-go-ssr/packages/runtime/go/ssr"
+)
+
+// Page owns a single request's navigation, Pinia root and render buffer.
+type Page struct {
+	Out     ssr.Buffer
+	OnError func(http.ResponseWriter, error)
+	Status  int
+	State   State
+
+	w      http.ResponseWriter
+	r      *http.Request
+	shell  *shell
+	access *accessLog
+}
+
+func (p *Page) ClientOnly() {
+	p.w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprint(p.w, p.shell.raw)
+}
+
+// Match and Navigate are separate so a handler can validate the query
+// and seed request-local stores before running middleware.
+func (p *Page) Match(match func(string) *router.Route) bool {
+	p.Out.Route = match(p.r.URL.EscapedPath())
+	if p.Out.Route == nil {
+		http.NotFound(p.w, p.r)
+		return false
+	}
+	return true
+}
+
+var ErrBlocked = errors.New("navigation blocked")
+
+func (p *Page) fail(err error) {
+	if p.OnError != nil {
+		p.OnError(p.w, err)
+	} else if errors.Is(err, ErrBlocked) {
+		p.w.WriteHeader(http.StatusForbidden)
+	} else {
+		http.Error(p.w, "Server rendering failed", http.StatusInternalServerError)
+	}
+}
+
+// Navigate returns true only when the handler should continue to render.
+// OnError can translate navigation and setup failures to application statuses.
+func (p *Page) Navigate(client *data.Client) bool {
+	ctx := p.Out.SetRequest(p.r.Context(), client)
+	decision, err := p.Out.Route.Navigate(ctx, p.r.URL.RawQuery)
+	if ctx.Err() != nil {
+		return false
+	}
+	if err != nil {
+		p.fail(err)
+		return false
+	}
+	if decision == nil {
+		return true
+	}
+
+	if decision.Blocked {
+		p.fail(ErrBlocked)
+	} else {
+		p.w.Header().Set("Location", decision.Path)
+		p.w.WriteHeader(http.StatusFound)
+	}
+	return false
+}
+
+// Render buffers the entire page so a failed setup never publishes partial state.
+func (p *Page) Render(render func(*ssr.Buffer)) {
+	if p.access != nil {
+		p.access.renderStart = time.Now()
+	}
+	render(&p.Out)
+	if p.access != nil {
+		p.access.renderEnd = time.Now()
+	}
+
+	if p.r.Context().Err() != nil {
+		return
+	}
+	if err := p.Out.Err(); err != nil {
+		p.fail(err)
+		return
+	}
+	if err := p.shell.write(p); err != nil {
+		http.Error(p.w, err.Error(), http.StatusInternalServerError)
+	}
+}

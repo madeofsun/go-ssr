@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/router"
+	router "vue-go-ssr/go-forks/vue-router"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 func TestSetupFrames(t *testing.T) {

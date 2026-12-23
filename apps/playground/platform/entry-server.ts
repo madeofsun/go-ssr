@@ -1,6 +1,5 @@
-import { createMemoryHistory } from 'vue-router'
-import { renderToString } from 'vue/server-renderer'
-import { createApp, createNavigation } from './app'
+import { renderPage as renderVue } from '@go-ssr/platform/server'
+import { app } from './app'
 import type { Book, ReadingList } from '../src/core/reading.go'
 
 type BookInput = { [K in keyof Book]?: Book[K] | null }
@@ -22,9 +21,9 @@ export const publicState = ({ books = [] }: { books?: readonly BookInput[] }): R
       return {
         id: id ?? '',
         title: title ?? '',
-        read: read ?? false,
         ...(author == null ? {} : { author }),
         ...(rating == null ? {} : { rating }),
+        read: read ?? false,
       }
     }),
   }
@@ -34,11 +33,9 @@ export const publicState = ({ books = [] }: { books?: readonly BookInput[] }): R
 // request-local router and Pinia instances during component setup.
 export const navigate = async (url: string, signal?: AbortSignal) => {
   decodeURIComponent(url.split('?')[0]!)
-  const navigation = createNavigation(createMemoryHistory(), undefined, signal)
-  const { router } = navigation
-  const failure = await router.push(url)
-  if (failure) return { status: 403 } as const
-  const route = router.currentRoute.value
+  const navigation = await app.navigate(url, { signal })
+  if (navigation.failure) return { status: 403 } as const
+  const route = navigation.router.currentRoute.value
   if (!route.matched.length) return { status: 404 } as const
   if (route.redirectedFrom) return { status: 302, location: route.fullPath } as const
   const params: Record<string, string | string[]> = route.params
@@ -49,9 +46,8 @@ export const navigate = async (url: string, signal?: AbortSignal) => {
     name: route.name,
     shelf,
     id,
-    async render(state: ReadingList) {
-      const html = await renderToString(createApp(state, navigation))
-      return { html, stores: navigation.pinia.state.value }
+    render(state: ReadingList) {
+      return renderVue(navigation, { props: { books: state.books } })
     },
   } as const
 }

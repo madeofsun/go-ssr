@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url'
 type Output = {
   files: ReadonlyMap<string, { declarations: string[]; renders: string[] }>
   imports: Set<string>
+  // A Go package can declare a name different from its directory.
+  packageNames?: Record<string, string>
 }
 
 export const createCompiler = <Options extends { packageName: string }>(
@@ -38,7 +40,8 @@ export const createCompiler = <Options extends { packageName: string }>(
   }
 }
 
-const linker = fileURLToPath(new URL('../gofiles/main.go', import.meta.url))
+const linker = fileURLToPath(new URL('../go/gofiles/main.go', import.meta.url))
+const ssrPackage = 'vue-go-ssr/packages/runtime/go/ssr'
 
 export const validateSourcePath = (filename: string, extensions: string[]) => {
   // Go silently skips names starting with . or _ and treats some directories
@@ -60,7 +63,7 @@ const singleFile = (packageName: string, { files, imports }: Output, generatedBa
   // Standalone loaders may only use context and the transport. Ignore Go
   // string literals when looking for references to shared rendering helpers.
   if (functions || /\bssr\./.test(definitions.replace(/"(?:\\.|[^"\\])*"/g, ''))) {
-    imports.add('vue-go-ssr/go/ssr')
+    imports.add(ssrPackage)
   }
 
   const input = `${generatedBanner}
@@ -91,7 +94,7 @@ ${functions}
 const splitFiles = (
   packageName: string,
   importPath: string,
-  { files, imports }: Output,
+  { files, imports, packageNames }: Output,
   generatedBanner: string,
   outputName: (filename: string) => string,
 ) => {
@@ -115,7 +118,7 @@ ${[...declarations, ...renders].join('\n\n')}
   const dir = mkdtempSync(join(tmpdir(), 'vue-go-files-'))
   try {
     const request = join(dir, 'input.json')
-    writeFileSync(request, JSON.stringify({ sources, importPath, imports: [...imports, 'vue-go-ssr/go/ssr'] }))
+    writeFileSync(request, JSON.stringify({ sources, importPath, imports: [...imports, ssrPackage], packageNames }))
     const result = execFileSync('go', ['run', linker, request], {
       encoding: 'utf8',
       stdio: 'pipe',
@@ -168,7 +171,7 @@ const writeGenerated = (
 
   if (check) {
     const stale = [...changed, ...existing.keys()]
-    if (stale.length) throw new Error(`Stale Go source: ${stale.join(', ')}. Run npm run generate`)
+    if (stale.length) throw new Error(`Stale Go source: ${stale.join(', ')}. Run npm run generate in the app directory`)
     return
   }
 

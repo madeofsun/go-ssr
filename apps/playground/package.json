@@ -7,9 +7,12 @@
     "build": "npm run build:client && npm run build:server",
     "build:client": "tsc -b ../../packages && vite build --outDir dist/client --manifest && node ../../scripts/precompress.mjs",
     "build:server": "tsc -b ../../packages && vite build --ssr platform/entry-server.ts --outDir dist/server",
-    "typecheck": "tsc -b ../../packages && node --enable-source-maps platform/generate.mjs --types && vue-tsc --noEmit"
+    "typecheck": "tsc -b ../../packages && node --enable-source-maps platform/generate.mjs --types && vue-tsc --noEmit",
+    "generate": "tsc -b ../../packages && node --enable-source-maps platform/generate.mjs",
+    "check:generated": "tsc -b ../../packages && node --enable-source-maps platform/generate.mjs --check"
   },
   "dependencies": {
+    "@go-ssr/platform": "workspace:*",
     "@go-ssr/runtime": "workspace:*",
     "pinia": "4.1.1",
     "sirv": "^3.0.2",

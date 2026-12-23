@@ -229,7 +229,7 @@ test('compiled outlets, params and links agree with Vue SSR across the page tree
   writeFileSync(
     runner,
     `package main
-    import ("encoding/json"; "os"; "vue-go-ssr/go/ssr")
+    import ("encoding/json"; "os"; "vue-go-ssr/packages/runtime/go/ssr")
     func main() {
       enc := json.NewEncoder(os.Stdout)
       for _, path := range os.Args[1:] {

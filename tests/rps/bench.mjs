@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
+import { stateScripts } from '@go-ssr/platform/server'
 import { benchmark, env } from './http.mjs'
 import { publicState, render, renderPage } from '../../apps/playground/dist/server/entry-server.js'
 import { cases } from '../cases.mjs'
@@ -19,15 +20,12 @@ const large = {
 // Both servers get identical preloaded data and a pre-serialized hydration payload.
 // Only the SSR fragment is variable and must be rendered on every request.
 const template = readFileSync('apps/playground/dist/client/index.html', 'utf8')
-const [head, rest] = template.split('<!--app-html-->')
+const [before, mount, tail] = template.split(/<!--app-(?:state|html)-->/)
 const pages = Object.fromEntries(
   await Promise.all(
     [reading, large].map(async state => {
-      const json = JSON.stringify(state).replaceAll('<', '\\u003c')
       const { stores } = await renderPage(state)
-      const tail = rest.replace(/<!--(app|pinia)-state-->/g, (_, part) =>
-        part === 'app' ? json : JSON.stringify(stores).replaceAll('<', '\\u003c'),
-      )
+      const head = before + stateScripts(stores, state) + mount
       return ['/' + state.books.length, { state, head, tail }]
     }),
   ),

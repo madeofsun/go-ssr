@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type Book struct {

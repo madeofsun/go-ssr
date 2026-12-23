@@ -4,7 +4,7 @@
 package vueApp
 
 import (
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func renderScenarioNote(out *ssr.Buffer) {

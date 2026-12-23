@@ -3,7 +3,7 @@ package vuetify
 import (
 	"strings"
 	"testing"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func TestEscapedButton(t *testing.T) {

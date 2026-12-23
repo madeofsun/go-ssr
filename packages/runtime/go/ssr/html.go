@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode"
 
-	"vue-go-ssr/go/pinia"
-	"vue-go-ssr/go/router"
+	"vue-go-ssr/go-forks/pinia"
+	router "vue-go-ssr/go-forks/vue-router"
 )
 
 const (

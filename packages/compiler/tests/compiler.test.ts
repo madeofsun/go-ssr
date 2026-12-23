@@ -29,7 +29,7 @@ test('standalone compilation emits records, queries, helpers and loaders without
   assert.match(code, /func Lookup\(/)
   assert.match(code, /func sharedTitle\(/)
   assert.match(code, /func LoadTitle\(/)
-  assert.doesNotMatch(code, /Render|go\/ssr/)
+  assert.doesNotMatch(code, /Render|packages\/runtime\/go\/ssr/)
 })
 
 test('standalone output checks its own files and preserves files from other generators', t => {

@@ -793,7 +793,7 @@ before(async () => {
     writeFileSync(
       file,
       `package main
-      import ("context"; "encoding/json"; "os"; "vue-go-ssr/go/ssr")
+      import ("context"; "encoding/json"; "os"; "vue-go-ssr/packages/runtime/go/ssr")
       func main() {
         var states []Data
         if err := json.NewDecoder(os.Stdin).Decode(&states); err != nil { panic(err) }

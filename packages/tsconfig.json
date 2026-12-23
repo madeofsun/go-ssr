@@ -9,6 +9,9 @@
     },
     {
       "path": "./compiler-vue"
+    },
+    {
+      "path": "./platform"
     }
   ]
 }

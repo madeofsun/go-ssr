@@ -5,9 +5,9 @@ package vueApp
 
 import (
 	"context"
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/router"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/go-forks/vue-router"
+	"vue-go-ssr/packages/runtime/go/data"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func MiddlewareValidateShelf(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {

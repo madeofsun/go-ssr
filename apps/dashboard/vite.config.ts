@@ -1,18 +1,11 @@
 import { readFileSync } from 'node:fs'
-import { defineConfig } from 'vite'
-import vue from '@vitejs/plugin-vue'
-import VueRouter from 'vue-router/vite'
-import { routing } from '@go-ssr/compiler-vue/routing'
-import { vueGoBoundaries } from '@go-ssr/compiler-vue'
+import { defineConfig, mergeConfig } from 'vite'
+import { vueGo } from '@go-ssr/platform/vite'
 
-const boundaries = vueGoBoundaries()
-
-export default defineConfig({
+const dashboard = defineConfig({
+  optimizeDeps: { include: ['vuetify', 'vuetify/components'] },
   preview: { proxy: { '/api/portfolio': 'http://127.0.0.1:4182' } },
   plugins: [
-    boundaries,
-    VueRouter(routing(new URL('./', import.meta.url), boundaries.api.registerPages)),
-    vue({ features: { componentIdGenerator: boundaries.api.componentIdGenerator } }),
     {
       name: 'dashboard-notices',
       generateBundle() {
@@ -32,6 +25,14 @@ export default defineConfig({
       },
     },
   ],
-  define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },
   ssr: { noExternal: ['vuetify'] },
 })
+
+export default mergeConfig(
+  vueGo({
+    root: new URL('./', import.meta.url),
+    tags: ['dashboard', 'portfolio'],
+    watch: ['../portfolio-service/platform/api', '../portfolio-service/src'],
+  }),
+  dashboard,
+)

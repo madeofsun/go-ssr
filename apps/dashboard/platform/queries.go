@@ -11,7 +11,7 @@ import (
 	"slices"
 
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/go/data"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 func liveDashboard(client *data.Client) (http.Handler, error) {

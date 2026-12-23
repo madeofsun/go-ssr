@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/router"
+	router "vue-go-ssr/go-forks/vue-router"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 // Async components are evaluated in render order. Only explicitly parallel

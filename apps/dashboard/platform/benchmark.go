@@ -10,6 +10,7 @@ import (
 	"os"
 
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
+	platform "vue-go-ssr/packages/platform/go"
 )
 
 // Keep the SSR benchmark symmetric. Neither timed server contacts the API.
@@ -31,5 +32,5 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	serve(*addr, handler)
+	log.Fatal(platform.Serve(*addr, handler))
 }

@@ -1,52 +1,11 @@
 import assert from 'node:assert/strict'
-import {
-  cpSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
-import { stripVTControlCharacters } from 'node:util'
-import { chromium } from 'playwright'
-import { createLogger, createServer } from 'vite'
+import { devServer } from '../../../packages/platform/tests/dev.mjs'
 
 test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, async t => {
-  // Exercise real saves without editing the developer's checkout or relying
-  // on a previous production build.
-  const workspace = resolve(import.meta.dirname, '../../..')
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), 'playground-test-')))
-  const root = join(temp, 'apps/playground')
-  const files = ['go.mod', 'go.sum', 'go', 'tests/fixtures']
-  for (const file of files) cpSync(join(workspace, file), join(temp, file), { recursive: true })
-  for (const file of ['src', 'platform', 'index.html', 'package.json', 'vite.config.ts', 'tsconfig.json']) {
-    cpSync(join(workspace, 'apps/playground', file), join(root, file), { recursive: true })
-  }
-  symlinkSync(join(workspace, 'apps/playground/node_modules'), join(root, 'node_modules'), 'dir')
-
-  const logs = []
-  const customLogger = createLogger('info', {
-    allowClearScreen: false,
-    console: { ...console, log: line => logs.push(stripVTControlCharacters(line)), error: () => {} },
-  })
-  const server = await createServer({
-    root,
-    customLogger,
-    cacheDir: join(temp, 'vite-cache'),
-    server: { host: '127.0.0.1', port: 0, fs: { allow: [temp, workspace] } },
-  })
-  t.after(async () => {
-    await server.close()
-    rmSync(temp, { recursive: true, force: true })
-  })
-  await server.listen()
-  const origin = server.resolvedUrls.local[0]
-  const get = path => fetch(origin + path, { redirect: 'manual' })
+  const { origin, get, root, temp, logs, page, mounted, issues } = await devServer(t, 'playground', ['tests/fixtures'])
   const redirect = await get('library')
   assert.equal(redirect.status, 302, await redirect.text())
   assert.equal(redirect.headers.get('location'), '/reading')
@@ -57,15 +16,6 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
   assert.match(html, /Log 2 minutes/)
   assert.match(html, /id="pinia-state"/)
 
-  const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
-  t.after(() => browser.close())
-  const page = await browser.newPage()
-  const issues = []
-  page.on('pageerror', e => issues.push(e.message))
-  page.on('console', m => {
-    if (/hydration/i.test(m.text())) issues.push(m.text())
-  })
-  const mounted = () => page.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
   await page.goto(origin + 'reading')
   await mounted()
   assert.equal(await page.locator('main ul').evaluate(el => getComputedStyle(el).borderTopWidth), '2px')
@@ -124,6 +74,16 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
     .waitFor()
   await changeAndReload(main, source.replace('"/reading"', '"/empty"'))
   assert.equal((await get('')).headers.get('location'), '/empty')
+
+  // All shared Go roots live outside the Vite app directory.
+  for (const file of [
+    'packages/platform/go/page.go',
+    'packages/runtime/go/ssr/html.go',
+    'go-forks/vue-router/router.go',
+  ]) {
+    const shared = join(temp, file)
+    await changeAndReload(shared, readFileSync(shared, 'utf8') + '\n// Shared Go edit\n')
+  }
 
   const data = join(temp, 'tests/fixtures/reading.json')
   await changeAndReload(data, readFileSync(data, 'utf8').replace('Beowulf', 'Another book'))

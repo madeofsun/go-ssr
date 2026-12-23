@@ -5,10 +5,13 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { renderPage } from '../../apps/dashboard/dist/server/entry-server.js'
+import { stateScripts } from '@go-ssr/platform/server'
 import { benchmark, env } from './http.mjs'
 
 const template = readFileSync('apps/dashboard/dist/client/index.html', 'utf8')
-const [head, mount, tail] = template.replace('<!--app-status-->', '').split(/<!--app-(?:state|html)-->/)
+const [head, mount, tail] = template
+  .replace('<!--teleport:#comparison-status-->', '')
+  .split(/<!--app-(?:state|html)-->/)
 const fixture = JSON.parse(readFileSync('apps/portfolio-service/dist/data.json', 'utf8')).state
 const go = spawn('./dist/dashboard-rps', ['-addr', '127.0.0.1:0'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
 const output = createInterface({ input: go.stdout })
@@ -32,12 +35,8 @@ try {
     if (req.url !== '/') return res.writeHead(404).end()
     const state = { ...initial }
     const { html, stores } = await renderPage(state)
-    const payload = JSON.stringify(stores).replace(
-      /[<>&\u2028\u2029]/g,
-      c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
-    )
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end(head + '<script type="application/json" id="pinia-state">' + payload + '</script>' + mount + html + tail)
+    res.end(head + stateScripts(stores) + mount + html + tail)
   })
   node.listen(0, '127.0.0.1')
   await once(node, 'listening')

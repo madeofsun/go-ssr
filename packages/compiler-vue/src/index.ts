@@ -26,7 +26,7 @@ import { attributes, attrName, properties } from './attributes.js'
 import { forms } from './forms.js'
 import type { ComponentSource, Pages } from './router.js'
 import { prepareScripts } from './setup.js'
-import { linkProps, pagePart, paramType, viewCases } from './router.js'
+import { linkProps, pagePart, paramType, routerPackage, viewCases } from './router.js'
 import { slotBindings, slotContract } from './slots.js'
 import { vuetifyProps } from './vuetify.js'
 
@@ -664,7 +664,7 @@ const component = (name, spec, components, models, imports, resolve, development
           : props
       const { variant, attrs } = vuetifyProps(target, explicit, slots, attributes(scope, models, imports))
       const provided = slotTable(slots, scope, slotContract(target, models))
-      imports.add('vue-go-ssr/go/vuetify')
+      imports.add('vue-go-ssr/go-forks/vuetify')
       return emit(`vuetify.${target}(out, ${quote(variant)}, ${attrs}, ${provided})`)
     }
 
@@ -988,7 +988,7 @@ const lower = ({
     files.get(spec.filename).renders.push(resolve(name).code)
   }
 
-  return { files, imports }
+  return { files, imports, packageNames: { [routerPackage]: 'router' } }
 }
 
 const outputName = filename => {

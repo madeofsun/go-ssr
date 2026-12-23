@@ -1,6 +1,4 @@
-//go:build playground
-
-package main
+package platform
 
 import (
 	"encoding/json"
@@ -8,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"vue-go-ssr/go/data"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 type accessLog struct {

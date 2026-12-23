@@ -1,6 +1,4 @@
-//go:build playground && dev
-
-package main
+package platform
 
 import (
 	"fmt"
@@ -11,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"vue-go-ssr/go/data"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 func TestAccessLogWithUpstream(t *testing.T) {

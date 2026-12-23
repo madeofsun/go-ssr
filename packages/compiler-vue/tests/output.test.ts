@@ -56,7 +56,7 @@ test('nested sources render through Go packages with typed props, functions and 
     main,
     `package main
     import "fmt"
-    import "vue-go-ssr/go/ssr"
+    import "vue-go-ssr/packages/runtime/go/ssr"
     import "${importPath}"
     import shared "${importPath}/shared"
     func main() {

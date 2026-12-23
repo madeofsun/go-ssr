@@ -6,8 +6,8 @@ package vueApp
 import (
 	"context"
 	view1 "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/data"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func renderWeeklyContext(out *ssr.Buffer) {

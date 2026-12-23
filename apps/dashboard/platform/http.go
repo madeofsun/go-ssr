@@ -4,22 +4,17 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 
-	assets "vue-go-ssr/apps/dashboard"
 	"vue-go-ssr/apps/dashboard/dist-go"
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
 	stores "vue-go-ssr/apps/dashboard/dist-go/stores"
 	"vue-go-ssr/apps/dashboard/platform/render"
-	static "vue-go-ssr/go/assets"
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/ssr"
+	platform "vue-go-ssr/packages/platform/go"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 type loader func(context.Context, core.PortfolioQuery) (*core.Portfolio, error)
@@ -31,27 +26,7 @@ func dashboard(load loader) (*http.ServeMux, error) {
 }
 
 func dashboardWithClient(fixture loader, upstream *data.Client) (*http.ServeMux, error) {
-	client, err := fs.Sub(assets.Files, "dist/client")
-	if err != nil {
-		return nil, err
-	}
-	shell, err := fs.ReadFile(client, "index.html")
-	if err != nil {
-		return nil, err
-	}
-	before, mount, hasState := strings.Cut(string(shell), "<!--app-state-->")
-	mount, after, hasHTML := strings.Cut(mount, "<!--app-html-->")
-	status, after, hasStatus := strings.Cut(after, "<!--app-status-->")
-	if !hasState || !hasHTML || !hasStatus {
-		return nil, fmt.Errorf("missing dashboard mount point")
-	}
-	bundles, err := static.New(client)
-	if err != nil {
-		return nil, err
-	}
-	mux := http.NewServeMux()
-	mux.Handle("/assets/", bundles)
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	return platform.New(clientAssets, func(w http.ResponseWriter, r *http.Request, page *platform.Page) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -59,49 +34,39 @@ func dashboardWithClient(fixture loader, upstream *data.Client) (*http.ServeMux,
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path == "/client" {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write(shell)
+			page.ClientOnly()
 			return
 		}
-		route := vueApp.MatchRoute(r.URL.EscapedPath())
-		if route == nil {
-			http.NotFound(w, r)
+
+		if !page.Match(vueApp.MatchRoute) {
 			return
 		}
+		route := page.Out.Route
 		query, parseErr := url.ParseQuery(r.URL.RawQuery)
 		period, filter, ok := viewOptions(query)
 		if parseErr != nil || !ok {
 			http.Error(w, "unknown chart range or filter", http.StatusBadRequest)
 			return
 		}
-		out := ssr.Buffer{Route: route}
+
+		page.OnError = unavailable
 		if fixture != nil {
 			model, err := fixture(r.Context(), core.PortfolioQuery{Page: route.Name, Range: period})
 			if err != nil || model == nil || len(model.Positions) == 0 {
 				unavailable(w, err)
 				return
 			}
-			stores.SeedPortfolioStore(&out.Pinia, &stores.PortfolioStoreState{Model: model})
+			stores.SeedPortfolioStore(&page.Out.Pinia, &stores.PortfolioStoreState{Model: model})
 		}
-		ctx := out.SetRequest(r.Context(), upstream)
-		decision, err := route.Navigate(ctx, r.URL.RawQuery)
-		if r.Context().Err() != nil {
+
+		if !page.Navigate(upstream) {
 			return
 		}
-		if err != nil || (decision != nil && decision.Blocked) {
-			// A rejected portfolio snapshot is an upstream failure.
-			unavailable(w, err)
-			return
-		}
-		if decision != nil {
-			w.Header().Set("Location", decision.Path)
-			w.WriteHeader(http.StatusFound)
-			return
-		}
-		state := stores.UsePortfolioStore(&out.Pinia).State.Model
+
+		state := stores.UsePortfolioStore(&page.Out.Pinia).State.Model
 		if state.Page != route.Name || state.SelectedRange != period ||
 			len(state.Positions) == 0 || len(state.Assets) != len(state.Positions) {
-			unavailable(w, err)
+			unavailable(w, nil)
 			return
 		}
 		state.Filter = filter
@@ -122,32 +87,7 @@ func dashboardWithClient(fixture loader, upstream *data.Client) (*http.ServeMux,
 			}
 			state.Compared = symbols
 		}
-		doc, err := render.Page(&out)
-		if r.Context().Err() != nil {
-			return
-		}
-		if err != nil {
-			unavailable(w, err)
-			return
-		}
-		var setup string
-		if doc.Setup != nil {
-			raw, err := json.Marshal(doc.Setup)
-			if err != nil {
-				http.Error(w, "cannot prepare setup data", 500)
-				return
-			}
-			setup = `<script type="application/json" id="setup-data">` + string(raw) + `</script>`
-		}
-		payload, err := json.Marshal(doc.Stores)
-		if err != nil {
-			http.Error(w, "cannot prepare public state", 500)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		// encoding/json escapes <, > and & by default, including </script>.
-		fmt.Fprint(w, before, `<script type="application/json" id="pinia-state">`, string(payload),
-			`</script>`, setup, mount, doc.HTML, status, doc.Status, after)
+
+		page.Render(render.Page)
 	})
-	return mux, nil
 }

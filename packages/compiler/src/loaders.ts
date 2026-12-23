@@ -96,7 +96,7 @@ export const compileLoader = (decl, fn, name, code, env, resolve) => {
   }
 
   env.imports.add('context')
-  env.imports.add('vue-go-ssr/go/data')
+  env.imports.add('vue-go-ssr/packages/runtime/go/data')
   env.edits?.loader(decl, fn, name)
   let next = 0
   const { result, body } = compileBody(fn, scope, env, resolve, () => next++)
@@ -162,7 +162,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
     )
     const [delay, task] = call.arguments
     const ms = milliseconds(delay, bindings, env)
-    env.imports.add('vue-go-ssr/go/routine')
+    env.imports.add('vue-go-ssr/packages/runtime/go/routine')
     env.edits?.operation(call)
 
     if (!timeout) {
@@ -196,7 +196,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
     const target = hint && baseType(hint)
     const fields: Record<string, string> | undefined = env.models.get(target)
     requireNode(!hint || fields, call, 'Routine.parallel returns a record. Use a named type or infer the result')
-    env.imports.add('vue-go-ssr/go/routine')
+    env.imports.add('vue-go-ssr/packages/runtime/go/routine')
     env.edits?.operation(call)
     const group = 'group' + fresh()
     const shape = Object.create(null)

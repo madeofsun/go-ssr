@@ -9,8 +9,8 @@ import (
 	"fmt"
 	view1 "vue-go-ssr/apps/playground/dist-go/core"
 	view2 "vue-go-ssr/apps/playground/dist-go/utils"
-	"vue-go-ssr/go/router"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/go-forks/vue-router"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type BookRowProps struct {

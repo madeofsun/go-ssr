@@ -13,7 +13,7 @@ import (
 
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
 	"vue-go-ssr/apps/portfolio-service/platform/api"
-	"vue-go-ssr/go/data"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 func TestMeasurementWindow(t *testing.T) {

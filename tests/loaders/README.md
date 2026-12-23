@@ -89,7 +89,7 @@ benchmark. The production client keeps its usual pool settings.
 
 ## Scheduling overhead
 
-The [runtime benchmark](../../go/routine/parallel_test.go) replaces each HTTP
+The [runtime benchmark](../../packages/runtime/go/routine/parallel_test.go) replaces each HTTP
 operation with an immediate context check, retaining both deadline scopes.
 The difference estimates the added cost of creating a child group, launching
 two goroutines, joining them and releasing the group. These are elapsed times

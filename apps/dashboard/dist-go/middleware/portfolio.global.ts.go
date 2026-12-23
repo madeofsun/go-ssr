@@ -7,10 +7,10 @@ import (
 	"context"
 	view2 "vue-go-ssr/apps/dashboard/dist-go/core"
 	view1 "vue-go-ssr/apps/dashboard/dist-go/stores"
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/pinia"
-	"vue-go-ssr/go/router"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/go-forks/pinia"
+	"vue-go-ssr/go-forks/vue-router"
+	"vue-go-ssr/packages/runtime/go/data"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func MiddlewarePortfolioGlobal(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {

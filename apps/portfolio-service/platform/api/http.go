@@ -21,7 +21,7 @@ type queries interface {
 	Trend(core.TrendQuery) (*core.Trend, error)
 }
 
-// Handler keeps the in-memory fixture for isolated loader benchmarks.
+// Handler serves the read-only sample data for development and loader benchmarks.
 func Handler() (http.Handler, error) {
 	var demo portfolio.Dataset
 	if err := json.Unmarshal(assets.Dataset, &demo); err != nil {

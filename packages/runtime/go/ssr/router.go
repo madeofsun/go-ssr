@@ -1,6 +1,6 @@
 package ssr
 
-import "vue-go-ssr/go/router"
+import router "vue-go-ssr/go-forks/vue-router"
 
 // RouterLink renders the default anchor and invokes its slot directly,
 // matching Vue Router's render function (no slot fragment markers).

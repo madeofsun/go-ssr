@@ -12,7 +12,7 @@ const component = (name, markup, extra = '') => {
 
 test('a named Vuetify component uses the paired Go renderer and drops client listeners', () => {
   const go = component('VBtn', `<VBtn variant="text" @click="emit('open')">Open</VBtn>`)
-  assert.match(go, /"vue-go-ssr\/go\/vuetify"/)
+  assert.match(go, /"vue-go-ssr\/go-forks\/vuetify"/)
   assert.match(go, /vuetify.VBtn\(out, "text"/)
   assert.doesNotMatch(go, /onClick|emit|\$emit/)
 })

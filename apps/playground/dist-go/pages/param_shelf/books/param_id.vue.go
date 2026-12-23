@@ -10,7 +10,7 @@ import (
 	view3 "vue-go-ssr/apps/playground/dist-go/components"
 	view1 "vue-go-ssr/apps/playground/dist-go/core"
 	view2 "vue-go-ssr/apps/playground/dist-go/utils"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type PageParamShelfBooksParamIdProps struct {

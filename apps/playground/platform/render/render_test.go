@@ -11,7 +11,7 @@ import (
 
 	"vue-go-ssr/apps/playground/dist-go"
 	core "vue-go-ssr/apps/playground/dist-go/core"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 const testDir = "../../../../tests"
@@ -41,7 +41,9 @@ func TestRender(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, _ := Page(&ssr.Buffer{Route: vueApp.MatchRoute("/" + name)}, readList(t, file)); got != string(want) {
+			out := &ssr.Buffer{Route: vueApp.MatchRoute("/" + name)}
+			Page(out, readList(t, file))
+			if got := out.String(); got != string(want) {
 				t.Errorf("Go:  %s\nVue: %s", got, want)
 			}
 		})

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/go/data"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 func TestIsolatedDashboardRequests(t *testing.T) {

@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/pinia"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/go-forks/pinia"
+	"vue-go-ssr/packages/runtime/go/data"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type state struct {

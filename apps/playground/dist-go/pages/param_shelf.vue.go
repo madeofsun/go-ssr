@@ -8,7 +8,7 @@ import (
 	view2 "vue-go-ssr/apps/playground/dist-go/pages/param_shelf"
 	view3 "vue-go-ssr/apps/playground/dist-go/pages/param_shelf/books"
 	view4 "vue-go-ssr/apps/playground/dist-go/pages/param_shelf/progress"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func renderPageParamShelf(out *ssr.Buffer, props *view1.ReadingList) {

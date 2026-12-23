@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"slices"
 	view1 "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/pinia"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/go-forks/pinia"
+	"vue-go-ssr/packages/runtime/go/data"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type PortfolioStoreState struct {

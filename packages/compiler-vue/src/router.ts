@@ -6,6 +6,8 @@ import { createRouterMatcher } from 'vue-router'
 import { babelParse, parse } from 'vue/compiler-sfc'
 import { properties } from './attributes.js'
 
+export const routerPackage = 'vue-go-ssr/go-forks/vue-router'
+
 export type ComponentSource = {
   filename: string
   source: string

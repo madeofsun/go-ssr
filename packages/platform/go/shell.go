@@ -1,0 +1,88 @@
+package platform
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// State is pre-encoded public data for root props, reusable across requests.
+type State struct{ script string }
+
+func PublicState(value any) (State, error) {
+	script, err := jsonScript("state", value)
+	return State{script}, err
+}
+
+func jsonScript(id string, value any) (string, error) {
+	// encoding/json escapes script terminators, including those in user text.
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	return `<script type="application/json" id="` + id + `">` + string(raw) + `</script>`, nil
+}
+
+type shell struct {
+	raw, head, mount, tail string
+	targets                []target
+}
+
+type target struct{ selector, before string }
+
+func parseShell(raw string) (*shell, error) {
+	head, rest, state := strings.Cut(raw, "<!--app-state-->")
+	mount, tail, html := strings.Cut(rest, "<!--app-html-->")
+	if !state || !html || strings.Count(raw, "<!--app-state-->") != 1 || strings.Count(raw, "<!--app-html-->") != 1 {
+		return nil, errors.New("expected <!--app-state--> before <!--app-html--> in Vite shell")
+	}
+
+	s := &shell{raw: raw, head: head, mount: mount}
+	for {
+		before, rest, found := strings.Cut(tail, "<!--teleport:")
+		if !found {
+			break
+		}
+		selector, after, ok := strings.Cut(rest, "-->")
+		if !ok || selector == "" || slices.ContainsFunc(s.targets, func(t target) bool { return t.selector == selector }) {
+			return nil, errors.New("invalid Teleport marker in Vite shell")
+		}
+		s.targets = append(s.targets, target{selector, before})
+		tail = after
+	}
+	s.tail = tail
+	return s, nil
+}
+
+func (s *shell) write(p *Page) error {
+	stores, err := jsonScript("pinia-state", p.Out.Pinia.State())
+	if err != nil {
+		return errors.New("cannot prepare public state")
+	}
+
+	var setup string
+	if values := p.Out.SetupData(); values != nil {
+		setup, err = jsonScript("setup-data", values)
+		if err != nil {
+			return errors.New("cannot prepare setup data")
+		}
+	}
+
+	targets := p.Out.Teleports()
+	var destinations strings.Builder
+	for _, slot := range s.targets {
+		destinations.WriteString(slot.before)
+		destinations.WriteString(targets[slot.selector])
+		delete(targets, slot.selector)
+	}
+	if len(targets) > 0 {
+		return errors.New("missing Teleport destination in Vite shell")
+	}
+
+	p.w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	p.w.WriteHeader(p.Status)
+	fmt.Fprint(p.w, s.head, p.State.script, stores, setup, s.mount, p.Out.String(), destinations.String(), s.tail)
+	return nil
+}

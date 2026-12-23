@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strconv"
 	view1 "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/go/ssr"
-	"vue-go-ssr/go/vuetify"
+	"vue-go-ssr/go-forks/vuetify"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type ComparisonProps struct {

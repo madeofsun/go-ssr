@@ -6,8 +6,8 @@ package vueApp
 import (
 	view2 "vue-go-ssr/apps/dashboard/dist-go/pages"
 	view1 "vue-go-ssr/apps/dashboard/dist-go/stores"
-	"vue-go-ssr/go/ssr"
-	"vue-go-ssr/go/vuetify"
+	"vue-go-ssr/go-forks/vuetify"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func RenderApp(out *ssr.Buffer) {

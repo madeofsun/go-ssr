@@ -5,7 +5,7 @@ package vueApp
 
 import (
 	view1 "vue-go-ssr/apps/dashboard/dist-go/components"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func renderPageWatchlist(out *ssr.Buffer) {

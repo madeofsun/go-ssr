@@ -5,8 +5,8 @@ package vueApp
 
 import (
 	"context"
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/router"
+	"vue-go-ssr/go-forks/vue-router"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 func MiddlewareLegacyGlobal(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {

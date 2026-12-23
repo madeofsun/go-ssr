@@ -42,7 +42,7 @@ test('paired Go and JS formatters agree on ties, decimal thresholds and UTC limi
   writeFileSync(
     file,
     `package main
-    import ("encoding/json"; "os"; "strconv"; "vue-go-ssr/go/ssr")
+    import ("encoding/json"; "os"; "strconv"; "vue-go-ssr/packages/runtime/go/ssr")
     func main() {
       var values []string
       if err := json.NewDecoder(os.Stdin).Decode(&values); err != nil { panic(err) }

@@ -14,8 +14,23 @@ Node.js stream APIs are outside the project scope.
 
 ## Project layout
 
-Each project under `apps/` owns its startup and build code. Put application
-logic in `src/` and platform integration in the project's `platform/` folder.
+Shared libraries live in `packages/`. Each library keeps TypeScript in `src/`
+and its Go implementation in a sibling `go/` directory. All Go packages use
+the workspace [go.mod](go.mod).
+
+| Library | TypeScript | Go |
+| --- | --- | --- |
+| Platform | [Vite, app startup and Node SSR](packages/platform/src) | [HTTP, assets, page rendering and traces](packages/platform/go) |
+| Runtime | [Browser and Node helpers](packages/runtime/src) | [SSR](packages/runtime/go/ssr), [data](packages/runtime/go/data) and [concurrency](packages/runtime/go/routine) |
+| Compiler | [Shared compiler](packages/compiler/src) and [Vue compiler](packages/compiler-vue/src) | [Go source linker](packages/compiler/go/gofiles) |
+
+[`go-forks/`](go-forks) contains native implementations of the parts of
+[Vue Router](go-forks/vue-router), [Pinia](go-forks/pinia) and [Vuetify](go-forks/vuetify)
+used by the generated code. The browser uses the upstream npm packages.
+
+The dashboard and playground share `@go-ssr/platform` and
+`vue-go-ssr/packages/platform/go`. Each app keeps its business logic in
+`src/` and wires it to these libraries in `platform/`.
 Keep tooling configuration (`package.json`, `tsconfig.json` and `vite.config.ts`)
 at the project root so tools can discover it automatically.
 
@@ -24,6 +39,23 @@ at the project root so tools can discover it automatically.
 | Dashboard | [Vue UI and typed queries](apps/dashboard/src) | [Go HTTP server, browser startup, Vue reference and benchmark](apps/dashboard/platform) |
 | Playground | [Reading list and presentation helpers](apps/playground/src) | [Go and Node previews, browser startup and code generation](apps/playground/platform) |
 | Portfolio service | [Sample data and portfolio selection](apps/portfolio-service/src) | [Dataset generation and HTTP server](apps/portfolio-service/platform) |
+
+The [Vite configuration](packages/platform/src/vite.ts) and [generator](packages/platform/src/generate.ts)
+share one route scanner. Each app registers its root component, routes, global
+middleware and optional Vue plugins with [`defineApp`](packages/platform/src/index.ts).
+The browser restores Pinia and async setup data before mounting. The
+[Node reference renderer](packages/platform/src/server.ts) uses the same
+navigation and stores for middleware and rendering.
+
+In Go, [`platform.New`](packages/platform/go/server.go) loads the embedded client or
+Vite's development shell and returns an HTTP mux. Each [page](packages/platform/go/page.go)
+owns a fresh SSR buffer. The app can validate input and seed stores between
+`Match` and `Navigate`, then pass its generated renderer to `Render`.
+Put `<!--app-state-->` before `<!--app-html-->` in `index.html`.
+The [shell](packages/platform/go/shell.go) fills these markers with escaped JSON scripts
+and rendered HTML. Place optional Teleport markers such as
+`<!--teleport:#comparison-status-->` inside their destination elements after
+the app root. See the [dashboard shell](apps/dashboard/index.html).
 
 Both frontends start their shared component tree at `src/App.go.vue`.
 The [playground app](apps/playground/src/App.go.vue) passes its books to the
@@ -59,13 +91,8 @@ their sources and keep handwritten Go in `platform/`.
 Vite writes browser and reference SSR bundles to `dist/client/` and
 `dist/server/` beside `dist-go/`. The portfolio service writes `dist/data.json`.
 Each project's `embed.go` declares which files to include in its Go binary.
-The workspace `dist/` holds executables, and the shared runtime and compiler
-remain in the workspace `go/` and `packages/`.
-
-The [shared compiler](packages/compiler/src), [Vue compiler](packages/compiler-vue/src)
-and [runtime](packages/runtime/src) keep their TypeScript sources in `src/`.
-Each package exports compiled ESM
-and generated declarations from its own `dist/`. Vite reads the
+The workspace `dist/` holds executables. Each npm package exports compiled
+ESM and generated declarations from its own `dist/`. Vite reads the
 [ClientOnly component](packages/runtime/src/ClientOnly.go.vue) directly from source.
 
 ## Run
@@ -82,7 +109,7 @@ running npm scripts. Check the active versions with `go version` and
 npx pnpm@10.18.3 install --frozen-lockfile
 ```
 
-Installation builds all three libraries. Run `npm run build:packages` to rebuild
+Installation builds all four libraries. Run `npm run build:packages` to rebuild
 them once or `npm run dev:packages` to watch them with `tsc`. JavaScript source
 maps point stack traces back to TypeScript when Node runs with
 `--enable-source-maps`. Declaration maps let editors navigate from an app
@@ -101,7 +128,7 @@ npm run fmt        # Format files in place
 ```
 
 Use `type` for TypeScript declarations. Reserve `interface` for declaration
-merging, such as the [Vue Router augmentation](apps/dashboard/platform/router.ts).
+merging, such as the [Vue Router augmentation](packages/platform/src/index.ts).
 For those declarations, disable `typescript/consistent-type-definitions` on
 the specific line and explain why merging is needed.
 
@@ -110,17 +137,38 @@ expected HTML. Formatting a Vue component with scoped CSS can change its
 scope ID. Regenerate the affected app's Go files and [verify the HTML against
 Vue SSR](#what-must-match) after such changes.
 
-### Playground development server
+### App commands
 
-Run `npm run dev` from the workspace root (or `pnpm dev` with the pinned
-pnpm version). Open the URL Vite
-prints (normally [localhost:5173](http://localhost:5173/)). Go redirects
+Run these scripts from the workspace root with `npm run <script>`.
+
+| Task | Playground | Dashboard |
+| --- | --- | --- |
+| Start development server | `dev:playground` | `dev:dashboard` |
+| Type-check | `typecheck:playground` | `typecheck:dashboard` |
+| Generate Go | `generate:playground` | `generate:dashboard` |
+| Check generated files | `check:playground:generated` | `check:dashboard:generated` |
+| Build native server | `build:playground` | `build:dashboard` |
+| Preview native server | `preview:playground` | `preview:dashboard` |
+| Test one app | `test:playground` | `test:dashboard` |
+
+### Development servers
+
+Run `npm run dev:playground` and open the URL Vite prints
+(normally [localhost:5173](http://localhost:5173/)). Go redirects
 `/` to `/reading`. No production build is required.
 
 Try clicking **Log 2 minutes** and changing the button label in
 [Counter.go.vue](apps/playground/src/components/Counter.go.vue). Vue updates
 the button while keeping the sprint count. Reload to see the new label in
 Go-rendered HTML with a fresh counter.
+
+Run `npm run dev:dashboard` and open the URL Vite prints. At startup, the Go
+server uses the [portfolio service](#vuetify-dashboard) on `127.0.0.1:4182`
+if it is running. Otherwise it starts the same API with in-memory sample data
+on a private loopback port. This leaves the persistent database untouched.
+Set `PORTFOLIO_SERVICE` to require a specific origin. Go handles the browser's
+same-origin API requests too. The Overview page shows both parallel upstream
+calls in the server trace.
 
 The terminal labels access traces with `[go-ssr]` and Vite messages with
 `[vite]`. Each page request groups upstream calls in start order.
@@ -155,15 +203,17 @@ For example, a page that makes two sequential calls might produce this trace.
 | Route table | Vite restarts to rescan the pages and update the browser router. |
 
 The [Vite plugin](packages/compiler-vue/src/dev.ts) serves client modules and
-forwards page requests to the playground's [Go handler](apps/playground/platform/main.go).
+forwards page requests to the [playground](apps/playground/platform/main.go)
+or [dashboard](apps/dashboard/platform/http.go) Go handler.
 Requests wait during a rebuild so HTML and browser code match. Compiler and Go
 build failures appear in the terminal and browser overlay. Fix the source and
 save to recover. Stop both processes with Ctrl+C.
 
 Development uses temporary Go files and a build overlay. The checked-in
-`dist-go/` stays unchanged. Run `npm run generate` before committing shared
-source changes. Run `npm run test:dev` to exercise live edits in an isolated
-copy of the playground.
+`dist-go/` stays unchanged. Before committing shared source changes, run
+`npm run generate:playground` for the playground or `npm run generate:dashboard`
+for the dashboard. Run `npm run test:dev` to exercise live edits in isolated
+copies of both apps.
 
 ### Tests and production preview
 
@@ -172,18 +222,18 @@ If neither is available, run `npx playwright install chromium`.
 
 ```sh
 npm test
-./dist/playground
+npm run preview:playground
 ```
 
 Open [the native reading list](http://127.0.0.1:4174/reading) and toggle **Unread only**.
 Open **Display settings** to edit the heading, number the visible books, hide authors
 or print the list. The print button becomes interactive after Vue mounts.
 Try [the empty list](http://127.0.0.1:4174/empty) and [escaping cases](http://127.0.0.1:4174/escaping).
-Run `npm run preview` in another terminal for the [Vue reference](http://127.0.0.1:4173).
+Run `npm run preview:playground:reference` in another terminal for the [Vue reference](http://127.0.0.1:4173).
 
 The Go preview loads embedded public JSON at startup and renders fresh HTML for
-each request. Run `npm run build:go` to regenerate the Go code, build the browser
-bundle and compile the binary. Run `npm run build` for the Vite reference builds.
+each request. Run `npm run build:playground` to regenerate the Go code, build the browser
+bundle and compile the binary. Run `npm run build:playground:reference` for the Vite reference builds.
 
 ## Playground routing
 
@@ -208,7 +258,7 @@ An unmatched outlet renders Vue's empty comment.
 | [`[shelf]/books/[id].go.vue`](apps/playground/src/pages/%5Bshelf%5D/books/%5Bid%5D.go.vue) | Required book ID | `/reading/books/2` |
 | [`[shelf]/[...path].go.vue`](apps/playground/src/pages/%5Bshelf%5D/%5B...path%5D.go.vue) | Catch-all with an interactive 404 page | `/reading/archive/missing` |
 
-Add a page under `src/pages/[shelf]/` and run `npm run generate`. The URL comes
+Add a page under `src/pages/[shelf]/` and run `npm run generate:playground`. The URL comes
 from the filename. Use Vue Router's [definePage macro](https://router.vuejs.org/file-based-routing/extending-routes.html)
 to give links a short, stable name and pass URL parameters into `defineProps`.
 The book page uses `definePage({ name: 'book', props: true })`. The compiler
@@ -241,8 +291,8 @@ on descendant pages. Only an exact match gets `aria-current="page"`.
 
 - [Routing configuration](packages/compiler-vue/src/routing.ts) drives both
   Vite's `vue-router/auto-routes` and the standalone Go generator. Builds and
-  `npm run typecheck` generate route types in `dist/typed-router.d.ts`.
-  `npm run check:generated` checks for stale Go files without writing output.
+  `npm run typecheck:playground` generate route types in `dist/typed-router.d.ts`.
+  `npm run check:playground:generated` checks for stale Go files without writing output.
 - The [compiler](packages/compiler-vue/src/router.ts) uses Vue Router's matcher
   at build time for route ranking and path expressions. The [generated Go table](apps/playground/dist-go/router.go)
   compiles these expressions once at startup. Requests run entirely in Go.
@@ -263,7 +313,7 @@ The [dashboard](#vuetify-dashboard) uses the same scanner and middleware with fo
 ### Navigation middleware
 
 Each app uses one Vue Router `beforeEach` guard and the same ordered
-rules in [native Go](go/router/middleware.go). The playground checks navigation
+rules in [native Go](go-forks/vue-router/middleware.go). The playground checks navigation
 before loading the shelf or rendering the page. A different section of the
 same page, a query change or a Back navigation runs the rules again.
 
@@ -334,7 +384,7 @@ Expect the destination's rules to run again when the browser requests it.
   app, check `!import.meta.env.SSR && from === undefined`. A blocked initial
   navigation replaces the SSR content with a message. An initial browser
   redirect requests the destination's own data before mounting.
-- The [request context](go/ssr/setup.go) shares one Pinia root with rendering.
+- The [request context](packages/runtime/go/ssr/setup.go) shares one Pinia root with rendering.
   Read a store using `const counter = useCounterStore()`, even after an await.
   To load the initial data, end the guard with `return await store.initialize(...)`.
   [Store initialization](#loading-a-store-before-rendering) is the only supported
@@ -357,7 +407,7 @@ The client builds for both apps run [precompression](scripts/precompress.mjs)
 after Vite. JavaScript, CSS and other compressible files in `dist/client/assets/`
 get Brotli and gzip variants when those variants are smaller. The executable
 contains the original files, the smaller variants and an index of their ETags.
-The [Go handler](go/assets/assets.go) reads the index once at startup and
+The [Go handler](packages/platform/go/assets/assets.go) reads the index once at startup and
 serves the requested representation directly from the embedded filesystem.
 
 - Use the original asset URL. The server honors `Accept-Encoding` preferences,
@@ -408,7 +458,7 @@ run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 [App.go.vue](apps/dashboard/src/App.go.vue) keeps the navigation rail and dialogs
 mounted while `RouterView` switches among the [four pages](apps/dashboard/src/pages).
 Their `definePage` names are the page values accepted by the portfolio service.
-The [Go matcher](apps/dashboard/dist-go/router.go) and [Vue Router](apps/dashboard/platform/router.ts)
+The [Go matcher](apps/dashboard/dist-go/router.go) and [Vue Router](packages/platform/src/index.ts)
 use the same files. The browser uses web history for deep links. The standalone
 demo uses memory history so its address stays at `/client`.
 
@@ -508,7 +558,7 @@ The [HTTP handler](apps/dashboard/platform/http.go) validates the URL and runs t
 with the incoming request context before rendering. Only the page name and
 chart range go to the loader.
 
-The [Go client](go/data/client.go) sends only declared parameters. It decodes
+The [Go client](packages/runtime/go/data/client.go) sends only declared parameters. It decodes
 the response into fresh generated structs, with a 2 MiB limit, no redirects and
 a three-second transport timeout. The shorter loader deadlines apply to
 each query. The SSR server applies the URL filter and
@@ -572,11 +622,10 @@ fields needed in the browser. Supported values are JSON scalars, named records,
 arrays and nullable records. Keep private intermediate requests inside a
 loader. A setup result cannot be `undefined` or an unnamed object spread.
 
-- On the Go side, create a fresh `ssr.Buffer`, call `SetRequest(ctx, client)`
-  and check `Err()` before writing any response. Encode `SetupData()` with
-  `encoding/json` in a separate JSON script. See the [render wrapper](apps/dashboard/platform/render/render.go)
-  and [HTTP handler](apps/dashboard/platform/http.go).
-- In [browser startup](apps/dashboard/platform/entry-client.ts), use
+- The [Go platform](packages/platform/go/page.go) calls `SetRequest(ctx, client)`
+  and checks `Err()` before publishing a render. It encodes `SetupData()`
+  with `encoding/json` in a separate JSON script.
+- The [browser platform](packages/platform/src/index.ts) calls
   `provideSetup(app, initial)` from `@go-ssr/runtime/setup` before mounting.
   An async instance claims its own values once. A later mount runs the JS
   loader. Unmounting cancels its request automatically. The runtime handles
@@ -707,7 +756,7 @@ task exits, including its `finally` block. In comparison, `Promise.all` rejects
 on the first failure and leaves siblings running. Cancellation is cooperative.
 A task that ignores cancellation can hold the group open indefinitely.
 
-The [Go runtime](go/routine/parallel.go) uses `errgroup.WithContext`. Each
+The [Go runtime](packages/runtime/go/routine/parallel.go) uses `errgroup.WithContext`. Each
 generated callback writes one field of a typed Go struct. The
 [JS runtime](packages/runtime/src/async.ts) uses a child abort signal and returns
 the keys in declaration order. Both close the child scope on success or
@@ -762,7 +811,7 @@ export const readWithRetry = async (key: string): Promise<Item> => {
   recover in a live parent. Inside a parallel task, handling a timeout there
   lets siblings continue.
 - Cancellation is cooperative. Blocking code can delay the timer or cleanup.
-  [Go](go/routine/time.go) uses `context.WithTimeout` in the current goroutine.
+  [Go](packages/runtime/go/routine/time.go) uses `context.WithTimeout` in the current goroutine.
   [JS](packages/runtime/src/async.ts) aborts the child signal with `TimeoutError`.
   Both runtimes release timers when the operation exits.
 
@@ -866,7 +915,7 @@ trace the order in generated Go and both Vite targets.
 
 Use explicit named imports from `vuetify/components` in an unscoped `.go.vue`
 file. The [compiler](packages/compiler-vue/src/vuetify.ts) selects the matching
-[Go renderer](go/vuetify/render.go) for the default light, left-to-right
+[Go renderer](go-forks/vuetify/render.go) for the default light, left-to-right
 theme of [Vuetify 4.4.1](https://github.com/vuetifyjs/vuetify/tree/v4.4.1/packages/vuetify/src/components).
 Use a default slot, optional `class` and an HTML wrapper for inherited attributes.
 
@@ -927,19 +976,19 @@ the TypeScript modules.
 1. [generate.mjs](apps/playground/platform/generate.mjs) registers `*.go.vue` components and
    `*.go.ts` modules. The [setup pass](packages/compiler-vue/src/setup.ts) reads type
    declarations, imports and pure functions. It generates Go structs with JSON tags
-   and per-render locals. [render.go](apps/playground/platform/render/render.go) allocates
-   the output buffer and passes the request data to the generated root component.
+   and per-render locals. [render.go](apps/playground/platform/render/render.go) passes
+   the platform buffer and request data to the generated root component.
 2. At build time Vue compiles each template to its SSR render function. The
    [generator](packages/compiler-vue/src/index.ts) parses that function as an AST,
-   translates supported operations into Go and [links and formats each file](packages/compiler/gofiles/main.go). Vue controls whitespace,
+   translates supported operations into Go and [links and formats each file](packages/compiler/go/gofiles/main.go). Vue controls whitespace,
    escaping of static text, fragment markers and conditional comments. Keep Vue's
    compiler and runtime pinned together because the generator depends on the
    emitted helper calls.
-3. After editing shared sources, run `npm run generate` for the playground or
-   `npm --prefix apps/dashboard run generate` for the dashboard. Generation updates
-   changed files and removes obsolete compiler output. Substitute `check:generated`
-   for `generate` to report missing, changed and obsolete files without writing to
-   `dist-go/`. Go tests can use the generated packages without Vite or Node.
+3. After editing shared sources, run `npm run generate:playground` for the playground or
+   `npm run generate:dashboard` for the dashboard. Generation updates
+   changed files and removes obsolete compiler output. Use `npm run check:playground:generated`
+   or `npm run check:dashboard:generated` to report missing, changed and obsolete
+   files without writing to `dist-go/`. Go tests can use the generated packages without Vite or Node.
 
 ### Supported TypeScript
 
@@ -978,7 +1027,7 @@ Regular TypeScript files and browser handlers can use JavaScript APIs and Vite t
 - General mutation and arbitrary library calls fail compilation. For top-level
   `await`, follow the [async setup rules](#async-component-setup).
   An immediate watcher may initialize an empty ref as described below.
-  Run `npm run typecheck` for Vue's full type checks and `npm run test:compiler`
+  Run `npm run typecheck:playground` for Vue's full type checks and `npm run test:compiler`
   for [executable setup tests and rejection cases](packages/compiler-vue/tests/setup.test.ts).
 
 ### Pinia stores
@@ -1038,7 +1087,7 @@ const counter = useCounterStore()
 
 The [compiler](packages/compiler-vue/src/pinia.ts) generates a typed
 [Go store](apps/playground/dist-go/stores/counter.ts.go) with a call to the
-[Pinia runtime](go/pinia/pinia.go). The render buffer owns one root. Multiple
+[Pinia runtime](go-forks/pinia/pinia.go). The render buffer owns one root. Multiple
 components share a store within that render. Concurrent requests have
 independent state and getter caches. A failed component boundary discards
 stores first used in its abandoned subtree.
@@ -1099,7 +1148,7 @@ components can only read the store.
 After a successful render, `out.Pinia.State()` contains the public state
 of the stores actually used. Go serializes it once with `encoding/json`
 into the `pinia-state` script. Exclude secrets from the state types.
-[Browser startup](apps/dashboard/platform/entry-client.ts) restores
+[Browser startup](packages/platform/src/index.ts) restores
 `pinia.state.value` before component setup, following
 [Pinia's SSR hydration guidance](https://pinia.vuejs.org/ssr/#state-hydration).
 The same guard runs on hydration and skips the loader. On the client-only
@@ -1166,7 +1215,7 @@ const increment = $clientOnly(() => {
 
 ### Lazy computed values and immediate watchers
 
-Go creates a [memoized getter](go/ssr/values.go) for each `computed`. The first
+Go creates a [memoized getter](packages/runtime/go/ssr/values.go) for each `computed`. The first
 read evaluates the expression. Later reads in that component render reuse the
 result, including zero, false or nil. A hidden `v-if` branch incurs no calculation
 if nothing else reads the value. Vue handles reactivity in the browser.
@@ -1266,7 +1315,7 @@ missing state.
 
 Native rendering accepts typed Go models directly. JSON conversion occurs at
 input and hydration boundaries. The [generated structs](apps/playground/dist-go/core/reading.ts.go)
-use ordinary typed fields and JSON tags. Use [`ssr.UnmarshalFresh`](go/ssr/record.go)
+use ordinary typed fields and JSON tags. Use [`ssr.UnmarshalFresh`](packages/runtime/go/ssr/record.go)
 when decoding a new payload into a record, especially when reusing a destination.
 
 ```go
@@ -1325,7 +1374,7 @@ guard `category.name`, or use `category?.name` inside a hidden element.
 
 Import named helpers from `@go-ssr/runtime/format` in setup or a registered
 shared module. These [JavaScript functions](packages/runtime/src/format.ts) have
-[native Go implementations](go/ssr/format.go) and [cross-runtime tests](packages/compiler-vue/tests/format.test.ts).
+[native Go implementations](packages/runtime/go/ssr/format.go) and [cross-runtime tests](packages/compiler-vue/tests/format.test.ts).
 
 | Call | Contract |
 | --- | --- |
@@ -1428,7 +1477,7 @@ or `v-model`. A missing optional string renders empty content.
 ### Forms, loops and styling
 
 - Bind native inputs, textareas and selects to a simple field path with
-  `v-model`. Use a writable ref for interactive state. The [Go runtime](go/ssr/forms.go)
+  `v-model`. Use a writable ref for interactive state. The [Go runtime](packages/runtime/go/ssr/forms.go)
   renders initial values, checked flags and selected options. Vue handles edits
   and the `.trim`, `.number` and `.lazy` modifiers after hydration. Component
   models, file inputs and object-valued choices are outside this subset.
@@ -1491,14 +1540,14 @@ or `v-model`. A missing optional string renders empty content.
   defaults and rest are unsupported.
   A string array can test selection with `selected.includes(item.symbol)` using
   the one-argument form.
-- The [slot runtime](go/ssr/slots.go) preserves Vue's fragment comments. Missing
+- The [slot runtime](packages/runtime/go/ssr/slots.go) preserves Vue's fragment comments. Missing
   slots and comment-only branches select fallback content. A standalone
   interpolation that produces an empty string still supplies content.
 - Undeclared attributes fall through to a single root element or component.
   Multiple roots receive no automatic attributes. Use
   `defineOptions({ inheritAttrs: false })` with `v-bind="$attrs"` to choose
   a different target. Typed records also support [object binding](#object-array-and-prop-spread).
-- The [attribute runtime](go/ssr/attrs.go) keeps source order. Later attributes
+- The [attribute runtime](packages/runtime/go/ssr/attrs.go) keeps source order. Later attributes
   override earlier ones, classes combine and later style properties win on
   matching keys. Templates accept class strings, boolean maps and nested arrays,
   plus style strings, arrays and literal objects with string or numeric values.
@@ -1550,7 +1599,7 @@ one with no added latency and one with waits of 20 ms for the summary and
 - Compare complete loads per second, p50, p95 and p99 latency and peak
   concurrent service requests at 1, 4, 16 and 64 workers. The service and
   workers share one Go process with `GOMAXPROCS=4`.
-- A separate [Go benchmark](go/routine/parallel_test.go) runs the same two
+- A separate [Go benchmark](packages/runtime/go/routine/parallel_test.go) runs the same two
   deadline scopes with immediate tasks. It reports elapsed time, allocated
   bytes and allocations per pair, isolating the cost of parallel execution.
 
@@ -1571,7 +1620,7 @@ the same loopback client, warmup, alternating order and median reporting
 as the playground below. Neither benchmark loads browser assets or includes
 TLS, compression, external data access or browser hydration.
 
-Run `npm run bench:rps` from the workspace root. Allow about 2½ minutes after
+Run `npm run bench:playground:rps` from the workspace root. Allow about 2½ minutes after
 the builds. The [runner](tests/rps/bench.mjs) compares one production Node process
 with one generated Go server using `GOMAXPROCS=4`. That limits simultaneous Go
 execution. The runtime can use additional OS threads for I/O. A separate
@@ -1596,7 +1645,7 @@ Go execution slots.
 Run `go test -run '^$' -bench BenchmarkPublicStateJSON ./apps/playground/platform/render`
 to measure decoding and encoding the three-book fixture separately from rendering.
 
-Run `npm run bench` to compare [Go](apps/playground/platform/render/render_test.go) and
+Run `npm run bench:playground` to compare [Go](apps/playground/platform/render/render_test.go) and
 [production Vue SSR](tests/bench.mjs) on 0, 3 and 1,000 books. Both start with
 decoded inputs and produce the application HTML string. The 1,000-row input cycles
 through the reading fixture with unique IDs. Vue creates an app per render. Go
@@ -1608,9 +1657,9 @@ repeated runs on the same machine when evaluating changes.
 
 ## Compiler direction
 
-The [Go runtime](go/ssr) supports the operations used by these fixtures, including
+The [Go runtime](packages/runtime/go/ssr) supports the operations used by these fixtures, including
 escaping, static attribute names and Vue hydration markers. StringLen counts UTF-16
-code units for valid UTF-8. The [value runtime](go/ssr/values.go) represents
+code units for valid UTF-8. The [value runtime](packages/runtime/go/ssr/values.go) represents
 optional fields with Go pointers. See [field semantics](#missing-fields-and-null).
 
 Shared TypeScript stays limited to simple presentation logic. Browser behavior and Go services stay

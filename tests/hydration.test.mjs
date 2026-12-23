@@ -41,7 +41,10 @@ for (const { name, state } of cases) {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
 
-    await checkHydration(t, `http://127.0.0.1:${server.address().port}/${name}`, state)
+    const url = `http://127.0.0.1:${server.address().port}/${name}`
+    const reference = await checkHydration(t, url, state)
+    const native = await fetch(`${nativeURL}/${name}`)
+    assert.equal(await native.text(), reference, 'Go and Node must return the same document, including hydration data')
   })
 
   test(`Native SSR and hydration: ${name}`, async t => {
@@ -74,10 +77,8 @@ const checkHydration = async (t, url, input) => {
   assert.equal(response.status(), 200)
   await page.waitForFunction(() => !!document.querySelector('#app').__vue_app__)
   const html = await render(state, new URL(url).pathname)
-  assert.ok(
-    (await response.text()).includes(`<div id="app">${html}</div>`),
-    'The HTTP response must contain the exact Vue SSR output',
-  )
+  const body = await response.text()
+  assert.ok(body.includes(`<div id="app">${html}</div>`), 'The HTTP response must contain the exact Vue SSR output')
   assert.equal(await page.evaluate(() => window.injected), undefined)
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.getElementById('state').textContent)), state)
   assert.ok(
@@ -190,6 +191,7 @@ const checkHydration = async (t, url, input) => {
   }
   assert.equal(await output.textContent(), '5 sprints · 10 min')
   assert.deepEqual(issues, [])
+  return body
 }
 
 for (const mode of ['Vue', 'Go']) {

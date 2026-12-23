@@ -9,9 +9,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/routine"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/data"
+	"vue-go-ssr/packages/runtime/go/routine"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type Position struct {

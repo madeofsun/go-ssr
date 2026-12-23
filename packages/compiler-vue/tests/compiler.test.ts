@@ -61,7 +61,7 @@ test('a different template compiles to executable Go matching Vue SSR', async t 
     file,
     `package main
     import "fmt"
-    import "vue-go-ssr/go/ssr"
+    import "vue-go-ssr/packages/runtime/go/ssr"
 
     type Entry struct { Heading string; Active bool }
     func main() {

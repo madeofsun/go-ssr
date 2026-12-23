@@ -1,27 +1,16 @@
-import { createSSRApp } from 'vue'
-import { createPinia } from 'pinia'
-import { createMemoryHistory, type RouteRecordName } from 'vue-router'
-import { createDashboardRouter } from './router'
-import { createVuetify } from 'vuetify'
-import { renderToString, type SSRContext } from 'vue/server-renderer'
-import { provideSetup } from '@go-ssr/runtime/setup'
-import App from '../src/App.go.vue'
+import type { RouteRecordName } from 'vue-router'
+import { renderPage as renderVue } from '@go-ssr/platform/server'
+import { app } from './app'
 import type { Portfolio } from '../src/core/portfolio.go'
 
 export const renderPage = async (initialState: Portfolio, setup?: Record<string, unknown>) => {
-  const pinia = createPinia()
-  pinia.state.value = { portfolio: { model: initialState } }
-  const router = createDashboardRouter(createMemoryHistory(), pinia)
-  const failure = await router.push({ name: initialState.page as RouteRecordName })
-  if (failure) throw failure
-  const app = createSSRApp(App)
-    .use(pinia)
-    .use(router)
-    .use(createVuetify({ ssr: true }))
-  provideSetup(app, setup)
-  const context: SSRContext = {}
-  const html = await renderToString(app, context)
-  return { html, stores: pinia.state.value, teleports: context.teleports ?? {} }
+  const navigation = await app.navigate(
+    { name: initialState.page as RouteRecordName },
+    { stores: { portfolio: { model: initialState } } },
+  )
+  if (navigation.failure) throw navigation.failure
+
+  return renderVue(navigation, { setup })
 }
 
 export const render = async (initialState: Portfolio) => {

@@ -1,22 +1,12 @@
-import { createWebHistory, isNavigationFailure, NavigationFailureType } from 'vue-router'
-import { createApp, createNavigation } from './app'
+import { isNavigationFailure, NavigationFailureType } from 'vue-router'
+import { readState } from '@go-ssr/platform'
+import { app } from './app'
 import type { ReadingList } from '../src/core/reading.go'
 import '../src/style.css'
 
-const state: ReadingList = JSON.parse(document.getElementById('state')!.textContent!)
-const stores = JSON.parse(document.getElementById('pinia-state')!.textContent!)
-const navigation = createNavigation(createWebHistory(), stores)
-const app = createApp(state, navigation)
-
+const state = readState<ReadingList>('state')!
 try {
-  await navigation.router.isReady()
-  const route = navigation.router.currentRoute.value
-  if (route.redirectedFrom) {
-    // A client-only decision may require different page data.
-    window.location.replace(route.fullPath)
-  } else {
-    app.mount('#app')
-  }
+  await app.mount({ props: { books: state.books } })
 } catch (error) {
   if (!isNavigationFailure(error, NavigationFailureType.aborted)) throw error
   document.getElementById('app')!.textContent = 'Navigation blocked.'

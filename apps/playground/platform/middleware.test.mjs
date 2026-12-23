@@ -81,7 +81,7 @@ test('global, layout and page rules compile once in order and execute in Go and 
   writeFileSync(
     runner,
     `package main
-import ("context"; "fmt"; "vue-go-ssr/go/ssr")
+import ("context"; "fmt"; "vue-go-ssr/packages/runtime/go/ssr")
 func main() {
   out := ssr.Buffer{Route: MatchRoute("/books/old")}
   d, err := out.Route.Navigate(out.SetRequest(context.Background(), nil), "")
@@ -334,7 +334,7 @@ test('compiled middleware initializes once, replaces cached defaults and rejects
   writeFileSync(
     runner,
     `package main
-import ("context"; "fmt"; "vue-go-ssr/go/ssr")
+import ("context"; "fmt"; "vue-go-ssr/packages/runtime/go/ssr")
 func main() {
   var out ssr.Buffer
   for _, path := range []string{"/books/bad", "/books/good", "/books/again"} {

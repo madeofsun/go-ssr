@@ -6,7 +6,7 @@ package vueApp
 import (
 	view1 "vue-go-ssr/apps/playground/dist-go/core"
 	view2 "vue-go-ssr/apps/playground/dist-go/pages"
-	"vue-go-ssr/go/ssr"
+	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func RenderApp(out *ssr.Buffer, props *view1.ReadingList) {

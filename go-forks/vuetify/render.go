@@ -3,7 +3,7 @@
 // Keep false children, nested fragments and empty styles: Vue hydrates them.
 package vuetify
 
-import "vue-go-ssr/go/ssr"
+import "vue-go-ssr/packages/runtime/go/ssr"
 
 // The compiler checks variants, attributes and slot names. Dynamic values
 // still cross the same escaping boundary as ordinary Vue templates.

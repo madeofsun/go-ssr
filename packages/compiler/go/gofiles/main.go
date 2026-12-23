@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -18,9 +19,10 @@ import (
 )
 
 type request struct {
-	Sources    map[string]string
-	Imports    []string
-	ImportPath string
+	Sources      map[string]string
+	Imports      []string
+	ImportPath   string
+	PackageNames map[string]string
 }
 
 func main() {
@@ -46,7 +48,7 @@ func main() {
 func link(req request) (map[string]string, error) {
 	paths := make(map[string]string)
 	for _, pkg := range req.Imports {
-		paths[path.Base(pkg)] = pkg
+		paths[cmp.Or(req.PackageNames[pkg], path.Base(pkg))] = pkg
 	}
 
 	fset := token.NewFileSet()

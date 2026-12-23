@@ -1,4 +1,4 @@
-//go:build dashboard
+//go:build dashboard && !dev
 
 // Package assets embeds the dashboard browser bundle.
 package assets

@@ -17,7 +17,7 @@ import (
 
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
 	"vue-go-ssr/apps/dashboard/platform/render"
-	"vue-go-ssr/go/data"
+	"vue-go-ssr/packages/runtime/go/data"
 )
 
 type loader func(context.Context, *data.Client, *core.PortfolioQuery) (*core.Portfolio, error)

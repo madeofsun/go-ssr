@@ -1,4 +1,4 @@
-// The same contract is implemented by go/ssr/format.go. Never consult the
+// The same contract is implemented by packages/runtime/go/ssr/format.go. Never consult the
 // host locale, local timezone or wall clock during a shared render.
 export const formatNumber = (value: number) => {
   return String(value)
