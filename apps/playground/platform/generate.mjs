@@ -10,10 +10,15 @@ const component = filename => {
 }
 
 const check = process.argv.includes('--check')
-const pages = await scanPages({ root, check })
+const development = process.argv[2] === '--dev'
+const pages = await scanPages({ root, check: check || development })
 
 const generate = () => {
+  // Only a changed route table needs Vite to rescan its virtual routes module.
+  if (development) process.stdout.write(JSON.stringify(pages.routes))
+
   const files = compileFiles({
+    development,
     packageName: 'vueApp',
     importPath: 'vue-go-ssr/apps/playground/dist-go',
     pages,
@@ -29,7 +34,7 @@ const generate = () => {
       Counter: component('src/components/Counter.go.vue'),
     },
   })
-  writeGenerated(new URL('dist-go/', root), files, { check })
+  writeGenerated(development ? process.argv[3] : new URL('dist-go/', root), files, { check })
 }
 
 if (!process.argv.includes('--types')) runGenerator(generate)

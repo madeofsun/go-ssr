@@ -6,6 +6,7 @@
     "node": ">=26"
   },
   "scripts": {
+    "dev": "npm run build:packages && npm --prefix apps/playground run dev --",
     "build:packages": "tsc -b packages",
     "dev:packages": "tsc -b packages --watch",
     "prepare": "tsc -b packages",
@@ -20,11 +21,12 @@
     "preview": "node apps/playground/platform/preview.mjs",
     "build:go": "npm run generate && npm --prefix apps/playground run build:client && go build -tags playground -o dist/playground ./apps/playground/platform",
     "preview:go": "./dist/playground",
+    "test:dev": "tsc -b packages && go test -tags playground,dev ./apps/playground/platform && node --test apps/playground/tests/dev.test.mjs",
     "test:go": "go test ./...",
     "test:compiler": "tsc -b packages && node --enable-source-maps --test packages/compiler/tests/*.test.ts packages/compiler-vue/tests/*.test.ts apps/playground/platform/*.test.mjs",
     "test:parity": "tsc -b packages && node --enable-source-maps --test packages/compiler-vue/tests/ssr-parity.test.ts",
     "check:upstream": "tsc -b packages && node --enable-source-maps packages/compiler-vue/dist/upstream.js",
-    "test": "npm run typecheck && npm run test:compiler && npm run check:generated && npm run test:go && npm run build:go && npm --prefix apps/playground run build:server && node --test tests/*.test.mjs && npm run test:dashboard",
+    "test": "npm run typecheck && npm run test:compiler && npm run check:generated && npm run test:go && npm run build:go && npm --prefix apps/playground run build:server && node --test tests/*.test.mjs && npm run test:dev && npm run test:dashboard",
     "bench": "npm run generate && npm run build && go test -run ^$ -bench BenchmarkRender ./apps/playground/platform/render && NODE_ENV=production node tests/bench.mjs",
     "bench:rps": "npm run generate && npm run build && go build -o dist/rps ./tests/rps && NODE_ENV=production node tests/rps/bench.mjs",
     "bench:dashboard": "npm run build:dashboard && npm --prefix apps/dashboard run build:reference && go build -o dist/rps ./tests/rps && go build -tags dashboard,dashboardbench -o dist/dashboard-rps ./apps/dashboard/platform && NODE_ENV=production node tests/rps/dashboard.mjs",

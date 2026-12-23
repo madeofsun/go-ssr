@@ -33,8 +33,10 @@ import { vuetifyProps } from './vuetify.js'
 export { fileRoutes } from './router.js'
 export { CompilerDiagnostic, formatDiagnostic, runGenerator } from '@go-ssr/compiler'
 export { vueGoBoundaries } from './vite.js'
+export { vueGoDev } from './dev.js'
 
 export type CompileOptions = {
+  development?: boolean
   packageName: string
   components?: Record<string, ComponentSource>
   modules?: Record<string, string>
@@ -123,15 +125,15 @@ const checkTemplate = node => {
 
 // Use Vue's own SSR transforms for whitespace, static escaping, comments and
 // fragment placement. Parse the compiler output as data. Never execute it.
-const ssrBody = ({ source, filename, original = source }) => {
+const ssrBody = ({ source, filename, original = source }, development: boolean) => {
   const { descriptor, errors } = parse(source, { filename })
   if (errors.length) throw errors[0]
   const { template, styles } = descriptor
   if (!template || template.src || template.lang) throw new Error('Expected an inline HTML template')
 
-  // Match @vitejs/plugin-vue's production ID for project-relative filenames.
+  // Vite keeps IDs stable through HMR and adds the source hash in production.
   const scoped = styles.some(style => style.scoped)
-  const id = hash('sha256', filename.replaceAll('\\', '/') + original, 'hex').slice(0, 8)
+  const id = hash('sha256', filename.replaceAll('\\', '/') + (development ? '' : original), 'hex').slice(0, 8)
   checkTemplate(template.ast)
   const result = compileTemplate({
     filename,
@@ -199,11 +201,11 @@ const ssrBody = ({ source, filename, original = source }) => {
 // stays undefined. Nested record fields never undergo prop casting.
 const booleanDefault = type => allows(type, 'undefined') && baseType(type) === 'bool'
 
-const component = (name, spec, components, models, imports, resolve) => {
+const component = (name, spec, components, models, imports, resolve, development: boolean) => {
   const lines: string[] = []
   const contract = slotContract(name, models)
   const { setup } = spec
-  const { body, scopeID, location } = ssrBody(spec)
+  const { body, scopeID, location } = ssrBody(spec, development)
   let current
 
   if (!setup) {
@@ -944,7 +946,13 @@ const component = (name, spec, components, models, imports, resolve) => {
   return { code: lines.join('\n'), contract, needsSuspense }
 }
 
-const lower = ({ records = {}, components = {}, modules = {}, pages }: Omit<CompileOptions, 'packageName'>) => {
+const lower = ({
+  records = {},
+  components = {},
+  modules = {},
+  pages,
+  development = false,
+}: Omit<CompileOptions, 'packageName'>) => {
   if (pages) {
     for (const name of Object.keys(pages.components)) {
       if (Object.hasOwn(components, name)) throw new Error(`Conflicting page component ${name}`)
@@ -970,7 +978,7 @@ const lower = ({ records = {}, components = {}, modules = {}, pages }: Omit<Comp
     const spec = prepared[name]
     compiled.set(name, null)
     const result = diagnose(spec.filename, spec.original ?? spec.source, () =>
-      component(name, spec, prepared, files.get(spec.filename).models, imports, resolve),
+      component(name, spec, prepared, files.get(spec.filename).models, imports, resolve, development),
     )
     compiled.set(name, result)
     return result

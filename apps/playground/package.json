@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite",
     "build": "npm run build:client && npm run build:server",
     "build:client": "tsc -b ../../packages && vite build --outDir dist/client --manifest && node ../../scripts/precompress.mjs",
     "build:server": "tsc -b ../../packages && vite build --ssr platform/entry-server.ts --outDir dist/server",

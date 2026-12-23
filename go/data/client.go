@@ -46,10 +46,40 @@ func Get[T any](ctx context.Context, client *Client, path string, params url.Val
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
+
+	// Measure the HTTP exchange through the body read. JSON decoding stays
+	// outside the network interval, including during async component setup.
+	trace, _ := ctx.Value(traceKey{}).(*Trace)
+	var start time.Time
+	if trace != nil {
+		start = time.Now()
+	}
 	resp, err := client.http.Do(req)
+	var raw []byte
+	if err == nil {
+		raw, err = readBody(resp)
+	}
+	if trace != nil {
+		call := Request{Start: start, End: time.Now(), Path: u.EscapedPath()}
+		if resp != nil {
+			call.Status = resp.StatusCode
+		}
+		trace.record(call)
+	}
 	if err != nil {
 		return nil, err
 	}
+	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		return nil, errors.New("expected JSON record")
+	}
+	var result T
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+func readBody(resp *http.Response) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("upstream HTTP %d", resp.StatusCode)
@@ -65,12 +95,5 @@ func Get[T any](ctx context.Context, client *Client, path string, params url.Val
 	if len(raw) > maxBody {
 		return nil, errors.New("JSON response too large")
 	}
-	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
-		return nil, errors.New("expected JSON record")
-	}
-	var result T
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
+	return raw, nil
 }

@@ -1,15 +1,16 @@
 # Native Vue SSR roadmap
 
-**Current stage · Iteration 9 complete** — The [Vuetify dashboard](README.md#vuetify-dashboard)
+**Iteration 10 · Playground developer workflow** — Run `npm run dev` to use
+[native Go SSR with Vite HMR](README.md#playground-development-server).
+The dashboard still uses its existing build and preview commands.
+
+**Iteration 9** — The [Vuetify dashboard](README.md#vuetify-dashboard)
 uses a [shared loader](README.md#unified-data-client) to fetch the summary and
 chart in parallel on Go and in the browser. Each query has its own deadline.
 The [Pinia portfolio store](apps/dashboard/src/stores/portfolio.go.ts)
 reuses complete and partial SSR snapshots and refreshes on navigation.
 The [integration trial](#dashboard-integration-trial) now covers async setup,
 dynamic components, slots, Suspense and Teleport. Run it before promoting a route.
-
-**Next proposed milestone · Iteration 10** — Node SSR development mode,
-hot module replacement and Go build diagnostics.
 
 ## Direction
 
@@ -49,6 +50,7 @@ hot module replacement and Go build diagnostics.
 | Integration trial | Finite component choices, named slot loops, transition outlets, Teleport targets and async setup under Suspense | [Dashboard comparison](apps/dashboard/src/components/Comparison.go.vue), [async setup](README.md#async-component-setup), [Vue matrix](tests/vue-ssr.md) |
 | Sample storage | Seed a local bbolt database on startup and read consistent snapshots over HTTP | [Storage](apps/portfolio-service/platform/api/store.go), [restart tests](apps/portfolio-service/platform/api/store_test.go) |
 | Pinia integration | Setup Stores for the counter and portfolio, typed async initialization, request isolation and hydration | [Compiler](packages/compiler-vue/src/pinia.ts), [Go runtime](go/pinia/pinia.go), [counter](apps/playground/src/stores/counter.go.ts), [portfolio](apps/dashboard/src/stores/portfolio.go.ts) |
+| 10 · Developer workflow | Native Go SSR in the playground, Vue HMR, server rebuilds and compiler diagnostics | [Vite plugin](packages/compiler-vue/src/dev.ts), [live browser test](apps/playground/tests/dev.test.mjs) |
 
 ## Support today
 
@@ -77,7 +79,7 @@ Others still need explicit diagnostics.
 | Boundaries | Shared `*.go.vue` components, plain `*.vue` subtrees under [ClientOnly](README.md#client-only-components), opt-in `*.go.ts` for TypeScript, shared, client and server import checks and paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
 | Requests | [Shared typed queries](README.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | GET only, fixed local API paths, required string parameters and named record responses. No writes or shared query cache |
 | Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, `Routine.sleep`, `Routine.withTimeout`, recovery, synchronous cleanup and typed top-level `await` under Suspense with [component error capture](README.md#component-error-capture) | Loader-to-loader calls stay in one module. Parallel tasks require static names. Task and timeout callbacks require zero-argument async arrows. No arbitrary throws, async cleanup, raw timers, server prefetch hooks, automatic sibling concurrency, arbitrary Vue error handlers or streaming |
-| Tooling | Production builds, type checks, generated-source consistency checks, local preview and benchmarks | Automatic discovery beyond pages and middleware, full source mapping, HMR and a development server |
+| Tooling | Production builds, type checks, generated-source consistency checks, local preview, benchmarks and playground HMR | Automatic discovery beyond pages and middleware, full source mapping and dashboard dev mode |
 
 ## How we compare with Vue
 
@@ -214,11 +216,7 @@ when a route needs it and test it against its real Vue implementation.
    `Review`. Reclassify them, verify the upstream checkout again and run
    `npm test`. Keep the edited matrix in version control.
 
-## Proposed milestone
-
-| Iteration | Goal | Completion check |
-| --- | --- | --- |
-| 10 · Developer workflow | Node SSR development mode, HMR and Go build diagnostics | A source edit refreshes the browser and the same page passes the production Go comparison in CI |
+## Open work
 
 Native Go streaming, advanced transitions and custom directives remain
 unprioritized. Arbitrary JavaScript execution in production and general-purpose

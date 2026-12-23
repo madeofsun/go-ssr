@@ -1,6 +1,5 @@
 //go:build playground
 
-// Build with -tags playground after Vite produces the client assets.
 package main
 
 import (
@@ -16,21 +15,15 @@ import (
 	"strings"
 	"time"
 
-	assets "vue-go-ssr/apps/playground"
 	"vue-go-ssr/apps/playground/dist-go"
 	core "vue-go-ssr/apps/playground/dist-go/core"
 	"vue-go-ssr/apps/playground/platform/render"
-	static "vue-go-ssr/go/assets"
 	"vue-go-ssr/go/ssr"
 	"vue-go-ssr/tests/fixtures"
 )
 
 func playground() (http.Handler, error) {
-	client, err := fs.Sub(assets.Files, "dist/client")
-	if err != nil {
-		return nil, err
-	}
-	shell, err := fs.ReadFile(client, "index.html")
+	shell, bundles, err := clientAssets()
 	if err != nil {
 		return nil, err
 	}
@@ -41,12 +34,11 @@ func playground() (http.Handler, error) {
 		return nil, fmt.Errorf("missing SSR or state marker in Vite page shell")
 	}
 
-	bundles, err := static.New(client)
-	if err != nil {
-		return nil, err
-	}
 	mux := http.NewServeMux()
-	mux.Handle("/assets/", bundles)
+	if bundles != nil {
+		mux.Handle("/assets/", bundles)
+	}
+
 	names, err := fs.Glob(fixtures.Files, "*.json")
 	if err != nil {
 		return nil, err
@@ -75,7 +67,16 @@ func playground() (http.Handler, error) {
 		name := strings.TrimSuffix(path.Base(file), ".json")
 		shelves[name] = shelf{state, end}
 	}
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		var access *accessLog
+		if logRequests {
+			access = &accessLog{start: time.Now()}
+			ctx = access.trace.WithContext(ctx)
+			defer access.write(r)
+		}
+
 		if r.URL.EscapedPath() == "/" {
 			http.Redirect(w, r, "/reading", http.StatusFound)
 			return
@@ -86,7 +87,7 @@ func playground() (http.Handler, error) {
 			return
 		}
 		out := &ssr.Buffer{Route: route}
-		ctx := out.SetRequest(r.Context(), nil)
+		ctx = out.SetRequest(ctx, nil)
 		decision, err := route.Navigate(ctx, r.URL.RawQuery)
 		if err != nil {
 			http.Error(w, "Navigation failed", http.StatusInternalServerError)
@@ -101,12 +102,21 @@ func playground() (http.Handler, error) {
 			}
 			return
 		}
+
 		data, ok := shelves[route.Params["shelf"]]
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
+
+		if logRequests {
+			access.renderStart = time.Now()
+		}
 		html, stores := render.Page(out, data.state)
+		if logRequests {
+			access.renderEnd = time.Now()
+		}
+
 		payload, err := json.Marshal(stores)
 		if err != nil {
 			http.Error(w, "cannot prepare store data", http.StatusInternalServerError)

@@ -7,7 +7,7 @@ from the [shared reading-list UI](apps/playground/src). The binary embeds the
 Vite browser assets and public fixture data. It runs without a server-side
 JavaScript engine.
 
-See the [roadmap](ROADMAP.md) for supported features and proposed milestones.
+See the [roadmap](ROADMAP.md) for supported features and current limitations.
 The [Vue SSR compatibility matrix](tests/vue-ssr.md) links each tracked case
 to its local test or explains why it remains unsupported or excluded.
 Node.js stream APIs are outside the project scope.
@@ -110,6 +110,58 @@ expected HTML. Formatting a Vue component with scoped CSS can change its
 scope ID. Regenerate the affected app's Go files and [verify the HTML against
 Vue SSR](#what-must-match) after such changes.
 
+### Playground development server
+
+Run `npm run dev` from the workspace root (or `pnpm dev` with the pinned
+pnpm version). Open the URL Vite
+prints (normally [localhost:5173](http://localhost:5173/)). Go redirects
+`/` to `/reading`. No production build is required.
+
+Try clicking **Log 2 minutes** and changing the button label in
+[Counter.go.vue](apps/playground/src/components/Counter.go.vue). Vue updates
+the button while keeping the sprint count. Reload to see the new label in
+Go-rendered HTML with a fresh counter.
+
+The Go access log groups upstream calls under each page request in start order.
+For example, a page that makes two sequential calls might produce this trace.
+
+```text
+[Go] GET /reading total=8.1ms render=42µs network=8ms requests=2
+  ├─ GET /api/shelf status=200 time=3ms
+  └─ GET /api/books status=200 time=5ms
+```
+
+- `total` covers the Go handler through the response write. It excludes Vite's
+  build queue, browser round trip and hydration.
+- `render` covers `render.Page` with overlapping upstream HTTP time removed.
+  It measures wall time, so CPU work that overlaps a fetch is also excluded.
+  Requests that skip rendering show `render=-`.
+- `network` counts the time spent fetching responses through the shared Go
+  data client, including body reads. Parallel calls count once where they
+  overlap. Each GET includes its path, HTTP status and duration. Status 0
+  means no response arrived. Query parameters are omitted.
+- Pages that use only in-memory data show a single line with `network=0s requests=0`.
+
+| Edit | What happens |
+| --- | --- |
+| CSS or a client-only component | Vite handles the update in the browser. |
+| Shared `.go.vue` template or script | Vue applies HMR while Go rebuilds in the background. Script changes can remount a component. |
+| Shared `.go.ts`, Go code or a fixture | The browser reloads when the replacement Go server is ready. |
+| Route table | Vite restarts to rescan the pages and update the browser router. |
+
+The [Vite plugin](packages/compiler-vue/src/dev.ts) serves client modules and
+forwards page requests to the playground's [Go handler](apps/playground/platform/main.go).
+Requests wait during a rebuild so HTML and browser code match. Compiler and Go
+build failures appear in the terminal and browser overlay. Fix the source and
+save to recover. Stop both processes with Ctrl+C.
+
+Development uses temporary Go files and a build overlay. The checked-in
+`dist-go/` stays unchanged. Run `npm run generate` before committing shared
+source changes. Run `npm run test:dev` to exercise live edits in an isolated
+copy of the playground.
+
+### Tests and production preview
+
 The browser tests use Playwright Chromium or locally installed Google Chrome.
 If neither is available, run `npx playwright install chromium`.
 
@@ -127,7 +179,6 @@ Run `npm run preview` in another terminal for the [Vue reference](http://127.0.0
 The Go preview loads embedded public JSON at startup and renders fresh HTML for
 each request. Run `npm run build:go` to regenerate the Go code, build the browser
 bundle and compile the binary. Run `npm run build` for the Vite reference builds.
-There is no watch server.
 
 ## Playground routing
 

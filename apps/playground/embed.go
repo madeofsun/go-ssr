@@ -1,4 +1,4 @@
-//go:build playground
+//go:build playground && !dev
 
 // Package assets embeds the playground browser bundle.
 package assets
