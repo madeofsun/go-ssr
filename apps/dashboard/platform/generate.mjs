@@ -5,7 +5,6 @@ if (process.argv[2] === '--dev') await import('../../portfolio-service/platform/
 
 await generate({
   root: new URL('../', import.meta.url),
-  importPath: 'vue-go-ssr/apps/dashboard/dist-go',
   modules: ['src/stores/portfolio.go.ts', 'src/core/portfolio.go.ts'],
   components: {
     AssetLedger: 'src/components/AssetLedger.go.vue',

@@ -4,8 +4,8 @@
 package vueApp
 
 import (
-	view1 "vue-go-ssr/apps/playground/dist-go/middleware"
-	"vue-go-ssr/go-forks/vue-router"
+	view1 "github.com/madeofsun/go-ssr/apps/playground/dist-go/middleware"
+	"github.com/madeofsun/go-ssr/go-forks/vue-router"
 )
 
 var routeTable = router.NewTable([]router.Record{

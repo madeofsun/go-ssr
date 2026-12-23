@@ -131,7 +131,7 @@ test('dashboard SSR keeps browser interactions and dialog content out of the ser
 
 test('embedded dashboard assets use the right encoding and cache policy', async () => {
   await checkEmbeddedAssets(origin + '/')
-  await checkNotices(origin)
+  await checkNotices(origin, 'dashboard')
 })
 
 for (const path of [

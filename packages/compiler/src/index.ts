@@ -7,6 +7,7 @@ export { CompilerDiagnostic, formatDiagnostic, runGenerator } from './diagnostic
 
 export type CompileOptions = {
   packageName: string
+  runtimeModule?: string
   modules: Record<string, string>
 }
 

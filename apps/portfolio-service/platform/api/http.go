@@ -10,9 +10,9 @@ import (
 	"net/http"
 	"net/url"
 
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	assets "vue-go-ssr/apps/portfolio-service"
-	portfolio "vue-go-ssr/apps/portfolio-service/src"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	assets "github.com/madeofsun/go-ssr/apps/portfolio-service"
+	portfolio "github.com/madeofsun/go-ssr/apps/portfolio-service/src"
 )
 
 type queries interface {

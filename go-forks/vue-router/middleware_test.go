@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"vue-go-ssr/go-forks/pinia"
-	"vue-go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/go-forks/pinia"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 func TestMiddlewareOrderAndRedirect(t *testing.T) {

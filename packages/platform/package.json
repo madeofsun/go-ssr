@@ -1,7 +1,26 @@
 {
   "name": "@go-ssr/platform",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Go SSR application startup, generation and Vite integration",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/madeofsun/go-ssr.git",
+    "directory": "packages/platform"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "dist/*.map",
+    "src"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
   "exports": {
     ".": "./dist/index.js",
     "./server": "./dist/server.js",
@@ -9,16 +28,25 @@
     "./vite": "./dist/vite.js"
   },
   "dependencies": {
-    "@go-ssr/compiler-vue": "workspace:*",
-    "@go-ssr/runtime": "workspace:*",
-    "@vitejs/plugin-vue": "6.1.2",
+    "@go-ssr/compiler-vue": "0.1.0",
+    "@go-ssr/runtime": "0.1.0",
+    "@vitejs/plugin-vue": "6.1.2"
+  },
+  "peerDependencies": {
     "pinia": "4.1.1",
     "vue": "3.5.48",
-    "vue-router": "5.7.6"
+    "vue-router": "5.7.6",
+    "vite": "8.4.5"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "6.0.3",
-    "vite": "8.4.5"
+    "vite": "8.4.5",
+    "pinia": "4.1.1",
+    "vue": "3.5.48",
+    "vue-router": "5.7.6"
+  },
+  "scripts": {
+    "prepack": "tsc -b"
   }
 }

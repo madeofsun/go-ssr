@@ -10,6 +10,7 @@ import {
   expression,
   failure,
   field,
+  goPackages,
   isArray,
   isLiteral,
   isOptional,
@@ -38,6 +39,7 @@ export { vueGoDev } from './dev.js'
 export type CompileOptions = {
   development?: boolean
   packageName: string
+  runtimeModule?: string
   components?: Record<string, ComponentSource>
   modules?: Record<string, string>
   records?: Record<string, Record<string, string>>
@@ -664,7 +666,7 @@ const component = (name, spec, components, models, imports, resolve, development
           : props
       const { variant, attrs } = vuetifyProps(target, explicit, slots, attributes(scope, models, imports))
       const provided = slotTable(slots, scope, slotContract(target, models))
-      imports.add('vue-go-ssr/go-forks/vuetify')
+      imports.add(goPackages.vuetify)
       return emit(`vuetify.${target}(out, ${quote(variant)}, ${attrs}, ${provided})`)
     }
 

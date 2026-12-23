@@ -21,7 +21,7 @@ const render = (t, go, calls, extraImports = '') => {
     file,
     `package main
     import "fmt"
-    import "vue-go-ssr/packages/runtime/go/ssr"
+    import "github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
     ${extraImports}
     func main() {
       var out ssr.Buffer

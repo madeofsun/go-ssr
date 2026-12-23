@@ -44,9 +44,6 @@ importers:
       pinia:
         specifier: 4.1.1
         version: 4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3))
-      simple-icons:
-        specifier: 15.20.0
-        version: 15.20.0
       vue:
         specifier: 3.5.48
         version: 3.5.48(typescript@6.0.3)
@@ -120,7 +117,7 @@ importers:
   packages/compiler-vue:
     dependencies:
       '@go-ssr/compiler':
-        specifier: workspace:*
+        specifier: 0.1.0
         version: link:../compiler
       '@vue/compiler-dom':
         specifier: 3.5.48
@@ -131,15 +128,9 @@ importers:
       source-map-js:
         specifier: 1.3.0
         version: 1.3.0
-      vue:
-        specifier: 3.5.48
-        version: 3.5.48(typescript@6.0.3)
-      vue-router:
-        specifier: 5.7.6
-        version: 5.7.6(@vue/compiler-sfc@3.5.48)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12))(vue@3.5.48(typescript@6.0.3))
     devDependencies:
       '@go-ssr/runtime':
-        specifier: workspace:*
+        specifier: 0.1.0
         version: link:../runtime
       '@types/node':
         specifier: ^26.6.12
@@ -150,47 +141,52 @@ importers:
       vite:
         specifier: 8.4.5
         version: 8.4.5(@types/node@26.6.12)
+      vue:
+        specifier: 3.5.48
+        version: 3.5.48(typescript@6.0.3)
+      vue-router:
+        specifier: 5.7.6
+        version: 5.7.6(@vue/compiler-sfc@3.5.48)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12))(vue@3.5.48(typescript@6.0.3))
 
   packages/platform:
     dependencies:
       '@go-ssr/compiler-vue':
-        specifier: workspace:*
+        specifier: 0.1.0
         version: link:../compiler-vue
       '@go-ssr/runtime':
-        specifier: workspace:*
+        specifier: 0.1.0
         version: link:../runtime
       '@vitejs/plugin-vue':
         specifier: 6.1.2
         version: 6.1.2(vite@8.4.5(@types/node@26.6.12))(vue@3.5.48(typescript@6.0.3))
-      pinia:
-        specifier: 4.1.1
-        version: 4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3))
-      vue:
-        specifier: 3.5.48
-        version: 3.5.48(typescript@6.0.3)
-      vue-router:
-        specifier: 5.7.6
-        version: 5.7.6(@vue/compiler-sfc@3.5.48)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12))(vue@3.5.48(typescript@6.0.3))
     devDependencies:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      pinia:
+        specifier: 4.1.1
+        version: 4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3))
       typescript:
         specifier: 6.0.3
         version: 6.0.3
       vite:
         specifier: 8.4.5
         version: 8.4.5(@types/node@26.6.12)
-
-  packages/runtime:
-    dependencies:
       vue:
         specifier: 3.5.48
         version: 3.5.48(typescript@6.0.3)
+      vue-router:
+        specifier: 5.7.6
+        version: 5.7.6(@vue/compiler-sfc@3.5.48)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12))(vue@3.5.48(typescript@6.0.3))
+
+  packages/runtime:
     devDependencies:
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+      vue:
+        specifier: 3.5.48
+        version: 3.5.48(typescript@6.0.3)
 
 packages:
 
@@ -975,10 +971,6 @@ packages:
 
   scule@1.3.0:
     resolution: {integrity: sha512-6FtHJEvt+pVMIB9IBY+IcCJ6Z5f1iQnytgyfKMhDKgmzYG+TeH/wx1y3l27rshSbLiSanrR9ffZDrEsmjlQF2g==}
-
-  simple-icons@15.20.0:
-    resolution: {integrity: sha512-vo7/gojtNbh+dzKx6TGriI26O8MDn2MYUJUU4hKso6mTK1tFWl1OFPIg+D2BiAvXdyAy4z+gk/K1NvpYxh9D1A==}
-    engines: {node: '>=0.12.18'}
 
   sirv@3.0.2:
     resolution: {integrity: sha512-2wcC/oGxHis/BoHkkPwldgiPSYcpZK3JU28WoMVv55yHJgcZ8rlXvuG9iZggz+sU1d4bRgIGASwyWqjxu3FM0g==}
@@ -1773,8 +1765,6 @@ snapshots:
       '@rolldown/binding-win32-x64-msvc': 1.5.1
 
   scule@1.3.0: {}
-
-  simple-icons@15.20.0: {}
 
   sirv@3.0.2:
     dependencies:

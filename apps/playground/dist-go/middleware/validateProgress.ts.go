@@ -5,10 +5,10 @@ package vueApp
 
 import (
 	"context"
-	view1 "vue-go-ssr/apps/playground/dist-go/stores"
-	"vue-go-ssr/go-forks/vue-router"
-	"vue-go-ssr/packages/runtime/go/data"
-	"vue-go-ssr/packages/runtime/go/ssr"
+	view1 "github.com/madeofsun/go-ssr/apps/playground/dist-go/stores"
+	"github.com/madeofsun/go-ssr/go-forks/vue-router"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 func MiddlewareValidateProgress(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {

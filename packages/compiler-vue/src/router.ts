@@ -1,4 +1,4 @@
-import { failure } from '@go-ssr/compiler/core'
+import { goPackages, failure } from '@go-ssr/compiler/core'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { posix as path, relative, sep } from 'node:path'
 import type { EditableTreeNode } from 'vue-router/unplugin'
@@ -6,7 +6,7 @@ import { createRouterMatcher } from 'vue-router'
 import { babelParse, parse } from 'vue/compiler-sfc'
 import { properties } from './attributes.js'
 
-export const routerPackage = 'vue-go-ssr/go-forks/vue-router'
+export const routerPackage = goPackages.router
 
 export type ComponentSource = {
   filename: string

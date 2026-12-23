@@ -12,12 +12,13 @@ import (
 	"slices"
 	"strings"
 
-	"vue-go-ssr/apps/playground/dist-go"
-	core "vue-go-ssr/apps/playground/dist-go/core"
-	"vue-go-ssr/apps/playground/platform/render"
-	platform "vue-go-ssr/packages/platform/go"
-	"vue-go-ssr/packages/runtime/go/ssr"
-	"vue-go-ssr/tests/fixtures"
+	"github.com/madeofsun/go-ssr/apps/playground/dist-go"
+	core "github.com/madeofsun/go-ssr/apps/playground/dist-go/core"
+	"github.com/madeofsun/go-ssr/apps/playground/platform/render"
+	"github.com/madeofsun/go-ssr/internal/notices"
+	platform "github.com/madeofsun/go-ssr/packages/platform/go"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
+	"github.com/madeofsun/go-ssr/tests/fixtures"
 )
 
 func playground() (http.Handler, error) {
@@ -79,7 +80,10 @@ func playground() (http.Handler, error) {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:4174", "HTTP listen address")
-	flag.Parse()
+	if notices.ParseFlags() {
+		return
+	}
+
 	handler, err := playground()
 	if err != nil {
 		log.Fatal(err)

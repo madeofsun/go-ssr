@@ -10,7 +10,8 @@ import (
 	"net/http"
 	"time"
 
-	"vue-go-ssr/apps/portfolio-service/platform/api"
+	"github.com/madeofsun/go-ssr/apps/portfolio-service/platform/api"
+	"github.com/madeofsun/go-ssr/internal/notices"
 )
 
 func main() {
@@ -22,7 +23,10 @@ func main() {
 func run() error {
 	path := flag.String("db", "apps/portfolio-service/var/portfolio.db", "path to the seeded bbolt database")
 	addr := flag.String("addr", "127.0.0.1:4182", "HTTP listen address")
-	flag.Parse()
+	if notices.ParseFlags() {
+		return nil
+	}
+
 	store, err := api.Open(*path)
 	if err != nil {
 		return err

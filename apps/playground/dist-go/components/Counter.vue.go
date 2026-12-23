@@ -4,8 +4,8 @@
 package vueApp
 
 import (
-	view1 "vue-go-ssr/apps/playground/dist-go/stores"
-	"vue-go-ssr/packages/runtime/go/ssr"
+	view1 "github.com/madeofsun/go-ssr/apps/playground/dist-go/stores"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 func renderCounter(out *ssr.Buffer) {

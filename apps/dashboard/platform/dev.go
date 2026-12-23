@@ -10,8 +10,8 @@ import (
 	"os"
 	"time"
 
-	"vue-go-ssr/apps/portfolio-service/platform/api"
-	platform "vue-go-ssr/packages/platform/go"
+	"github.com/madeofsun/go-ssr/apps/portfolio-service/platform/api"
+	platform "github.com/madeofsun/go-ssr/packages/platform/go"
 )
 
 var clientAssets = platform.Vite(os.Stdin)

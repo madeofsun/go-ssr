@@ -7,11 +7,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	view1 "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	view2 "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/stores"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	"slices"
 	"strconv"
-	view1 "vue-go-ssr/apps/dashboard/dist-go/core"
-	view2 "vue-go-ssr/apps/dashboard/dist-go/stores"
-	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type AssetRowsProps struct {

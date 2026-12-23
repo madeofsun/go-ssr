@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"vue-go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 type accessLog struct {

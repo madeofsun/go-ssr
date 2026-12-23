@@ -1,4 +1,4 @@
-module vue-go-ssr
+module github.com/madeofsun/go-ssr
 
 go 1.26.0
 

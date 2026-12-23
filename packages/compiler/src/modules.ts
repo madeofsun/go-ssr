@@ -1,3 +1,4 @@
+import { goPackages } from './go-imports.js'
 import { diagnose, failure } from './diagnostics.js'
 import { check, script, typeOf, readRecord, pureFunction, importFormats } from './functions.js'
 import { compileLoader } from './loaders.js'
@@ -38,7 +39,7 @@ const declareQuery = (variable, env) => {
     check(!env.functions.has(symbol) && !env.models.has('*' + symbol), `Duplicate query symbol ${symbol}`)
     env.functions.add(symbol)
   }
-  for (const pkg of ['context', 'net/url', 'vue-go-ssr/packages/runtime/go/data']) env.imports.add(pkg)
+  for (const pkg of ['context', 'net/url', goPackages.data]) env.imports.add(pkg)
   const pairs = params.map(([key]) => `"${key}": {params.${field(key)}}`)
   env.declarations.push(`const ${name}Path = ${JSON.stringify(route.value)}
 

@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 
-	"vue-go-ssr/apps/playground/dist-go"
-	core "vue-go-ssr/apps/playground/dist-go/core"
-	"vue-go-ssr/packages/runtime/go/ssr"
+	"github.com/madeofsun/go-ssr/apps/playground/dist-go"
+	core "github.com/madeofsun/go-ssr/apps/playground/dist-go/core"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 func Page(out *ssr.Buffer, state core.ReadingList) {

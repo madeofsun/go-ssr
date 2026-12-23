@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
 import { publicState, render } from '../apps/playground/dist/server/entry-server.js'
 import { referenceServer } from '../apps/playground/platform/server.mjs'
-import { checkEmbeddedAssets } from './embedded-assets.mjs'
+import { checkEmbeddedAssets, checkNotices } from './embedded-assets.mjs'
 import { cases } from './cases.mjs'
 
 let browser
@@ -33,6 +33,8 @@ after(() => child?.kill())
 after(() => browser?.close())
 
 test('embedded playground assets negotiate compression and caching', () => checkEmbeddedAssets(nativeURL + '/reading'))
+
+test('embedded playground includes dependency notices', () => checkNotices(nativeURL, 'playground'))
 
 for (const { name, state } of cases) {
   test(`Vue hydration: ${name}`, async t => {

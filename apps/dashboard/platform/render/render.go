@@ -3,10 +3,10 @@ package render
 import (
 	"context"
 
-	"vue-go-ssr/apps/dashboard/dist-go"
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	stores "vue-go-ssr/apps/dashboard/dist-go/stores"
-	"vue-go-ssr/packages/runtime/go/ssr"
+	"github.com/madeofsun/go-ssr/apps/dashboard/dist-go"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	stores "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/stores"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 func Page(out *ssr.Buffer) {

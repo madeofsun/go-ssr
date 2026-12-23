@@ -7,8 +7,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	view1 "vue-go-ssr/apps/playground/dist-go/core"
-	"vue-go-ssr/packages/runtime/go/ssr"
+	view1 "github.com/madeofsun/go-ssr/apps/playground/dist-go/core"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 type PageParamShelfCatchallPathProps struct {

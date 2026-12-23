@@ -3,8 +3,8 @@
 package main
 
 import (
-	assets "vue-go-ssr/apps/dashboard"
-	platform "vue-go-ssr/packages/platform/go"
+	assets "github.com/madeofsun/go-ssr/apps/dashboard"
+	platform "github.com/madeofsun/go-ssr/packages/platform/go"
 )
 
 var clientAssets = platform.Embedded(assets.Files)

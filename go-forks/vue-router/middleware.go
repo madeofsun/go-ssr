@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"vue-go-ssr/go-forks/pinia"
-	"vue-go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/go-forks/pinia"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 // App carries the same request-local instances through middleware and setup.

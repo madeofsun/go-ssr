@@ -1,0 +1,25 @@
+name: Distribution notices
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  notices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: go mod download
+      - run: npx --yes pnpm@10.18.3 install --frozen-lockfile
+      - run: npm run build:playground
+      - run: npm --prefix apps/playground run build:server
+      - run: npm run build:dashboard
+      - run: npm run build:dashboard:reference
+      - run: npm run check:notices

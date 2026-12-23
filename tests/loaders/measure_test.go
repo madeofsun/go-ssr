@@ -11,9 +11,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/apps/portfolio-service/platform/api"
-	"vue-go-ssr/packages/runtime/go/data"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	"github.com/madeofsun/go-ssr/apps/portfolio-service/platform/api"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 func TestMeasurementWindow(t *testing.T) {

@@ -1,14 +1,23 @@
+import { fileURLToPath } from 'node:url'
 import { isCSSRequest, type DevEnvironment, type HtmlTagDescriptor, type UserConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import VueRouter from 'vue-router/vite'
 import { vueGoBoundaries, vueGoDev } from '@go-ssr/compiler-vue'
 import { routing } from '@go-ssr/compiler-vue/routing'
+import { licenseNotices } from './notices.js'
 
-type Options = { root: URL; tags: string[]; watch?: string[] }
+type Options = {
+  root: URL
+  tags?: string[]
+  watch?: string[]
+  platformDir?: string
+  clientEntry?: string
+  notices?: Record<string, URL>
+}
 
 // Walk the client imports in evaluation order so the first paint has the same
 // cascade as hydration. Vite reuses these links for CSS updates via their IDs.
-const devStyles = async (client: DevEnvironment) => {
+const devStyles = async (client: DevEnvironment, entry: string) => {
   const links: HtmlTagDescriptor[] = []
   const seen = new Set<string>()
 
@@ -36,13 +45,21 @@ const devStyles = async (client: DevEnvironment) => {
     }
   }
 
-  await visit('/platform/entry-client.ts')
+  await visit(entry)
   return links
 }
 
-export const vueGo = ({ root, tags, watch = [] }: Options): UserConfig => {
+export const vueGo = ({
+  root,
+  tags = [],
+  watch = [],
+  notices = {},
+  platformDir = 'platform',
+  clientEntry = `/${platformDir}/entry-client.ts`,
+}: Options): UserConfig => {
   const boundaries = vueGoBoundaries()
   return {
+    root: fileURLToPath(root),
     clearScreen: false,
     plugins: [
       // Capture original sources for scoped CSS before the router injects props.
@@ -56,20 +73,11 @@ export const vueGo = ({ root, tags, watch = [] }: Options): UserConfig => {
         name: 'vue-go-dev-styles',
         apply: 'serve',
         transformIndexHtml(_, { server }) {
-          if (server) return devStyles(server.environments.client)
+          if (server) return devStyles(server.environments.client, clientEntry)
         },
       },
-      vueGoDev({
-        tags,
-        watch: [
-          '../../packages/platform/go',
-          '../../packages/runtime/go',
-          '../../go-forks',
-          '../../go.mod',
-          '../../go.sum',
-          ...watch,
-        ],
-      }),
+      licenseNotices(notices),
+      vueGoDev({ tags, watch, platformDir }),
     ],
     optimizeDeps: { include: ['vue', 'pinia', 'vue-router', 'vue-router/experimental'] },
     define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },

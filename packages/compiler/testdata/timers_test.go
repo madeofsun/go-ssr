@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"vue-go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 type transport func(*http.Request) (*http.Response, error)

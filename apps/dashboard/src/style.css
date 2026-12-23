@@ -89,8 +89,7 @@ strong,
 b {
   font-weight: 620;
 }
-.ico,
-.token i {
+.ico {
   display: inline-block;
   width: 19px;
   height: 19px;
@@ -160,68 +159,48 @@ body .token {
   color: white;
   flex: none;
 }
-.token i {
-  width: 21px;
-  height: 21px;
+.token i::before {
+  content: var(--monogram) / '';
+  font:
+    700 14px/1 Inter,
+    sans-serif;
+  letter-spacing: -0.04em;
 }
 .AAPL {
   --coin: #17191b;
-  --svg: url('simple-icons/icons/apple.svg');
+  --monogram: 'AA';
 }
 .NVDA {
-  --coin: #76b900;
-  --svg: url('simple-icons/icons/nvidia.svg');
+  --coin: #518000;
+  --monogram: 'NV';
 }
 .BTC {
-  --coin: white;
-  --svg: url('simple-icons/icons/bitcoin.svg');
-}
-.BTC i {
-  color: #ff9417;
-  transform: rotate(14deg);
-  width: 38px;
-  height: 38px;
+  --coin: #bd6000;
+  --monogram: 'BT';
 }
 .VOO {
   --coin: #a01432;
+  --monogram: 'VO';
 }
 .QQQ {
   --coin: #274bcb;
-}
-body .VOO i,
-body .QQQ i {
-  background: none;
-  mask: none;
-  width: auto;
-  height: auto;
-}
-.VOO i:before,
-.QQQ i:before {
-  content: 'V';
-  font: bold 23px Georgia;
-  font-style: italic;
-}
-.QQQ i:before {
-  content: 'Q';
+  --monogram: 'QQ';
 }
 .TSLA {
-  --coin: #e52439;
-  --svg: url('simple-icons/icons/tesla.svg');
+  --coin: #d61b31;
+  --monogram: 'TS';
 }
 .ETH {
-  --coin: #6178e9;
-  --svg: url('simple-icons/icons/ethereum.svg');
+  --coin: #5063cc;
+  --monogram: 'ET';
 }
 .NFLX {
   --coin: #181818;
-  --svg: url('simple-icons/icons/netflix.svg');
-}
-.NFLX i {
-  color: #eb1324;
+  --monogram: 'NF';
 }
 .META {
-  --coin: #126afa;
-  --svg: url('simple-icons/icons/meta.svg');
+  --coin: #115fd9;
+  --monogram: 'ME';
 }
 
 /* Navigation */

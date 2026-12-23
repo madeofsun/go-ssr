@@ -12,7 +12,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
 )
 
 func TestPrefillAndReopen(t *testing.T) {

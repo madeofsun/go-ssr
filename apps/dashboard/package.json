@@ -18,7 +18,6 @@
     "@go-ssr/runtime": "workspace:*",
     "lucide-static": "0.577.0",
     "pinia": "4.1.1",
-    "simple-icons": "15.20.0",
     "vue": "3.5.48",
     "vue-router": "5.7.6",
     "vuetify": "4.4.1"

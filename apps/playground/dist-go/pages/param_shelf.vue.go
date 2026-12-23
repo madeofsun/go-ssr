@@ -4,11 +4,11 @@
 package vueApp
 
 import (
-	view1 "vue-go-ssr/apps/playground/dist-go/core"
-	view2 "vue-go-ssr/apps/playground/dist-go/pages/param_shelf"
-	view3 "vue-go-ssr/apps/playground/dist-go/pages/param_shelf/books"
-	view4 "vue-go-ssr/apps/playground/dist-go/pages/param_shelf/progress"
-	"vue-go-ssr/packages/runtime/go/ssr"
+	view1 "github.com/madeofsun/go-ssr/apps/playground/dist-go/core"
+	view2 "github.com/madeofsun/go-ssr/apps/playground/dist-go/pages/param_shelf"
+	view3 "github.com/madeofsun/go-ssr/apps/playground/dist-go/pages/param_shelf/books"
+	view4 "github.com/madeofsun/go-ssr/apps/playground/dist-go/pages/param_shelf/progress"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 func renderPageParamShelf(out *ssr.Buffer, props *view1.ReadingList) {

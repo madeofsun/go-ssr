@@ -1,4 +1,6 @@
-# Vue SSR in native Go
+# go-ssr
+
+Server-side rendering for Vue in native Go.
 
 The playground serves the same Vue client from two SSR implementations. Vue 3.5.48
 provides the reference in Node. The [compiler](packages/compiler-vue)
@@ -11,6 +13,70 @@ See the [roadmap](ROADMAP.md) for supported features and current limitations.
 The [Vue SSR compatibility matrix](tests/vue-ssr.md) links each tracked case
 to its local test or explains why it remains unsupported or excluded.
 Node.js stream APIs are outside the project scope.
+
+## Using the packages in another project
+
+Use the [dashboard](apps/dashboard) as a working reference. Start with its
+[generator](apps/dashboard/platform/generate.mjs), [Vite config](apps/dashboard/vite.config.ts),
+[Vue app](apps/dashboard/platform/app.ts) and [Go handler](apps/dashboard/platform/http.go).
+The dashboard's portfolio service, extra watch paths and build tags belong to that example.
+
+The four npm libraries share a version. The corresponding Go module is
+`github.com/madeofsun/go-ssr`. Once the npm packages and Go tag for 0.1.0 are published,
+install the matching versions in an application with its own `go.mod`.
+
+```sh
+npm install @go-ssr/platform@0.1.0 @go-ssr/runtime@0.1.0 vue@3.5.48 vue-router@5.7.6 pinia@4.1.1
+npm install -D vite@8.4.5
+go get github.com/madeofsun/go-ssr/packages/platform/go@v0.1.0
+```
+
+`@go-ssr/platform` brings in both compilers. Its `generate` helper infers the
+import path of `dist-go` from the enclosing module and the application's directory.
+Use `importPath` to override that destination. The separate `runtimeModule`
+option changes the source of the Go runtime and Go ports for a fork that has
+its own module path. It also works with `compile` and `compileFiles`.
+
+The minimal Vite config uses the app directory as its root.
+
+```ts
+import { vueGo } from '@go-ssr/platform/vite'
+
+export default vueGo({ root: new URL('./', import.meta.url) })
+```
+
+By default the dev server runs `platform/generate.mjs`, builds the Go package
+in `platform/` with the `dev` tag and discovers styles from `/platform/entry-client.ts`.
+Set `platformDir` for a different app-relative directory, `clientEntry` for
+a different browser entry URL, `tags` for additional Go tags and `watch` for
+extra files or directories relative to the app. Vite watches the enclosing
+`go.mod` and `go.sum` automatically.
+
+To pack the libraries locally after installing workspace dependencies, run
+`npm run pack:packages` from the workspace root. It writes the archives to `dist/packages/`.
+Install all four tarballs together for an unpublished version. For local Go
+development, use a `go.work` file or a `replace` directive pointing to this checkout.
+
+## License
+
+The project is available under the [MIT license](LICENSE). The Go ports
+retain the upstream notices for [Pinia](go-forks/pinia/LICENSE),
+[Vue Router](go-forks/vue-router/LICENSE) and [Vuetify](go-forks/vuetify/LICENSE.md).
+
+The Vite preset emits `assets/NOTICES.txt` for each production client and
+reference server build. The production HTML links to the browser notices at
+`/assets/NOTICES.txt`. Keep these files with the corresponding bundles.
+Vite inventories bundled npm packages. Use the [dashboard config](apps/dashboard/vite.config.ts)
+as an example of adding notices for assets and separately licensed code.
+Review any linked packages and dependencies that ship their own additional notices.
+
+The playground, dashboard and portfolio service each embed the same
+[Go notices](internal/notices/NOTICES.txt). Run any of the binaries with
+`-licenses` to print them without starting a server. After changing Go dependencies,
+run `go mod download` and `npm run generate:notices`, then review the updated texts.
+`npm test` runs `npm run check:notices` after building both apps and their reference
+servers. The check compares the embedded notices with the licenses on disk and
+the modules linked into each binary.
 
 ## Project layout
 
@@ -29,7 +95,7 @@ the workspace [go.mod](go.mod).
 used by the generated code. The browser uses the upstream npm packages.
 
 The dashboard and playground share `@go-ssr/platform` and
-`vue-go-ssr/packages/platform/go`. Each app keeps its business logic in
+`github.com/madeofsun/go-ssr/packages/platform/go`. Each app keeps its business logic in
 `src/` and wires it to these libraries in `platform/`.
 Keep tooling configuration (`package.json`, `tsconfig.json` and `vite.config.ts`)
 at the project root so tools can discover it automatically.

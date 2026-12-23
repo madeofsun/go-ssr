@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"slices"
 
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/packages/runtime/go/data"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 const portfolioAddr = "127.0.0.1:4182"

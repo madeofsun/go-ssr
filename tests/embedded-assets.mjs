@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { get } from 'node:http'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 
@@ -25,6 +26,7 @@ export const checkEmbeddedAssets = async url => {
   assert.equal(page.status, 200)
   assert.doesNotMatch(page.headers['cache-control'] ?? '', /immutable/)
   assert.equal(page.headers['content-encoding'], undefined)
+  assert.match(page.body.toString(), /<link rel="license" href="\/assets\/NOTICES.txt">/)
   const paths = [...page.body.toString().matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)]
 
   for (const ext of ['.js', '.css']) {
@@ -62,11 +64,14 @@ export const checkEmbeddedAssets = async url => {
   }
 }
 
-export const checkNotices = async origin => {
+export const checkNotices = async (origin, app) => {
   const url = origin + '/assets/NOTICES.txt'
   const original = await request(url)
   assert.equal(original.status, 200)
   assert.equal(original.headers['cache-control'], 'no-cache')
+  const file = new URL(`../apps/${app}/dist/client/assets/NOTICES.txt`, import.meta.url)
+  assert.deepEqual(original.body, readFileSync(file))
+
   assert.ok(original.headers.etag)
   assert.equal((await request(url, { 'If-None-Match': original.headers.etag })).status, 304)
 }

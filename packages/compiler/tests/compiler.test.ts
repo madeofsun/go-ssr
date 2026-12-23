@@ -32,6 +32,17 @@ test('standalone compilation emits records, queries, helpers and loaders without
   assert.doesNotMatch(code, /Render|packages\/runtime\/go\/ssr/)
 })
 
+test('a custom runtime module applies to both Go output modes without leaking into later builds', () => {
+  const options = { ...input, runtimeModule: 'example.org/team/ssr' }
+  const files = compileFiles({ ...options, importPath: 'example.org/catalog/dist-go' })
+  for (const code of [compile(options), files.get('catalog.ts.go')]) {
+    assert.ok(code.includes('"example.org/team/ssr/packages/runtime/go/data"'))
+    assert.ok(code.includes('"net/url"'))
+  }
+  assert.ok(compile(input).includes('"github.com/madeofsun/go-ssr/packages/runtime/go/data"'))
+  assert.throws(() => compile({ ...input, runtimeModule: '../runtime' }), /Invalid Go runtimeModule/)
+})
+
 test('standalone output checks its own files and preserves files from other generators', t => {
   const output = mkdtempSync(join(tmpdir(), 'go-ssr-'))
   t.after(() => rmSync(output, { recursive: true, force: true }))

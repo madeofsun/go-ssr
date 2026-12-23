@@ -1,7 +1,27 @@
 {
   "name": "@go-ssr/compiler",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Compile shared TypeScript modules to Go",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/madeofsun/go-ssr.git",
+    "directory": "packages/compiler"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "dist/*.map",
+    "src",
+    "go/gofiles/main.go"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -21,6 +41,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "dev": "tsc -b --watch"
+    "dev": "tsc -b --watch",
+    "prepack": "tsc -b"
   }
 }

@@ -6,6 +6,7 @@ import {
   expression,
   failure,
   field,
+  goPackages,
   goType,
   isLiteral,
   isRecordDeclaration,
@@ -363,7 +364,7 @@ const compileInitializer = (store, env, name, state, fields, typeOf) => {
   }
 
   env.imports.add('context')
-  env.imports.add('vue-go-ssr/packages/runtime/go/data')
+  env.imports.add(goPackages.data)
   env.declarations
     .push(`func Initialize${name}(ctx context.Context, client *data.Client, root *pinia.Root${params.map(p => ', ' + p).join('')}) (${state}, error) {
     return pinia.Initialize(ctx, root, "${store.id.value}", func() (${state}, error) {
@@ -418,7 +419,7 @@ export const compileStore = (store, env, typeOf, functionResult) => {
     env.functions.add(symbol)
   }
 
-  env.imports.add('vue-go-ssr/go-forks/pinia')
+  env.imports.add(goPackages.pinia)
   env.declarations.push(`type ${name} struct {
   ${declarations.join('\n')}
 }

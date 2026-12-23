@@ -15,8 +15,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/apps/portfolio-service/platform/api"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	"github.com/madeofsun/go-ssr/apps/portfolio-service/platform/api"
 )
 
 func median[T ~int64 | ~float64](runs []result, field func(result) T) T {

@@ -8,10 +8,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/routine"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	"net/url"
-	"vue-go-ssr/packages/runtime/go/data"
-	"vue-go-ssr/packages/runtime/go/routine"
-	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type Position struct {

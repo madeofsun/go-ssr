@@ -9,12 +9,12 @@ import (
 	"slices"
 	"strings"
 
-	"vue-go-ssr/apps/dashboard/dist-go"
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	stores "vue-go-ssr/apps/dashboard/dist-go/stores"
-	"vue-go-ssr/apps/dashboard/platform/render"
-	platform "vue-go-ssr/packages/platform/go"
-	"vue-go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/apps/dashboard/dist-go"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	stores "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/stores"
+	"github.com/madeofsun/go-ssr/apps/dashboard/platform/render"
+	platform "github.com/madeofsun/go-ssr/packages/platform/go"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 type loader func(context.Context, core.PortfolioQuery) (*core.Portfolio, error)

@@ -4,11 +4,11 @@
 package vueApp
 
 import (
+	view3 "github.com/madeofsun/go-ssr/apps/playground/dist-go/components"
+	view1 "github.com/madeofsun/go-ssr/apps/playground/dist-go/core"
+	view2 "github.com/madeofsun/go-ssr/apps/playground/dist-go/stores"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	"strconv"
-	view3 "vue-go-ssr/apps/playground/dist-go/components"
-	view1 "vue-go-ssr/apps/playground/dist-go/core"
-	view2 "vue-go-ssr/apps/playground/dist-go/stores"
-	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func renderPageParamShelfIndex(out *ssr.Buffer, props *view1.ShelfProps) {

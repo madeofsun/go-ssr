@@ -4,10 +4,10 @@
 package vueApp
 
 import (
+	view1 "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/stores"
+	"github.com/madeofsun/go-ssr/go-forks/vuetify"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	"strconv"
-	view1 "vue-go-ssr/apps/dashboard/dist-go/stores"
-	"vue-go-ssr/go-forks/vuetify"
-	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type AssetLedgerProps struct {

@@ -46,7 +46,7 @@ test('direct access, aliased store refs and getters use the same per-render stat
   `,
     '<button @click="a.increment()">{{ a.label }} {{ quantity }} {{ doubled }} {{ total }}</button>',
   )
-  assert.match(code, /vue-go-ssr\/go-forks\/pinia/)
+  assert.match(code, /github\.com\/madeofsun\/go-ssr\/go-forks\/pinia/)
   assert.doesNotMatch(code, /increment|track\.client|record\(/)
   const dir = mkdtempSync(join(tmpdir(), 'vue-pinia-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -57,7 +57,7 @@ test('direct access, aliased store refs and getters use the same per-render stat
     runner,
     `package main
     import "fmt"
-    import "vue-go-ssr/packages/runtime/go/ssr"
+    import "github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
     func main() {
       var a, b ssr.Buffer
       SeedCounterStore(&a.Pinia, &CounterStoreState{Count: 7, Label: "<new>"})
@@ -233,8 +233,8 @@ test('an async action stages multiple refs, rejects invalid data, and initialize
     `package main
     import "context"
     import "fmt"
-    import "vue-go-ssr/go-forks/pinia"
-    import "vue-go-ssr/packages/runtime/go/ssr"
+    import "github.com/madeofsun/go-ssr/go-forks/pinia"
+    import "github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
     func main() {
       var out ssr.Buffer
       ctx := context.Background()

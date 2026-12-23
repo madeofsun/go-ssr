@@ -14,8 +14,8 @@ import (
 	"sort"
 	"time"
 
-	core "vue-go-ssr/apps/playground/dist-go/core"
-	"vue-go-ssr/apps/playground/platform/render"
+	core "github.com/madeofsun/go-ssr/apps/playground/dist-go/core"
+	"github.com/madeofsun/go-ssr/apps/playground/platform/render"
 )
 
 type page struct {

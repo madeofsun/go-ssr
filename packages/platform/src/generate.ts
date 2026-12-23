@@ -1,15 +1,32 @@
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { readFileSync, realpathSync } from 'node:fs'
+import { posix, relative, sep } from 'node:path'
 import { compileFiles, runGenerator, writeGenerated } from '@go-ssr/compiler-vue'
 import { scanPages } from '@go-ssr/compiler-vue/routing'
 
 type Inputs = {
   root: URL
-  importPath: string
+  importPath?: string
+  runtimeModule?: string
   modules: string[]
   components: Record<string, string>
 }
 
-export const generate = async ({ root, importPath, modules, components }: Inputs) => {
+// A go.work file can contain multiple main modules. Ask Go for the one
+// containing this application even before dist-go has been generated.
+const outputPath = (root: URL) => {
+  const module = JSON.parse(
+    execFileSync('go', ['list', '-m', '-json'], {
+      cwd: root,
+      env: { ...process.env, GOWORK: 'off' },
+      encoding: 'utf8',
+    }),
+  )
+  if (!module.Dir || !module.Path) throw new Error(`No go.mod found for ${root}`)
+  return posix.join(module.Path, ...relative(module.Dir, realpathSync(root)).split(sep), 'dist-go')
+}
+
+export const generate = async ({ root, importPath, runtimeModule, modules, components }: Inputs) => {
   const check = process.argv.includes('--check')
   const development = process.argv[2] === '--dev'
   const pages = await scanPages({ root, check: check || development })
@@ -23,7 +40,8 @@ export const generate = async ({ root, importPath, modules, components }: Inputs
     const files = compileFiles({
       development,
       packageName: 'vueApp',
-      importPath,
+      importPath: importPath ?? outputPath(root),
+      runtimeModule,
       pages,
       modules: Object.fromEntries(modules.map(file => [file, read(file)])),
       components: Object.fromEntries(

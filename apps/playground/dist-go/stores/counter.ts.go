@@ -4,8 +4,8 @@
 package vueApp
 
 import (
-	"vue-go-ssr/go-forks/pinia"
-	"vue-go-ssr/packages/runtime/go/ssr"
+	"github.com/madeofsun/go-ssr/go-forks/pinia"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 type CounterStoreState struct {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"vue-go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 func TestAccessLogWithUpstream(t *testing.T) {

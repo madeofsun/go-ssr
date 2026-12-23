@@ -8,11 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	view1 "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	"github.com/madeofsun/go-ssr/go-forks/pinia"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	"slices"
-	view1 "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/go-forks/pinia"
-	"vue-go-ssr/packages/runtime/go/data"
-	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type PortfolioStoreState struct {

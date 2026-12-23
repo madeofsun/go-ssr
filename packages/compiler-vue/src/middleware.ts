@@ -1,4 +1,4 @@
-import { compileBody, expect, expression, failure, requireNode } from '@go-ssr/compiler/core'
+import { goPackages, compileBody, expect, expression, failure, requireNode } from '@go-ssr/compiler/core'
 import { destination, routerPackage } from './router.js'
 
 export const compileMiddleware = (fn, code, env, resolve) => {
@@ -29,7 +29,7 @@ export const compileMiddleware = (fn, code, env, resolve) => {
     )
   })
   env.imports.add('context')
-  env.imports.add('vue-go-ssr/packages/runtime/go/data')
+  env.imports.add(goPackages.data)
   env.imports.add(routerPackage)
   env.edits?.middleware(fn)
   let next = 0
@@ -78,7 +78,7 @@ export const compileMiddleware = (fn, code, env, resolve) => {
       return expect(expression(arg, bindings, env.models, env.imports, false, type), type)
     })
     env.edits?.initializeCall(call)
-    env.imports.add('vue-go-ssr/go-forks/pinia')
+    env.imports.add(goPackages.pinia)
     const args = ['ctx', 'client', 'router.AppFrom(ctx).Pinia', ...inputs]
     lines.push(`if _, err := ${target.code}(${args.join(', ')}); err != nil {
       if err == pinia.ErrRejected { return router.Allow(false), nil }

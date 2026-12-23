@@ -7,10 +7,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	view3 "vue-go-ssr/apps/playground/dist-go/components"
-	view1 "vue-go-ssr/apps/playground/dist-go/core"
-	view2 "vue-go-ssr/apps/playground/dist-go/utils"
-	"vue-go-ssr/packages/runtime/go/ssr"
+	view3 "github.com/madeofsun/go-ssr/apps/playground/dist-go/components"
+	view1 "github.com/madeofsun/go-ssr/apps/playground/dist-go/core"
+	view2 "github.com/madeofsun/go-ssr/apps/playground/dist-go/utils"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 type PageParamShelfBooksParamIdProps struct {

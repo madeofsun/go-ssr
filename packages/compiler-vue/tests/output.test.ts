@@ -10,8 +10,31 @@ const project = t => {
   // Use the workspace module so the fixture can import the real SSR runtime.
   const dir = mkdtempSync(fileURLToPath(new URL('../../../.vue-go-', import.meta.url)))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  return { dir, output: join(dir, 'dist-go'), importPath: `vue-go-ssr/${basename(dir)}/dist-go` }
+  return { dir, output: join(dir, 'dist-go'), importPath: `github.com/madeofsun/go-ssr/${basename(dir)}/dist-go` }
 }
+
+test('Vue runtime imports, router aliases and local generated packages resolve independently', () => {
+  const files = compileFiles({
+    packageName: 'vueApp',
+    importPath: 'example.org/shop/dist-go',
+    runtimeModule: 'example.org/team/ssr',
+    modules: {
+      'src/router.go.ts': `import type { RouteRecordRaw } from 'vue-router'
+        import Home from './pages/Home.go.vue'
+        export const routes: RouteRecordRaw[] = [{ name: 'home', path: '/', component: Home }]`,
+    },
+    components: {
+      App: {
+        filename: 'src/App.go.vue',
+        source: `<script setup lang="ts">import { RouterView } from 'vue-router'</script><template><RouterView/></template>`,
+      },
+      Home: { filename: 'src/pages/Home.go.vue', source: '<template><p>Home</p></template>' },
+    },
+  })
+  assert.ok(files.get('router.ts.go').includes('"example.org/team/ssr/go-forks/vue-router"'))
+  assert.ok(files.get('App.vue.go').includes('"example.org/team/ssr/packages/runtime/go/ssr"'))
+  assert.ok(files.get('App.vue.go').includes('"example.org/shop/dist-go/pages"'))
+})
 
 test('nested sources render through Go packages with typed props, functions and scoped slots', t => {
   const { dir, output, importPath } = project(t)
@@ -56,7 +79,7 @@ test('nested sources render through Go packages with typed props, functions and 
     main,
     `package main
     import "fmt"
-    import "vue-go-ssr/packages/runtime/go/ssr"
+    import "github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
     import "${importPath}"
     import shared "${importPath}/shared"
     func main() {

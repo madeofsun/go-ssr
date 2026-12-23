@@ -4,11 +4,11 @@
 package vueApp
 
 import (
+	view2 "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/components"
+	view1 "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/stores"
+	"github.com/madeofsun/go-ssr/go-forks/vuetify"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	"strconv"
-	view2 "vue-go-ssr/apps/dashboard/dist-go/components"
-	view1 "vue-go-ssr/apps/dashboard/dist-go/stores"
-	"vue-go-ssr/go-forks/vuetify"
-	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 func renderPageIndex(out *ssr.Buffer) {

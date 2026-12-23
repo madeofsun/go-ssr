@@ -4,7 +4,7 @@
 package vueApp
 
 import (
-	"vue-go-ssr/packages/runtime/go/ssr"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 type ReadingCardBindings struct {

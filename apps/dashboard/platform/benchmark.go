@@ -9,8 +9,8 @@ import (
 	"log"
 	"os"
 
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	platform "vue-go-ssr/packages/platform/go"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	platform "github.com/madeofsun/go-ssr/packages/platform/go"
 )
 
 // Keep the SSR benchmark symmetric. Neither timed server contacts the API.

@@ -14,6 +14,7 @@ export {
   script,
   typeOf,
 } from './functions.js'
+export { goPackages } from './go-imports.js'
 export { compileBody, requireNode } from './loaders.js'
 export { asyncModule, compileModule, dataModule, formatModule } from './modules.js'
 export { createCompiler, validateSourcePath } from './output.js'

@@ -14,8 +14,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	"vue-go-ssr/packages/runtime/go/data"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 type transport func(*http.Request) (*http.Response, error)

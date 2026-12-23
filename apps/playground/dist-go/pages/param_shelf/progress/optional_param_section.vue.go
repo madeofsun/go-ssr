@@ -7,11 +7,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	view2 "github.com/madeofsun/go-ssr/apps/playground/dist-go/components"
+	view1 "github.com/madeofsun/go-ssr/apps/playground/dist-go/core"
+	"github.com/madeofsun/go-ssr/go-forks/vue-router"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	"strconv"
-	view2 "vue-go-ssr/apps/playground/dist-go/components"
-	view1 "vue-go-ssr/apps/playground/dist-go/core"
-	"vue-go-ssr/go-forks/vue-router"
-	"vue-go-ssr/packages/runtime/go/ssr"
 )
 
 type PageParamShelfProgressOptionalParamSectionProps struct {

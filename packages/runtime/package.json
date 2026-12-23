@@ -1,7 +1,23 @@
 {
   "name": "@go-ssr/runtime",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Shared Go SSR helpers for routing, data and async setup",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/madeofsun/go-ssr.git",
+    "directory": "packages/runtime"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "dist/*.map",
+    "src"
+  ],
   "exports": {
     "./macros": {
       "types": "./dist/macros.d.ts"
@@ -28,14 +44,16 @@
     },
     "./ClientOnly.go.vue": "./src/ClientOnly.go.vue"
   },
-  "dependencies": {
+  "peerDependencies": {
     "vue": "3.5.48"
   },
   "devDependencies": {
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vue": "3.5.48"
   },
   "scripts": {
     "build": "tsc -b",
-    "dev": "tsc -b --watch"
+    "dev": "tsc -b --watch",
+    "prepack": "tsc -b"
   }
 }

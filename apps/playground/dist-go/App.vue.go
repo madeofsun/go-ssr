@@ -4,9 +4,9 @@
 package vueApp
 
 import (
-	view1 "vue-go-ssr/apps/playground/dist-go/core"
-	view2 "vue-go-ssr/apps/playground/dist-go/pages"
-	"vue-go-ssr/packages/runtime/go/ssr"
+	view1 "github.com/madeofsun/go-ssr/apps/playground/dist-go/core"
+	view2 "github.com/madeofsun/go-ssr/apps/playground/dist-go/pages"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 func RenderApp(out *ssr.Buffer, props *view1.ReadingList) {

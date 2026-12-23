@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -12,8 +12,9 @@ import { logGo } from './dev-log.js'
 const run = promisify(execFile)
 
 type DevOptions = {
-  tags: string[]
+  tags?: string[]
   watch?: string[]
+  platformDir?: string
 }
 
 type Backend = {
@@ -39,6 +40,8 @@ const overlay = (root: string, dir: string) => {
 
 const supervise = (server: ViteDevServer, options: DevOptions) => {
   const { root, logger } = server.config
+  const platform = resolve(root, options.platformDir ?? 'platform')
+  const generator = join(platform, 'generate.mjs')
   const dir = mkdtempSync(join(tmpdir(), 'vue-go-dev-'))
   const controller = new AbortController()
   const { signal } = controller
@@ -102,7 +105,7 @@ const supervise = (server: ViteDevServer, options: DevOptions) => {
         const binary = join(dir, 'server')
         let nextRoutes = routes
         if (regenerate) {
-          const result = await run(process.execPath, ['platform/generate.mjs', '--dev', join(dir, 'dist-go')], {
+          const result = await run(process.execPath, [generator, '--dev', join(dir, 'dist-go')], {
             cwd: root,
             signal,
           })
@@ -110,8 +113,8 @@ const supervise = (server: ViteDevServer, options: DevOptions) => {
           nextRoutes = result.stdout
         }
 
-        const tags = [...options.tags, 'dev'].join(',')
-        await run('go', ['build', '-tags', tags, '-overlay', overlay(root, dir), '-o', binary, './platform'], {
+        const tags = [...(options.tags ?? []), 'dev'].join(',')
+        await run('go', ['build', '-tags', tags, '-overlay', overlay(root, dir), '-o', binary, platform], {
           cwd: root,
           signal,
         })
@@ -175,6 +178,7 @@ const supervise = (server: ViteDevServer, options: DevOptions) => {
 
   return {
     rebuild,
+    generator,
     async close() {
       stop()
       await pending
@@ -218,6 +222,7 @@ const supervise = (server: ViteDevServer, options: DevOptions) => {
 
 export const vueGoDev = (options: DevOptions): Plugin => {
   let supervisor: ReturnType<typeof supervise>
+  let moduleFile: string
   let extra: string[]
 
   return {
@@ -225,15 +230,23 @@ export const vueGoDev = (options: DevOptions): Plugin => {
     apply: (_, env) => env.command === 'serve' && !env.isPreview,
     enforce: 'post',
     config: () => ({ appType: 'custom' }),
-    configureServer(server) {
-      extra = (options.watch ?? []).map(path => resolve(server.config.root, path))
+    async configureServer(server) {
+      const { root } = server.config
+      const { stdout } = await run('go', ['env', 'GOMOD'], { cwd: root })
+      moduleFile = stdout.trim()
+      if (!moduleFile.endsWith('go.mod')) throw new Error(`No go.mod found for ${root}`)
+      extra = [
+        moduleFile,
+        join(dirname(moduleFile), 'go.sum'),
+        ...(options.watch ?? []).map(path => resolve(root, path)),
+      ]
       server.watcher.add(extra)
       supervisor = supervise(server, options)
       return supervisor.mount
     },
     hotUpdate({ file, modules, type, server }) {
       if (this.environment.name !== 'client') return
-      const path = relative(server.config.root, file)
+      const path = relative(server.config.root, file).split(sep).join('/')
       if (path.startsWith('dist-go/')) return
       if (path.endsWith('.go.vue')) {
         // plugin-vue has already selected the affected blocks.
@@ -245,8 +258,8 @@ export const vueGoDev = (options: DevOptions): Plugin => {
         supervisor.rebuild()
         return
       }
-      const generate = path.endsWith('.go.ts') || path === 'platform/generate.mjs'
-      if (generate || path.endsWith('.go') || extra.some(dir => file === dir || file.startsWith(dir + '/'))) {
+      const generate = path.endsWith('.go.ts') || file === supervisor.generator || file === moduleFile
+      if (generate || path.endsWith('.go') || extra.some(dir => file === dir || file.startsWith(dir + sep))) {
         supervisor.rebuild({ refresh: true, generate })
         return []
       }

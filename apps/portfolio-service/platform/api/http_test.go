@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	core "vue-go-ssr/apps/dashboard/dist-go/core"
+	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
 )
 
 func TestIndependentQueries(t *testing.T) {
