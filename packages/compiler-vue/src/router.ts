@@ -20,8 +20,9 @@ export type ComponentSource = {
 export type PreparedComponent = ComponentSource & {
   original: string
   bindings: Record<string, string>
+  globals?: Set<string>
   setup?: {
-    children: Set<string>
+    children: Map<string, string>
     outlets?: Set<string | null>
     [key: string]: unknown
   }
@@ -406,12 +407,12 @@ export const bindOutlets = (routes: RankedRoute[], components: Record<string, Pr
     setup.outlets ??= new Set()
     if (setup.outlets.has(parent)) return
     setup.outlets.add(parent)
-    for (const child of setup.children) visit(child, parent)
+    for (const child of setup.children.values()) visit(child, parent)
   }
 
   const children = new Set(routes.map(route => route.component))
   for (const { setup } of Object.values(components)) {
-    for (const child of setup?.children ?? []) children.add(child)
+    for (const child of setup?.children.values() ?? []) children.add(child)
   }
 
   for (const [name, spec] of Object.entries(components)) {

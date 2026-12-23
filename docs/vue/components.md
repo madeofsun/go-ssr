@@ -10,7 +10,7 @@ or put a plain `.vue` subtree inside [ClientOnly](client-only.md#client-only-com
 
 | Module | Examples | Allowed project imports |
 | --- | --- | --- |
-| Native shared | `App.go.vue`, `reading.go.ts` | Other registered native sources, supported Vue APIs, [Pinia stores](pinia.md), paired runtime helpers and the [Vuetify subset](vuetify.md#native-vuetify-subset) |
+| Native shared | `App.go.vue`, `reading.go.ts` | Imported shared components, registered TypeScript modules, supported Vue APIs, [Pinia stores](pinia.md), paired runtime helpers and the [Vuetify subset](vuetify.md#native-vuetify-subset) |
 | [Browser-only bindings](client-only.md#browser-handlers-in-shared-components) | `increment`, `history` | Shared and client modules, browser dependencies |
 | [Browser-only Vue](client-only.md#client-only-components) | `DashboardDialog.vue`, `PrintList.vue` | Shared and client modules, browser dependencies and other plain Vue components within this subtree |
 | Ordinary shared JS | `app.ts` | Shared modules including native sources and ordinary JS libraries |
@@ -22,7 +22,10 @@ Use `import type { Book } from '../core/reading.go'` for `reading.go.ts` and
 Project components rendered on the server must end in `.go.vue`. Plain
 `.vue` components enter the app through a `ClientOnly` default slot.
 TypeScript opts into native compilation with `.go.ts`.
-Register each SSR input in [generate.mjs](../../samples/playground/platform/generate.mjs).
+The [generator](../platform/integration.md#generate-go) follows relative default imports
+of `.go.vue` files under `src/` from the root component and pages. Different parents
+can use different local names for the same file. Each file compiles once.
+List shared TypeScript modules in [generate.mjs](../../samples/playground/platform/generate.mjs).
 Use plain TypeScript for platform code such as [app.ts](../../samples/playground/platform/app.ts).
 
 Both the native compiler and the
@@ -37,7 +40,7 @@ build outputs. They are not a sandbox for third-party packages.
 
 The subset includes static HTML, escaped interpolation and `v-text`, named attributes,
 boolean bindings, conditional branches, loops over arrays and literal objects,
-and registered child components with explicit props. Expressions support typed
+and imported child components with explicit props. Expressions support typed
 field access, length, boolean logic, strict comparisons and optional string
 fallbacks. Vue handles browser events. Arbitrary methods and dynamic attribute
 names fail generation. Direct SVG bindings preserve names such as `:viewBox`

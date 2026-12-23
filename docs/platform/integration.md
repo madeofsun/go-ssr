@@ -34,9 +34,10 @@ development, use a `go.work` file or a `replace` directive pointing to this chec
 
 ## Generate Go
 
-Create `platform/generate.mjs` in your app. Register shared TypeScript modules and
-components here. The generator already knows about `src/App.go.vue`, file-based
-pages and middleware. This example assumes a book model and a row component.
+Create `platform/generate.mjs` in your app. List shared TypeScript modules in
+`modules`. Omit it if you have none. The generator discovers file-based pages
+and middleware, then follows static component imports from `src/App.go.vue`
+and every page, including imports inside child components.
 
 ```js
 import { generate } from '@go-ssr/platform/generate'
@@ -44,9 +45,17 @@ import { generate } from '@go-ssr/platform/generate'
 await generate({
   root: new URL('../', import.meta.url),
   modules: ['src/core/books.go.ts'],
-  components: { BookRow: 'src/components/BookRow.go.vue' },
 })
 ```
+
+For example, in `src/pages/index.go.vue` import a row component in `<script setup lang="ts">`.
+
+```ts
+import BookRow from '../components/BookRow.go.vue'
+```
+
+Use `<BookRow>` in the template. The generator includes the row automatically.
+The optional `components` map still accepts extra entry points by name and path.
 
 Run `node platform/generate.mjs` from the app directory. Pass `--check` to verify
 the output without rewriting it.

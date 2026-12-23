@@ -8,8 +8,8 @@ type Inputs = {
   root: URL
   importPath?: string
   runtimeModule?: string
-  modules: string[]
-  components: Record<string, string>
+  modules?: string[]
+  components?: Record<string, string>
 }
 
 // A go.work file can contain multiple main modules. Ask Go for the one
@@ -26,7 +26,7 @@ const outputPath = (root: URL) => {
   return posix.join(module.Path, ...relative(module.Dir, realpathSync(root)).split(sep), 'dist-go')
 }
 
-export const generate = async ({ root, importPath, runtimeModule, modules, components }: Inputs) => {
+export const generate = async ({ root, importPath, runtimeModule, modules = [], components }: Inputs) => {
   const check = process.argv.includes('--check')
   const development = process.argv[2] === '--dev'
   const pages = await scanPages({ root, check: check || development })
@@ -43,6 +43,7 @@ export const generate = async ({ root, importPath, runtimeModule, modules, compo
       importPath: importPath ?? outputPath(root),
       runtimeModule,
       pages,
+      readComponent: read,
       modules: Object.fromEntries(modules.map(file => [file, read(file)])),
       components: Object.fromEntries(
         Object.entries({ App: 'src/App.go.vue', ...components }).map(([name, filename]) => [

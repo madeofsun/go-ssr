@@ -89,9 +89,10 @@ and plain `.vue` for [browser-only components](../vue/client-only.md#client-only
 ## Generated files
 
 Both samples discover `src/pages/**/*.go.vue` and `src/middleware/*.go.ts` automatically.
-Register other native inputs in each project's `platform/generate.mjs`. The
+The generator follows static `.go.vue` imports from `src/App.go.vue` and each page.
+List other shared TypeScript modules in each project's `platform/generate.mjs`. The
 [dashboard](../../samples/dashboard/dist-go) and [playground](../../samples/playground/dist-go)
-mirror registered sources in `dist-go/`. For example, `src/pages/holdings.go.vue`
+mirror shared sources in `dist-go/`. For example, `src/pages/holdings.go.vue`
 produces [dist-go/pages/holdings.vue.go](../../samples/dashboard/dist-go/pages/holdings.vue.go).
 Browser-only declarations, ordinary TypeScript, CSS and assets stay out of Go.
 

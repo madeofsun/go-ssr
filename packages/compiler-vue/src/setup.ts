@@ -22,8 +22,10 @@ import {
   script,
   typeOf,
   union,
+  validateSourcePath,
 } from '@go-ssr/compiler/core'
 import { posix as path } from 'node:path'
+import { capitalize } from '@vue/shared'
 import { MagicString, parse } from 'vue/compiler-sfc'
 import {
   bindOutlets,
@@ -166,7 +168,7 @@ const readImport = (node, env) => {
       'Import the runtime default as ClientOnly',
     )
     env.clientOnly = true
-    env.children.add('ClientOnly')
+    env.children.set('ClientOnly', 'ClientOnly')
     return
   }
 
@@ -178,13 +180,10 @@ const readImport = (node, env) => {
     const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
     if (source.endsWith('.vue')) {
       check(
-        !typeOnly &&
-          source.startsWith('.') &&
-          spec.type === 'ImportDefaultSpecifier' &&
-          env.components[name]?.filename === filename,
-        `Expected a registered component import: ${name}`,
+        !typeOnly && /^\.\.?\//.test(source) && spec.type === 'ImportDefaultSpecifier',
+        `Use a relative default import for ${name}`,
       )
-      env.children.add(name)
+      env.children.set(name, env.resolveComponent(filename, name))
       continue
     }
 
@@ -499,12 +498,49 @@ const setupDeclaration = (node, env) => {
   env.members.set(name, binding)
 }
 
+// One Go renderer per source file. Each importer can name it independently.
+const componentGraph = (entries: Record<string, ComponentSource>, read?: (filename: string) => string) => {
+  const sources = new Map(Object.entries(entries))
+  const names = new Map<string, string>()
+  const reserved = new Set(['ClientOnly', 'RouterLink', 'RouterView', ...Object.keys(variants)])
+
+  for (const [name, { filename }] of sources) {
+    if (names.has(filename)) throw new Error(`Duplicate component source: ${filename}`)
+    names.set(filename, name)
+  }
+
+  const resolveComponent = (filename: string, local: string) => {
+    const known = names.get(filename)
+    if (known) return known
+    if (!read) throw new Error(`Expected a registered component import: ${local} from ${filename}`)
+
+    validateSourcePath(filename, ['vue'])
+    const source = read(filename)
+    const stem = path
+      .basename(filename, '.go.vue')
+      .split(/[-_.]+/)
+      .map(capitalize)
+      .join('')
+    const base = /^[A-Z]/.test(stem) ? stem : 'Component' + stem
+    let name = base
+    let suffix = 2
+    while (sources.has(name) || reserved.has(name)) name = base + suffix++
+
+    names.set(filename, name)
+    sources.set(name, { filename, source })
+    return name
+  }
+
+  return { sources, resolveComponent }
+}
+
 export const prepareScripts = (
   components: Record<string, ComponentSource>,
   modules: Record<string, string>,
   models,
   imports,
   routes,
+  readComponent?: (filename: string) => string,
 ) => {
   const files = new Map()
   const shared = new Map()
@@ -553,7 +589,12 @@ export const prepareScripts = (
   }
 
   const prepared: Record<string, PreparedComponent> = {}
-  for (const [name, component] of Object.entries(components)) {
+  // Template-only compiler inputs can see explicit entries, never another file's imports.
+  const globals = new Set(Object.keys(components))
+  const { sources, resolveComponent } = componentGraph(components, readComponent)
+
+  // Map iteration includes children added by readImport after browser-only code is removed.
+  for (const [name, component] of sources) {
     const { source } = checkSource(component.filename, component.source, 'vue', graph)
     const spec = { ...component, source, original: component.source }
     const unit = sourceFile(models)
@@ -565,7 +606,7 @@ export const prepareScripts = (
       throw new Error(`${spec.filename}: expected inline <script setup lang="ts">`)
     }
     if (!setup) {
-      prepared[name] = { ...spec, bindings: spec.bindings ?? {} }
+      prepared[name] = { ...spec, bindings: spec.bindings ?? {}, globals }
       continue
     }
 
@@ -593,6 +634,7 @@ export const prepareScripts = (
       name,
       filename: spec.filename,
       components,
+      resolveComponent,
       modules: shared,
       types: new Map(),
       scope: new Map(),
@@ -600,7 +642,7 @@ export const prepareScripts = (
       apis: new Map(),
       routes,
       router: new Set(),
-      children: new Set<string>(),
+      children: new Map<string, string>(),
       vuetify: new Set(),
       selectors: new Map(),
       locals: [],

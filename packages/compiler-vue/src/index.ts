@@ -17,7 +17,7 @@ import {
   recordFields,
   validateSourcePath,
 } from '@go-ssr/compiler/core'
-import { isBooleanAttr, isSVGTag, camelize } from '@vue/shared'
+import { isBooleanAttr, isSVGTag, camelize, capitalize } from '@vue/shared'
 import { attributes, attrName, properties } from './attributes.js'
 import { forms } from './forms.js'
 import { prepareScripts } from './setup.js'
@@ -36,6 +36,7 @@ export type CompileOptions = {
   packageName: string
   runtimeModule?: string
   components?: Record<string, ComponentSource>
+  readComponent?: (filename: string) => string
   modules?: Record<string, string>
   records?: Record<string, Record<string, string>>
   pages?: Pages
@@ -583,7 +584,8 @@ const component = (name, spec, components, models, imports, resolve, development
       if (checking) emit('out.SlotContent()')
       if (value.type === 'MemberExpression' && identifier(value.object, '_ctx') && !value.computed) {
         const target = value.property.name
-        const component = name => child({ arguments: [null, props, slots, parent, slotted] }, local, name)
+        const component = name =>
+          child({ arguments: [null, props, slots, parent, slotted] }, local, setup.children.get(name) ?? name)
         const choice = setup?.selectors.get(target)
         if (choice) {
           choice.used = true
@@ -749,13 +751,13 @@ const component = (name, spec, components, models, imports, resolve, development
       } else if (node.type === 'VariableDeclaration' && node.declarations.length === 1) {
         const { id, init } = node.declarations[0]
         if (!calls(init, '_resolveComponent')) throw new Error('Unsupported SSR declaration')
-        const target = init.arguments[0].value
-        const external =
-          setup?.router.has(target) || setup?.vuetify.has(target) || (target === 'ClientOnly' && setup?.clientOnly)
-        if (!external && (!Object.hasOwn(components, target) || (setup && !setup.children.has(target)))) {
-          throw new Error(`Unknown component ${target}`)
+        const tag = init.arguments[0].value
+        const target = setup?.children.get(tag) ?? setup?.children.get(capitalize(camelize(tag)))
+        const external = setup?.router.has(tag) || setup?.vuetify.has(tag)
+        if (!target && !external && !spec.globals?.has(tag)) {
+          throw new Error(`Unknown component ${tag}`)
         }
-        children.set(id.name, target)
+        children.set(id.name, target ?? tag)
       } else if (node.type === 'IfStatement') {
         const guard = condition(node.test, scope, models, imports)
         emit(`if ${guard.code} {`)
@@ -844,6 +846,7 @@ const component = (name, spec, components, models, imports, resolve, development
 const lower = ({
   records = {},
   components = {},
+  readComponent,
   modules = {},
   pages,
   development = false,
@@ -859,7 +862,7 @@ const lower = ({
 
   const imports = new Set<string>()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))
-  const { files, prepared } = prepareScripts(components, modules, models, imports, pages?.routes)
+  const { files, prepared } = prepareScripts(components, modules, models, imports, pages?.routes, readComponent)
   for (const [name, spec] of Object.entries(prepared)) {
     if (!spec.setup) models.set(name + 'Bindings', spec.bindings)
   }

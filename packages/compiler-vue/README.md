@@ -21,6 +21,7 @@ const go = compile({
 ```
 
 The generated Go source exports `RenderApp`. For a Vite app, use the
-[platform generator](https://github.com/madeofsun/go-ssr/blob/main/docs/platform/integration.md#generate-go) to discover pages and write files.
+[platform generator](https://github.com/madeofsun/go-ssr/blob/main/docs/platform/integration.md#generate-go)
+to discover pages, follow component imports and write Go files.
 
 [Setup](https://github.com/madeofsun/go-ssr/blob/main/docs/platform/integration.md) · [Compiler guide](https://github.com/madeofsun/go-ssr/blob/main/docs/compiler/api.md) · [Supported templates](https://github.com/madeofsun/go-ssr/blob/main/docs/vue/components.md#supported-templates) · [Vue compatibility](https://github.com/madeofsun/go-ssr/blob/main/tests/vue-ssr.md)

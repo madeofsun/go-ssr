@@ -45,9 +45,12 @@ defineProps<{ name: string }>()
 </template>
 ```
 
-At build time, the compiler turns props into Go types and the template into
-a render function. [Export the component](docs/compiler/api.md#export-a-vue-component)
-from the generated `view` package and call it from Go.
+In an app, import `Greeting.go.vue` wherever you use it. The generator follows
+imports from `App.go.vue` and every page to find nested components automatically.
+It turns props into Go types and templates into render functions.
+
+To call this component directly from Go, [export it](docs/compiler/api.md#export-a-vue-component)
+from the generated `view` package.
 
 ```go
 var out ssr.Buffer
@@ -75,10 +78,11 @@ of the UI to the browser.
   Only selected JavaScript operations and library calls have Go equivalents.
   For example, use [`formatFixed(price, 2)`](docs/compiler/typescript.md#deterministic-formatting)
   in place of `price.toFixed(2)`.
-- **Vue components.** Use `<script setup lang="ts">` and registered components.
-  The compiler rejects dynamic attribute names and component lookups by
-  arbitrary strings. For [async setup](docs/vue/async-setup.md), await a typed
-  loader in a top-level `const`.
+- **Vue components.** Use `<script setup lang="ts">` and relative default imports
+  for shared `.go.vue` components. You can switch between imported components
+  with `:is`, but you can’t look them up by an arbitrary string at runtime.
+  Dynamic attribute names are also unsupported. For [async setup](docs/vue/async-setup.md),
+  await a typed loader in a top-level `const`.
 
 Browser handlers can still use regular JavaScript through
 [`$clientOnly`](docs/vue/client-only.md#browser-handlers-in-shared-components).

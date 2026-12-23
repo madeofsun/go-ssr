@@ -32,6 +32,104 @@ const render = (t, go, calls, extraImports = '') => {
   return execFileSync('go', ['run', file, generated], { encoding: 'utf8' })
 }
 
+test('nested component imports use local names and load each source once', t => {
+  const sources = {
+    'src/list/Card.go.vue': `<script setup lang="ts">
+      import Title from '../shared/Title.go.vue'
+    </script><template><section><Title text="list"/></section></template>`,
+    'src/detail/Card.go.vue': `<script setup lang="ts">
+      import Heading from '../shared/Title.go.vue'
+    </script><template><article><Heading text="detail"/></article></template>`,
+    'src/shared/Title.go.vue': `<script setup lang="ts">
+      defineProps<{ text: string }>()
+    </script><template><h1>{{ text }}</h1></template>`,
+  }
+  const source = `<script setup lang="ts">
+    import ListCard from './list/Card.go.vue'
+    import DetailCard from './detail/Card.go.vue'
+    const props = defineProps<{ detailed: boolean }>()
+    const Selected = props.detailed ? DetailCard : ListCard
+  </script><template><main><list-card/><component :is="Selected"/></main></template>`
+  const reads = []
+  const go = compile({
+    packageName: 'main',
+    components: { App: { filename: 'src/App.go.vue', source } },
+    readComponent(filename) {
+      reads.push(filename)
+      return sources[filename]
+    },
+  })
+
+  assert.deepEqual(reads.sort(), Object.keys(sources).sort())
+  assert.equal(
+    render(t, go, 'renderApp(&out, &AppProps{Detailed: true})'),
+    '<main><section><h1>list</h1></section><article><h1>detail</h1></article></main>',
+  )
+})
+
+test('discovery skips browser-only imports and reuses explicitly supplied components', () => {
+  const source = `<script setup lang="ts">
+    import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
+    import Editor from './Editor.go.vue'
+    import Widget from './Widget.vue'
+    import Placeholder from './Loading.go.vue'
+  </script><template><ClientOnly>
+    <Editor/><Widget/><template #fallback><Placeholder/></template>
+  </ClientOnly></template>`
+  const go = compile({
+    packageName: 'main',
+    components: {
+      App: { filename: 'src/App.go.vue', source },
+      Loading: { filename: 'src/Loading.go.vue', source: '<template><p>Loading</p></template>' },
+    },
+    readComponent: filename => assert.fail(`Unexpected component read: ${filename}`),
+  })
+
+  assert.match(go, /renderLoadingWith\(out, LoadingBindings\{\}/)
+  assert.doesNotMatch(go, /Editor|Widget/)
+})
+
+test('discovered components stay local to files that import them', () => {
+  const source = `<script setup lang="ts">import Card from './Card.go.vue'</script><template><Card/></template>`
+  assert.throws(
+    () =>
+      compile({
+        packageName: 'main',
+        components: {
+          App: { filename: 'src/App.go.vue', source },
+          Other: { filename: 'src/Other.go.vue', source: '<template><Card/></template>' },
+        },
+        readComponent: () => '<template><p>Card</p></template>',
+      }),
+    /Unknown component Card/,
+  )
+})
+
+test('discovery reports invalid imports at the importing component and terminates on cycles', () => {
+  const parent = `<script setup lang="ts">import Child from './Child.go.vue'</script><template><Child/></template>`
+  const compileChild = (path, read) =>
+    compile({
+      packageName: 'main',
+      components: { App: { filename: 'src/App.go.vue', source: parent } },
+      readComponent(filename) {
+        if (filename === 'src/Child.go.vue') {
+          return `<script setup lang="ts">import Other from '${path}'</script><template><Other/></template>`
+        }
+        return read(filename)
+      },
+    })
+
+  assert.throws(() => compileChild('../Escape.go.vue', assert.fail), /src\/Child.go.vue:.*under src\//)
+  assert.throws(() => compileChild('./App.go.vue', assert.fail), /Recursive component App/)
+  assert.throws(
+    () =>
+      compileChild('./Missing.go.vue', filename => {
+        throw new Error('Missing ' + filename)
+      }),
+    /src\/Child.go.vue:.*Missing src\/Missing.go.vue/,
+  )
+})
+
 test('setup values are per render, refs unwrap in templates and computed values can depend on each other', t => {
   const go = generate(
     `

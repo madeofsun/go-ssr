@@ -63,10 +63,18 @@ Import `view` from your Go module and `ssr` from
 For a full application the [platform generator](../platform/integration.md#generate-go)
 exports the root `App` component automatically.
 
+For custom builds, pass a synchronous `readComponent(filename)` function to
+`compile` or `compileFiles` to load imported children. It receives a normalized
+project-relative path such as `src/components/BookRow.go.vue` and returns the
+Vue source as a string. The compiler reuses sources supplied in `components`
+and reads each additional file once. Without this callback, supply all component
+sources in memory.
+
 ## Compiling setup and templates
 
-1. [generate.mjs](../../samples/playground/platform/generate.mjs) registers `*.go.vue` components and
-   `*.go.ts` modules. The [setup pass](../../packages/compiler-vue/src/setup.ts) reads type
+1. [generate.mjs](../../samples/playground/platform/generate.mjs) supplies shared `*.go.ts` modules,
+   the root component and pages. The [setup pass](../../packages/compiler-vue/src/setup.ts)
+   follows relative `*.go.vue` imports after removing browser-only code. It reads type
    declarations, imports and pure functions. It generates Go structs with JSON tags
    and per-render locals. [render.go](../../samples/playground/platform/render/render.go) passes
    the platform buffer and request data to the generated root component.
