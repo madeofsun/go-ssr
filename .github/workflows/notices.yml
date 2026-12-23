@@ -19,7 +19,7 @@ jobs:
       - run: go mod download
       - run: npx --yes pnpm@10.18.3 install --frozen-lockfile
       - run: npm run build:playground
-      - run: npm --prefix apps/playground run build:server
+      - run: npm --prefix samples/playground run build:server
       - run: npm run build:dashboard
       - run: npm run build:dashboard:reference
       - run: npm run check:notices

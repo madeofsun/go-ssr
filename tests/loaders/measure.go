@@ -15,9 +15,9 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
-	"github.com/madeofsun/go-ssr/apps/dashboard/platform/render"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+	core "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
+	"github.com/madeofsun/go-ssr/samples/dashboard/platform/render"
 )
 
 type loader func(context.Context, *data.Client, *core.PortfolioQuery) (*core.Portfolio, error)

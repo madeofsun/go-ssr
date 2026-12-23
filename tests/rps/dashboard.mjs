@@ -4,15 +4,15 @@ import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
-import { renderPage } from '../../apps/dashboard/dist/server/entry-server.js'
+import { renderPage } from '../../samples/dashboard/dist/server/entry-server.js'
 import { stateScripts } from '@go-ssr/platform/server'
 import { benchmark, env } from './http.mjs'
 
-const template = readFileSync('apps/dashboard/dist/client/index.html', 'utf8')
+const template = readFileSync('samples/dashboard/dist/client/index.html', 'utf8')
 const [head, mount, tail] = template
   .replace('<!--teleport:#comparison-status-->', '')
   .split(/<!--app-(?:state|html)-->/)
-const fixture = JSON.parse(readFileSync('apps/portfolio-service/dist/data.json', 'utf8')).state
+const fixture = JSON.parse(readFileSync('samples/portfolio-service/dist/data.json', 'utf8')).state
 const pages = [
   { path: '/', label: 'Overview' },
   { path: '/holdings', label: 'Holdings' },

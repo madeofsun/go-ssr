@@ -69,7 +69,7 @@ export const checkNotices = async (origin, app) => {
   const original = await request(url)
   assert.equal(original.status, 200)
   assert.equal(original.headers['cache-control'], 'no-cache')
-  const file = new URL(`../apps/${app}/dist/client/assets/NOTICES.txt`, import.meta.url)
+  const file = new URL(`../samples/${app}/dist/client/assets/NOTICES.txt`, import.meta.url)
   assert.deepEqual(original.body, readFileSync(file))
 
   assert.ok(original.headers.etag)

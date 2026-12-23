@@ -55,13 +55,13 @@ round. Its p99 is close to the slowest load in each round. Use a longer
 ## What is timed
 
 One load returns a complete Overview snapshot for the six-month range. The
-[sequential baseline](../../apps/dashboard/src/core/portfolio.go.ts) awaits the
+[sequential baseline](../../samples/dashboard/src/core/portfolio.go.ts) awaits the
 summary and then the chart. The live loader starts both with `Routine.parallel`.
-Both [generated Go functions](../../apps/dashboard/dist-go/core/portfolio.ts.go)
+Both [generated Go functions](../../samples/dashboard/dist-go/core/portfolio.ts.go)
 use the same HTTP queries, 2 s and 500 ms deadlines, validation, optional
 chart recovery and snapshot construction.
 
-The [runner](main.go) starts the [sample API](../../apps/portfolio-service/platform/api/http.go)
+The [runner](main.go) starts the [sample API](../../samples/portfolio-service/platform/api/http.go)
 on a loopback port. Workers, client and service share **one Go process with
 `GOMAXPROCS=4`**. Go can use additional OS threads for blocking I/O.
 The benchmark transport retains up to 128 idle connections so that either

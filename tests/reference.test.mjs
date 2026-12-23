@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
-import { publicState, render } from '../apps/playground/dist/server/entry-server.js'
-import { referenceServer } from '../apps/playground/platform/server.mjs'
+import { publicState, render } from '../samples/playground/dist/server/entry-server.js'
+import { referenceServer } from '../samples/playground/platform/server.mjs'
 import { once } from 'node:events'
 import { cases } from './cases.mjs'
 
@@ -31,12 +31,12 @@ test('the reference preview normalizes arrays and sends only public fields', asy
 })
 
 test('production builds isolate the browser widget and the server renderer', () => {
-  const assets = new URL('../apps/playground/dist/client/assets/', import.meta.url)
+  const assets = new URL('../samples/playground/dist/client/assets/', import.meta.url)
   const client = readdirSync(assets)
     .filter(name => name.endsWith('.js'))
     .map(name => readFileSync(new URL(name, assets), 'utf8'))
     .join('\n')
-  const server = readFileSync(new URL('../apps/playground/dist/server/entry-server.js', import.meta.url), 'utf8')
+  const server = readFileSync(new URL('../samples/playground/dist/server/entry-server.js', import.meta.url), 'utf8')
   assert.match(client, /window\.print/)
   assert.doesNotMatch(client, /vue\/server-renderer/)
   assert.match(server, /vue\/server-renderer/)

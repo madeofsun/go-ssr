@@ -1,4 +1,4 @@
-import { publicState, render } from '../apps/playground/dist/server/entry-server.js'
+import { publicState, render } from '../samples/playground/dist/server/entry-server.js'
 import { cases } from './cases.mjs'
 
 const reading = publicState(cases.find(c => c.name === 'reading').state)

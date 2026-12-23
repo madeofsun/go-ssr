@@ -10,7 +10,7 @@ export const devServer = async (t, app, extra = []) => {
   // on a previous production build.
   const workspace = resolve(import.meta.dirname, '../../..')
   const temp = realpathSync(mkdtempSync(join(tmpdir(), app + '-test-')))
-  const root = join(temp, 'apps', app)
+  const root = join(temp, 'samples', app)
   const files = [
     'go.mod',
     'go.sum',
@@ -22,9 +22,9 @@ export const devServer = async (t, app, extra = []) => {
   ]
   for (const file of files) cpSync(join(workspace, file), join(temp, file), { recursive: true })
   for (const file of ['src', 'platform', 'index.html', 'package.json', 'vite.config.ts', 'tsconfig.json']) {
-    cpSync(join(workspace, 'apps', app, file), join(root, file), { recursive: true })
+    cpSync(join(workspace, 'samples', app, file), join(root, file), { recursive: true })
   }
-  symlinkSync(join(workspace, 'apps', app, 'node_modules'), join(root, 'node_modules'), 'dir')
+  symlinkSync(join(workspace, 'samples', app, 'node_modules'), join(root, 'node_modules'), 'dir')
 
   const logs = []
   const issues = []

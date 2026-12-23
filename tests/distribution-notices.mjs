@@ -20,7 +20,7 @@ for (const binary of ['dist/playground', 'dist/dashboard', 'dist/portfolio-servi
 }
 
 for (const app of ['dashboard', 'playground']) {
-  const root = 'apps/' + app
+  const root = 'samples/' + app
   const notices = read(root + '/dist/client/assets/NOTICES.txt')
   const files = [
     '../../LICENSE',

@@ -1,9 +1,19 @@
 # @go-ssr/runtime
 
-Browser and Node helpers for Go SSR. Import the relevant subpath, such as
-`@go-ssr/runtime/data`, `@go-ssr/runtime/router` or `@go-ssr/runtime/ClientOnly.go.vue`.
-Include `@go-ssr/runtime/macros` in the TypeScript compiler's `types` list
-for the `$clientOnly` declaration.
+Share typed data requests, navigation rules and async setup between Vue and
+the generated Go renderer. Import the helpers you need by subpath.
 
-See the [dashboard](https://github.com/madeofsun/go-ssr/tree/main/apps/dashboard)
-and [matching Go runtime](https://github.com/madeofsun/go-ssr/tree/main/packages/runtime/go).
+```ts
+import { defineQuery } from '@go-ssr/runtime/data'
+
+export type BookQuery = { id: string }
+export type Book = { title: string }
+
+export const loadBook = defineQuery<BookQuery, Book>('/api/books')
+```
+
+In a registered `.go.ts` module, the compiler turns this declaration into a
+Go function that uses the request context. In the browser, `loadBook({ id: '42' })`
+fetches `/api/books?id=42` from the same origin.
+
+[Setup](https://github.com/madeofsun/go-ssr/blob/main/docs/platform/integration.md) · [Data fetching](https://github.com/madeofsun/go-ssr/blob/main/docs/data/queries.md) · [Async loaders](https://github.com/madeofsun/go-ssr/blob/main/docs/data/loaders.md) · [Routing](https://github.com/madeofsun/go-ssr/blob/main/docs/vue/routing.md) · [Go runtime](https://github.com/madeofsun/go-ssr/tree/main/packages/runtime/go)

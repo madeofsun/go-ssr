@@ -11,9 +11,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	core "github.com/madeofsun/go-ssr/apps/dashboard/dist-go/core"
-	"github.com/madeofsun/go-ssr/apps/portfolio-service/platform/api"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+	core "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
+	"github.com/madeofsun/go-ssr/samples/portfolio-service/platform/api"
 )
 
 func TestMeasurementWindow(t *testing.T) {
