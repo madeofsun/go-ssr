@@ -7,6 +7,13 @@ Go functions. Serve fully rendered HTML from a Go HTTP handler and hydrate
 the same components in the browser. The production server runs without Node
 or a JavaScript engine.
 
+> [!IMPORTANT]
+> **Temporary guidance while go-ssr is experimental.** Exclude `dist-go/`
+> from your linters and commit it to your app’s repository. Ask your coding
+> agents to [review the generated changes](docs/platform/integration.md#review-generated-go-temporary)
+> against your Vue and TypeScript sources. This can catch transpilation bugs
+> even when the Go code compiles.
+
 **Vue is the first supported frontend library.** We chose Vue for its expressive
 template language and the way its SSR compiler translates templates into
 rendering operations. Those operations map directly to efficient Go code.

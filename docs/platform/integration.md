@@ -57,6 +57,25 @@ Use `importPath` to override that destination. The separate `runtimeModule`
 option changes the source of the Go runtime and Go ports for a fork that has
 its own module path. It also works with `compile` and `compileFiles`.
 
+## Review generated Go (temporary)
+
+While go-ssr is experimental, exclude `dist-go/` from your linters and keep it in version control.
+Commit the generated Go alongside changes to your source
+files or go-ssr version so reviewers can see how the output changed.
+
+`node platform/generate.mjs --check` verifies that the generated files are
+up to date. They can still compile and behave differently from your original
+code. To help catch transpilation bugs, add this instruction to your project's
+`AGENTS.md` or equivalent review guidelines.
+
+```markdown
+While go-ssr is experimental, review every change in dist-go/ against the
+corresponding Vue or TypeScript source. Check that conditions, escaping
+and data handling preserve the original behavior. Flag suspected
+transpilation bugs with both file locations.
+Regenerate the Go files instead of editing them by hand.
+```
+
 ## Configure Vite
 
 The minimal Vite config uses the app directory as its root.

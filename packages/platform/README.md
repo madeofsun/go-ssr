@@ -4,6 +4,11 @@ Add native Go server-side rendering to a Vue app. This package connects Vite
 to the go-ssr compiler and Go HTTP server. Keep Vue hot updates during development
 and serve rendered pages and browser assets from a single Go binary in production.
 
+**Temporary guidance while go-ssr is experimental.** Exclude `dist-go/` from
+your linters, commit it to your app’s repository and have coding agents
+[review the generated Go](https://github.com/madeofsun/go-ssr/blob/main/docs/platform/integration.md#review-generated-go-temporary)
+for transpilation bugs.
+
 Add the preset to `vite.config.ts`.
 
 ```ts
