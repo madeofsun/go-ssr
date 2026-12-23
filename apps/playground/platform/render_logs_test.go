@@ -4,11 +4,10 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -26,10 +25,6 @@ func TestAccessLogWithUpstream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var output strings.Builder
-	defer log.SetOutput(log.Writer())
-	log.SetOutput(&output)
-
 	r := httptest.NewRequest("GET", "/reading?token=private", nil)
 	access := accessLog{start: time.Now()}
 	ctx := access.trace.WithContext(r.Context())
@@ -43,7 +38,7 @@ func TestAccessLogWithUpstream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	access.write(r)
+	summary := access.summary(r)
 
 	calls := access.trace.Requests()
 	if len(calls) != 2 {
@@ -52,11 +47,29 @@ func TestAccessLogWithUpstream(t *testing.T) {
 	shelf := calls[0].End.Sub(calls[0].Start)
 	books := calls[1].End.Sub(calls[1].Start)
 	pure := access.renderEnd.Sub(access.renderStart) - books
-	want := fmt.Sprintf("render=%s network=%s requests=2\n  ├─ GET /api/shelf status=200 time=%s\n  └─ GET /api/books status=200 time=%s\n",
-		pure, shelf+books, shelf, books)
-	t.Log(output.String())
-	if !strings.HasSuffix(output.String(), want) || strings.Contains(output.String(), "private") {
-		t.Errorf("expected timing details without query strings: %s", want)
+	total, err := time.ParseDuration(summary.Total)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := access.renderStart.Sub(access.start) - shelf
+	after := total - access.renderEnd.Sub(access.start)
+	if summary.Housekeeping != (before + after).String() {
+		t.Errorf("housekeeping = %s, expected %s", summary.Housekeeping, before+after)
+	}
+
+	want := []upstreamLog{{"/api/shelf", 200, shelf.String()}, {"/api/books", 200, books.String()}}
+	if summary.Path != "/reading" || summary.Method != "GET" || summary.Render != pure.String() ||
+		summary.Network != (shelf+books).String() || !slices.Equal(summary.Requests, want) {
+		t.Errorf("unexpected request summary: %+v", summary)
+	}
+}
+
+func TestHousekeepingWithoutRender(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	access := accessLog{start: time.Now()}
+	summary := access.summary(r)
+	if summary.Render != "-" || summary.Housekeeping != summary.Total {
+		t.Errorf("unexpected redirect timings: %+v", summary)
 	}
 }
 

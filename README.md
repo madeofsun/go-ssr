@@ -122,11 +122,13 @@ Try clicking **Log 2 minutes** and changing the button label in
 the button while keeping the sprint count. Reload to see the new label in
 Go-rendered HTML with a fresh counter.
 
-The Go access log groups upstream calls under each page request in start order.
+The terminal labels access traces with `[go-ssr]` and Vite messages with
+`[vite]`. Each page request groups upstream calls in start order.
 For example, a page that makes two sequential calls might produce this trace.
 
 ```text
-[Go] GET /reading total=8.1ms render=42µs network=8ms requests=2
+7:23:16 PM [vite] (server) SSR ready
+7:23:17 PM [go-ssr] GET /reading total=8.1ms render=42µs housekeeping=58µs network=8ms requests=2
   ├─ GET /api/shelf status=200 time=3ms
   └─ GET /api/books status=200 time=5ms
 ```
@@ -136,6 +138,9 @@ For example, a page that makes two sequential calls might produce this trace.
 - `render` covers `render.Page` with overlapping upstream HTTP time removed.
   It measures wall time, so CPU work that overlaps a fetch is also excluded.
   Requests that skip rendering show `render=-`.
+- `housekeeping` covers the work before and after rendering, including routing,
+  middleware, JSON encoding and response writes. It equals `total - render - network`,
+  counting skipped rendering as zero.
 - `network` counts the time spent fetching responses through the shared Go
   data client, including body reads. Parallel calls count once where they
   overlap. Each GET includes its path, HTTP status and duration. Status 0

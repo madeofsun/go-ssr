@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { Plugin, ViteDevServer } from 'vite'
+import { logGo } from './dev-log.js'
 
 const run = promisify(execFile)
 
@@ -76,7 +77,7 @@ const supervise = (server: ViteDevServer, options: DevOptions) => {
       child.stdin.end(shell)
       createInterface({ input: child.stdout }).on('line', line => {
         const match = /^http:\/\/127\.0\.0\.1:(\d+)$/.exec(line)
-        if (!match) return logger.info(line)
+        if (!match) return logGo(logger, line)
         clearTimeout(timer)
         ready({ child, port: Number(match[1]), requests: 0 })
       })
@@ -136,7 +137,7 @@ const supervise = (server: ViteDevServer, options: DevOptions) => {
         const previous = active
         active = next
         if (previous?.requests === 0) previous.child.kill()
-        logger.info('[vue-go] SSR ready', { timestamp: true })
+        logGo(logger, 'SSR ready')
         if (reload || failure) hot.send({ type: 'full-reload' })
         failure = undefined
         reload = false

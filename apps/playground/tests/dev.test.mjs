@@ -12,8 +12,9 @@ import {
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { stripVTControlCharacters } from 'node:util'
 import { chromium } from 'playwright'
-import { createServer } from 'vite'
+import { createLogger, createServer } from 'vite'
 
 test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, async t => {
   // Exercise real saves without editing the developer's checkout or relying
@@ -28,9 +29,14 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
   }
   symlinkSync(join(workspace, 'apps/playground/node_modules'), join(root, 'node_modules'), 'dir')
 
+  const logs = []
+  const customLogger = createLogger('info', {
+    allowClearScreen: false,
+    console: { ...console, log: line => logs.push(stripVTControlCharacters(line)), error: () => {} },
+  })
   const server = await createServer({
     root,
-    logLevel: 'silent',
+    customLogger,
     cacheDir: join(temp, 'vite-cache'),
     server: { host: '127.0.0.1', port: 0, fs: { allow: [temp, workspace] } },
   })
@@ -138,6 +144,12 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
   await page.getByText('New reading page').waitFor()
   assert.match(await (await get('reading/extra')).text(), /New reading page/)
 
+  assert.match(logs.join('\n'), /^.+ \[vite\] \(server\) SSR ready$/m)
+  assert.match(
+    logs.join('\n'),
+    /^.+ \[go-ssr\] GET \/reading total=\S+ render=\S+ housekeeping=\S+ network=0s requests=0$/m,
+  )
+  assert.ok(logs.every(line => !line.includes('[go-ssr:access]') && !line.includes('requireGoal=')))
   assert.deepEqual(issues, [])
   assert.equal(existsSync(join(root, 'dist-go')), false)
 })
