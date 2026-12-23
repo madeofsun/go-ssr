@@ -21,13 +21,17 @@ const series = (seed: number, count: number) => {
     0.69, 0.76, 0.9, 0.85, 1,
   ]
 
+  // Use a seeded sequence to keep the sample chart stable across renders.
+  const modulus = 2 ** 31 - 1
   const random = () => {
-    seed = (seed * 16807) % 2147483647
-    return seed / 2147483647 - 0.5
+    seed = (seed * 16807) % modulus
+    return seed / modulus - 0.5
   }
 
   return Array.from({ length: count }, (_, i) => {
-    if (i === 0 || i === count - 1) return i ? 1 : 0
+    if (i === 0) return 0
+    if (i === count - 1) return 1
+
     const x = (i / (count - 1)) * (anchors.length - 1)
     const n = Math.floor(x)
     const wave = anchors[n]! + (anchors[n + 1]! - anchors[n]!) * (x - n)
@@ -37,18 +41,21 @@ const series = (seed: number, count: number) => {
 
 const path = (points: number[], width: number, height: number) => {
   return points
-    .map(
-      (p, i) => (i ? 'L' : 'M') + ((i * width) / (points.length - 1)).toFixed(1) + ' ' + ((1 - p) * height).toFixed(1),
-    )
+    .map((point, index) => {
+      const command = index === 0 ? 'M' : 'L'
+      const x = (index * width) / (points.length - 1)
+      const y = (1 - point) * height
+      return `${command}${x.toFixed(1)} ${y.toFixed(1)}`
+    })
     .join('')
 }
 
 export const trend = (total: number, range: string): Trend => {
-  const i = ranges.indexOf(range)
-  const rate = growth[i]!
+  const rangeIndex = ranges.indexOf(range)
+  const rate = growth[rangeIndex]!
   const start = total / (1 + rate)
   const span = total - start
-  const samples = series(153 + i * 145, 109).map(x => start + span * x)
+  const samples = series(153 + rangeIndex * 145, 109).map(x => start + span * x)
 
   const step = range === '6M' ? 7500 : Math.ceil((span * 1.25) / 4 / 250) * 250
   const low = range === '6M' ? 100000 : Math.floor((start - span * 0.1) / 250) * 250
@@ -65,15 +72,22 @@ export const trend = (total: number, range: string): Trend => {
     path: line,
     fill: line + 'L640 200H0Z',
     ticks,
-    dates: dates[i]!,
+    dates: dates[rangeIndex]!,
     gain: '+' + money(span),
     percent: '+' + (rate * 100).toFixed(2) + '%',
-    period: periods[i]!,
+    period: periods[rangeIndex]!,
     samples,
   }
 }
 
-const colors = ['#119673', '#8884eb', '#f5b652', '#8cdacb']
+const allocationColors = {
+  Stocks: '#119673',
+  ETFs: '#8884eb',
+  Crypto: '#f5b652',
+  Cash: '#8cdacb',
+}
+
+const addMarketValue = (sum: number, position: Position) => sum + position.units * position.price
 
 export const portfolio = (items: Position[], balance: number, trades: Trade[], range = '6M'): Portfolio => {
   const assets: Asset[] = items.map((item, i) => {
@@ -96,20 +110,20 @@ export const portfolio = (items: Position[], balance: number, trades: Trade[], r
     }
   })
 
-  const total = items.reduce((sum, p) => sum + p.units * p.price, balance)
+  const total = items.reduce(addMarketValue, balance)
   let cursor = 0
   const stops: string[] = []
-  const segments = ['Stocks', 'ETFs', 'Crypto', 'Cash'].map((name, i) => {
-    const amount = i === 3 ? balance : items.filter(p => p.group === name).reduce((s, p) => s + p.units * p.price, 0)
+  const segments = Object.entries(allocationColors).map(([name, color]) => {
+    const amount =
+      name === 'Cash' ? balance : items.filter(position => position.group === name).reduce(addMarketValue, 0)
     const size = (amount / total) * 100
-    const color = colors[i]!
+
     if (size > 0) {
-      stops.push(
-        color + ' ' + cursor + '% ' + (cursor + Math.max(0, size - 0.65)) + '%',
-        'white 0 ' + (cursor + size) + '%',
-      )
+      const end = cursor + Math.max(0, size - 0.65)
+      stops.push(`${color} ${cursor}% ${end}%`, `white 0 ${cursor + size}%`)
       cursor += size
     }
+
     return { name, color, share: size.toFixed(1) + '%', value: money(amount) }
   })
 

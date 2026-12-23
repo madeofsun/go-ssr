@@ -54,6 +54,11 @@ export const expression = (node, scope, models, imports, asCondition = false, de
   }
 }
 
+const conditionalType = (yes: string, no: string) => {
+  if ([yes, no].some(type => isLiteral(type) || isOptional(type))) return union([yes, no])
+  return no === 'float64' ? no : yes
+}
+
 const evaluate = (node, scope, models, imports, asCondition, declared) => {
   const sub = (child, hint?: string) => expression(child, scope, models, imports, false, hint)
   const test = child => condition(child, scope, models, imports)
@@ -142,8 +147,9 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
         node.object.property.name === 'env' &&
         node.object.object.type === 'MetaProperty' &&
         node.object.object.meta.name === 'import'
-      )
+      ) {
         return { type: 'bool', code: 'true' }
+      }
       if (
         scope.has(contextAccess) &&
         (node.object.type === 'Identifier'
@@ -153,6 +159,7 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
         if (key !== 'cancelled') throw new Error('Only the read-only context.cancelled flag is supported')
         return { type: 'bool', code: '(ctx.Err() != nil)' }
       }
+
       const resolved = models.bindings?.resolveMember(node, key, scope)
       if (resolved) return read(resolved)
 
@@ -265,8 +272,9 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
 
       const args = node.arguments.map((arg, i) => expect(sub(arg, target.params[i]), target.params[i]))
       const code = `${target.code}(${args.join(', ')})`
-      if (target.code === 'ssr.FormatFixed')
+      if (target.code === 'ssr.FormatFixed') {
         return { type: target.result, code, write: `out.Fixed(${args.join(', ')})` }
+      }
       return { type: target.result, code }
     }
     case 'AwaitExpression':
@@ -279,11 +287,7 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
       const guard = test(node.test)
       const yes = expression(node.consequent, branch(scope, guard.yes), models, imports, asCondition, declared)
       const no = expression(node.alternate, branch(scope, guard.no), models, imports, asCondition, declared)
-      const type = [yes, no].some(v => isLiteral(v.type) || isOptional(v.type))
-        ? union([yes.type, no.type])
-        : no.type === 'float64'
-          ? no.type
-          : yes.type
+      const type = conditionalType(yes.type, no.type)
       if (type === 'function') break
       const branches = `if ${guard.code} { return ${expect(yes, type)} }; return ${expect(no, type)}`
       return { type, branches, code: `func() ${goType(type)} { ${branches} }()` }
@@ -294,11 +298,16 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
         if (part.value.cooked) parts.push(JSON.stringify(part.value.cooked))
         if (node.expressions[i]) {
           const value = sub(node.expressions[i])
-          if (optionalScalar(value.type)) parts.push(`ssr.StringValue(${value.code})`)
-          else if (isLiteral(value.type)) parts.push(JSON.stringify(value.type))
-          else parts.push(display(value, imports))
+          if (optionalScalar(value.type)) {
+            parts.push(`ssr.StringValue(${value.code})`)
+          } else if (isLiteral(value.type)) {
+            parts.push(JSON.stringify(value.type))
+          } else {
+            parts.push(display(value, imports))
+          }
         }
       }
+
       return { type: 'string', code: parts.join(' + ') || '""' }
     }
     case 'UnaryExpression':
@@ -306,8 +315,9 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
         const guard = test(node.argument)
         return { type: 'bool', code: `!(${guard.code})`, yes: guard.no, no: guard.yes }
       }
-      if (node.operator === '-')
+      if (node.operator === '-') {
         return { type: 'float64', code: `-ssr.Number(${expect(sub(node.argument), 'float64')})` }
+      }
       break
     case 'LogicalExpression': {
       if (node.operator === '&&' || node.operator === '||') {
@@ -354,6 +364,7 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
             test = `ssr.Equal(${expect(left, type)}, ${expect(right, type)})`
           }
         }
+
         return { type: 'bool', code: op === '===' ? test : '!' + test }
       }
 

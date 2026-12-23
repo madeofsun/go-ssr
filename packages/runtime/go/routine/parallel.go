@@ -13,6 +13,7 @@ func Parallel(parent context.Context, tasks ...func(context.Context) error) erro
 	if err := parent.Err(); err != nil {
 		return err
 	}
+
 	group, child := errgroup.WithContext(parent)
 	for _, task := range tasks {
 		group.Go(func() error { return task(child) })

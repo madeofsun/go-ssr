@@ -15,14 +15,24 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { goImports, goPackages } from './go-imports.js'
 
+type OutputFile = {
+  declarations: string[]
+  renders: string[]
+}
+
 type Output = {
-  files: ReadonlyMap<string, { declarations: string[]; renders: string[] }>
+  files: ReadonlyMap<string, OutputFile>
   imports: Set<string>
   // A Go package can declare a name different from its directory.
   packageNames?: Record<string, string>
 }
 
-export const createCompiler = <Options extends { packageName: string; runtimeModule?: string }>(
+type CompilerOptions = {
+  packageName: string
+  runtimeModule?: string
+}
+
+export const createCompiler = <Options extends CompilerOptions>(
   generator: string,
   outputName: (filename: string) => string,
   lower: (options: Options) => Output,
@@ -113,6 +123,7 @@ const splitFiles = (
 ) => {
   const sources: Record<string, string> = {}
   const seen = new Set()
+
   for (const [filename, { declarations, renders }] of files) {
     const name = outputName(filename)
     if (seen.has(name.toLowerCase())) throw new Error(`Conflicting Go output for ${filename}`)
@@ -169,11 +180,15 @@ const writeGenerated = (
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const file = dir + entry.name
       if (entry.isSymbolicLink()) throw new Error(`Unexpected symlink in dist-go: ${file}`)
-      if (entry.isDirectory()) scan(file + '/')
-      else if (entry.name.endsWith('.go')) {
+      if (entry.isDirectory()) {
+        scan(file + '/')
+      } else if (entry.name.endsWith('.go')) {
         const content = readFileSync(join(root, file), 'utf8')
-        if (content.startsWith(generatedBanner + '\n')) existing.set(file, content)
-        else if (targets.has(file.toLowerCase())) throw new Error(`Refusing to overwrite handwritten Go: ${file}`)
+        if (content.startsWith(generatedBanner + '\n')) {
+          existing.set(file, content)
+        } else if (targets.has(file.toLowerCase())) {
+          throw new Error(`Refusing to overwrite handwritten Go: ${file}`)
+        }
       }
     }
   }

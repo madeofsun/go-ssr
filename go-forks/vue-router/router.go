@@ -43,6 +43,7 @@ func NewTable(records []Record) *Table {
 	for _, record := range records {
 		m := &matcher{Record: record, re: regexp.MustCompile(record.Pattern)}
 		count := 0
+
 		for _, raw := range record.Segments {
 			part := segment{text: raw}
 			if strings.HasPrefix(raw, ":") {
@@ -53,14 +54,18 @@ func NewTable(records []Record) *Table {
 				part.inherit = !part.optional || count < record.ParentKeys
 				count++
 			}
+
 			m.parts = append(m.parts, part)
 		}
+
 		if m.re.NumSubexp() != count {
 			panic("router: inconsistent matcher for " + record.Name)
 		}
+
 		table.ordered = append(table.ordered, m)
 		table.named[record.Name] = m
 	}
+
 	return table
 }
 
@@ -87,40 +92,54 @@ func (r *Route) OptionalList(key string) *[]string {
 	return nil
 }
 
+// A required :parts(.*)+ can match a trailing slash. Its empty capture
+// renders no v-for rows, but must remain distinct from an absent parameter.
+func decodeList(raw string) ([]string, bool) {
+	if raw == "" {
+		return []string{}, true
+	}
+
+	items := strings.Split(raw, "/")
+	for i, item := range items {
+		value, err := url.PathUnescape(item)
+		if err != nil || !utf8.ValidString(value) {
+			return nil, false
+		}
+		items[i] = value
+	}
+
+	return items, true
+}
+
 // Match accepts an escaped path without query or fragment. Repeatable params
 // split before decoding. A scalar catch-all keeps the entire suffix.
 func (t *Table) Match(path string) *Route {
 	if !strings.HasPrefix(path, "/") {
 		return nil
 	}
+
 	for _, m := range t.ordered {
 		values := m.re.FindStringSubmatch(path)
 		if values == nil {
 			continue
 		}
+
 		r := &Route{Name: m.Name, Path: path, table: t, current: m}
 		for _, part := range m.parts {
 			if !part.param {
 				continue
 			}
+
 			values = values[1:]
 			raw := values[0]
 			if raw == "" && part.optional {
 				continue
 			}
+
 			if part.repeatable {
-				// For :parts(.*)+ Vue can match a trailing slash with an
-				// empty capture. It has length zero and renders no v-for rows.
-				items := []string{}
-				if raw != "" {
-					items = strings.Split(raw, "/")
-				}
-				for i, item := range items {
-					value, err := url.PathUnescape(item)
-					if err != nil || !utf8.ValidString(value) {
-						return nil
-					}
-					items[i] = value
+				items, ok := decodeList(raw)
+				if !ok {
+					return nil
 				}
 				if r.Lists == nil {
 					r.Lists = make(map[string][]string)
@@ -137,8 +156,10 @@ func (t *Table) Match(path string) *Route {
 				r.Params[part.text] = value
 			}
 		}
+
 		return r
 	}
+
 	return nil
 }
 
@@ -148,7 +169,8 @@ func writeParam(b *strings.Builder, value string) {
 	const hex = "0123456789ABCDEF"
 	for i := 0; i < len(value); i++ {
 		c := value[i]
-		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-_.!~*'();,:@&=+$[]|", c) >= 0 {
+		alphanumeric := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if alphanumeric || strings.IndexByte("-_.!~*'();,:@&=+$[]|", c) >= 0 {
 			b.WriteByte(c)
 		} else {
 			b.WriteByte('%')
@@ -181,17 +203,21 @@ func (r *Route) Link(name string, params Params) (href string, active, exact boo
 	if target == nil {
 		panic("router: unknown compiled route " + name)
 	}
+
 	n := len(target.Segments)
-	active = target == r.current || slices.Contains(r.current.Ancestors, name) ||
-		target.Index && n < len(r.current.Segments) && slices.Equal(target.Segments, r.current.Segments[:n])
+	parentIndex := target.Index && n < len(r.current.Segments) && slices.Equal(target.Segments, r.current.Segments[:n])
+	active = target == r.current || slices.Contains(r.current.Ancestors, name) || parentIndex
+
 	var path strings.Builder
 	keys := 0
+
 	for _, part := range target.parts {
 		if !part.param {
 			path.WriteByte('/')
 			path.WriteString(part.text)
 			continue
 		}
+
 		key := part.text
 		values, supplied := params[key]
 		if !supplied && part.inherit {
@@ -201,6 +227,7 @@ func (r *Route) Link(name string, params Params) (href string, active, exact boo
 				values = []string{value}
 			}
 		}
+
 		if values == nil && part.optional {
 			continue
 		}
@@ -212,14 +239,17 @@ func (r *Route) Link(name string, params Params) (href string, active, exact boo
 			current, ok := r.Params[key]
 			active = active && ok && len(values) == 1 && current == values[0]
 		}
+
 		if len(values) == 1 && values[0] == "" && part.optional {
 			continue
 		}
+
 		for _, value := range values {
 			path.WriteByte('/')
 			writeParam(&path, value)
 		}
 	}
+
 	if path.Len() == 0 {
 		path.WriteByte('/')
 	}

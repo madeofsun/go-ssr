@@ -34,8 +34,11 @@ export const nested = async (key: string): Promise<string> => {
     return mark(2)
   } finally {
     const cancelled = Routine.CTX().cancelled
-    if (cancelled) mark(4)
-    else mark(3)
+    if (cancelled) {
+      mark(4)
+    } else {
+      mark(3)
+    }
   }
 }
 

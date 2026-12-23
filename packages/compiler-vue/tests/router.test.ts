@@ -93,6 +93,7 @@ test('explicit child routes use relative paths and render through the parent out
       },
     },
   })
+
   assert.match(code, /Segments: \[\]string\{"library", "books", ":id\?"\}/)
   assert.match(code, /ID: out.Route.Optional\("id"\)/)
   assert.match(code, /case "list", "library", "book", "missing":\s*renderLayoutWith/)

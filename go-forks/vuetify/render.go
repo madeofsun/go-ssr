@@ -13,6 +13,7 @@ func classes(out *ssr.Buffer, name, variant string, attrs ssr.Attrs) {
 	if name == "v-table" {
 		out.WriteString(" v-table--gridlines-horizontal")
 	}
+
 	out.WriteString(" v-theme--light ")
 	out.WriteString(name)
 	out.WriteString("--density-default")
@@ -21,18 +22,21 @@ func classes(out *ssr.Buffer, name, variant string, attrs ssr.Attrs) {
 		out.WriteString(name)
 		out.WriteString("--size-default")
 	}
+
 	if variant != "" {
 		out.WriteString(" ")
 		out.WriteString(name)
 		out.WriteString("--variant-")
 		out.Text(variant)
 	}
+
 	for _, a := range attrs {
 		if a.Name == "class" && a.Value != "" {
 			out.WriteString(" ")
 			out.Text(a.Value)
 		}
 	}
+
 	out.WriteString(`" style=""`)
 }
 
@@ -51,6 +55,7 @@ func VBtn(out *ssr.Buffer, variant string, attrs ssr.Attrs, slots ssr.Slots) {
 			out.MergedAttr(a.Name, a.Value)
 		}
 	}
+
 	out.WriteString(`><!--[--><span class="v-btn__overlay"></span><span class="v-btn__underlay"></span><!--]--><!----><span class="v-btn__content" data-no-activator>`)
 	defaults(out, slots)
 	out.WriteString(`</span><!----><!----></button>`)

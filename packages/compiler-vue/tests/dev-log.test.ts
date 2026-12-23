@@ -24,6 +24,7 @@ test('Go SSR traces have their own timestamp and group upstream calls', t => {
   assert.equal(info.mock.callCount(), 1)
   const [message, options] = info.mock.calls[0].arguments
   assert.equal(options, undefined)
+
   const plain = stripVTControlCharacters(message)
   assert.match(plain, /^.+ \[go-ssr\] GET /)
   assert.doesNotMatch(plain, /\[vite\]|\[vue-go\]/)

@@ -1,9 +1,24 @@
 import { stripVTControlCharacters } from 'node:util'
 
-type Position = { line: number; column: number; offset?: number }
-type Location = Position | { start: Position; end?: Position }
+type Position = {
+  line: number
+  column: number
+  offset?: number
+}
+
+type Span = {
+  start: Position
+  end?: Position
+}
+
+type Location = Position | Span
 type LocatedNode = { loc?: Location | null }
-type LocatedError = Error & LocatedNode & { sourceLoc?: Location; hint?: string }
+
+type LocatedError = Error &
+  LocatedNode & {
+    sourceLoc?: Location
+    hint?: string
+  }
 
 // Keep the most specific AST span as an error crosses nested expressions,
 // callbacks and declarations. The outer boundary supplies the original file.

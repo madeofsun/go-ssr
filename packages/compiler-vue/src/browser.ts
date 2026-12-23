@@ -50,14 +50,20 @@ const templateUses = (template, add, events, clientContent) => {
   const inspect = (exp, locals, browser) => {
     if (!exp || exp.isStatic) return
     const names = exp.ast ? references(exp.ast).keys() : [exp.content.trim()]
-    for (const name of names) if (!locals.has(name)) add(name, exp, browser)
+    for (const name of names) {
+      if (!locals.has(name)) add(name, exp, browser)
+    }
   }
 
   const bind = (exp, locals) => {
     if (!exp) return
     if (exp.ast?.params) {
-      for (const param of exp.ast.params) for (const id of extractIdentifiers(param)) locals.add(id.name)
-    } else locals.add(exp.content.trim())
+      for (const param of exp.ast.params) {
+        for (const id of extractIdentifiers(param)) locals.add(id.name)
+      }
+    } else {
+      locals.add(exp.content.trim())
+    }
   }
 
   const visit = (node, locals, browser) => {
@@ -84,6 +90,7 @@ const templateUses = (template, add, events, clientContent) => {
         inspect(prop.exp, ['if', 'else-if'].includes(prop.name) ? outer : locals, browser)
       }
     }
+
     bind(slot?.exp, locals)
     for (const child of node.children) visit(child, locals, browser || clientContent.has(child))
   }
@@ -113,10 +120,14 @@ const projectImports = (stmt, removed, source, erase) => {
       i++
       continue
     }
+
     const start = i
     while (i < named.length && removed.has(named[i])) i++
-    if (i < named.length) erase(named[start].start, named[i].start)
-    else erase(named[start - 1].end, named[i - 1].end)
+    if (i < named.length) {
+      erase(named[start].start, named[i].start)
+    } else {
+      erase(named[start - 1].end, named[i - 1].end)
+    }
   }
 }
 
@@ -140,31 +151,50 @@ const checkInitializer = init => {
 
 // Keep offsets stable for Vue's script transform, loader edits and diagnostics.
 const applyEdits = (source, edits) => {
-  let projected = '',
-    offset = 0
+  let projected = ''
+  let offset = 0
   for (const { start, end, replacement } of edits.sort((a, b) => a.start - b.start)) {
     const gap = source.slice(start, end).replace(/[^\r\n]/g, ' ')
     projected += source.slice(offset, start) + replacement + gap.slice(replacement.length)
     offset = end
   }
+
   return projected + source.slice(offset)
 }
 
-type Edit = { start: number; end: number; replacement: string }
-type Root = { name: string; node: object; via: string }
+type Edit = {
+  start: number
+  end: number
+  replacement: string
+}
+
+type Root = {
+  name: string
+  node: object
+  via: string
+}
+
+type BindingOptions = {
+  client?: boolean
+  eager?: boolean
+  spec?: object
+  widget?: boolean
+  init?: object
+  emit?: boolean
+}
 
 // Functions declare their execution boundary. Local data and imports follow
 // all of their consumers. Any shared use keeps the binding in the SSR graph.
 export const projectBrowser = (source, program, template, { setup, emits, forGo, clientContent, store }) => {
-  const bindings = new Map(),
-    browser = new Set(),
-    events: import('@vue/compiler-dom').DirectiveNode[] = []
-  const sharedRoots: Root[] = [],
-    clientRoots: Root[] = []
+  const bindings = new Map()
+  const browser = new Set()
+  const events: import('@vue/compiler-dom').DirectiveNode[] = []
+  const sharedRoots: Root[] = []
+  const clientRoots: Root[] = []
   const hooks = new Set()
-  const edits: Edit[] = [],
-    clientEdits: Edit[] = [],
-    macros = new Set()
+  const edits: Edit[] = []
+  const clientEdits: Edit[] = []
+  const macros = new Set()
 
   const unwrap = call => {
     macros.add(call.callee)
@@ -190,15 +220,13 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
     return setup && init?.type === 'CallExpression' && contracts.has(init.callee.name)
   }
 
-  const register = (
-    name,
-    stmt,
-    deps,
-    options: { client?: boolean; eager?: boolean; spec?: object; widget?: boolean; init?: object; emit?: boolean } = {},
-  ) => {
+  const register = (name, stmt, deps, options: BindingOptions = {}) => {
     bindings.set(name, { stmt, deps, ...options })
-    if (options.client) add(name, stmt, true, 'browser')
-    else if (options.eager) add(name, stmt, false, 'setup')
+    if (options.client) {
+      add(name, stmt, true, 'browser')
+    } else if (options.eager) {
+      add(name, stmt, false, 'setup')
+    }
   }
 
   // Treat store actions like event handlers. Exclude their dependencies
@@ -208,6 +236,7 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
     const names = new Set([...store.actions.values()].map(action => action.name))
     const shared = [...store.refs.values(), ...store.getters.values()]
     if (store.initialize) shared.push(store.initialize.fn)
+
     for (const expr of shared) {
       walkIdentifiers(expr, id => {
         if (names.has(id.name)) {
@@ -250,8 +279,10 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
           setup &&
           ((stmt.source.value === 'vue' && lifecycle.has(symbol)) ||
             (stmt.source.value === 'vue-router' && navigationHooks.has(symbol)))
-        )
+        ) {
           hooks.add(name)
+        }
+
         checkBinding(spec.local)
         register(name, stmt, new Map(), { spec, widget })
       }
@@ -318,8 +349,8 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
 
   for (const child of clientContent) erase(child.loc.start.offset, child.loc.end.offset)
   templateUses(template, add, events, clientContent)
-  const reachable = new Set(),
-    paths = new Map()
+  const reachable = new Set()
+  const paths = new Map()
 
   const trace = (roots, client) => {
     const queue = roots.map(({ name, node, via }) => ({ name, node, path: [via, name] }))
@@ -346,8 +377,12 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
           'Use it in an event or browser lifecycle hook. Keep the initial render independent of browser state.',
         )
       }
-      if (client) reachable.add(name)
-      else paths.set(name, path)
+      if (client) {
+        reachable.add(name)
+      } else {
+        paths.set(name, path)
+      }
+
       for (const [dep, ref] of binding.deps) queue.push({ name: dep, node: ref, path: [...path, dep] })
     }
   }

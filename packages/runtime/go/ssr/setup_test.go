@@ -18,6 +18,7 @@ func TestSetupFrames(t *testing.T) {
 	if app := router.AppFrom(ctx); app.Pinia != &out.Pinia || app.Client != client {
 		t.Fatal("wrong app")
 	}
+
 	load := func(v string) {
 		got := Await(&out, "text", func(c context.Context, d *data.Client) (string, error) {
 			if c != ctx || d != client {
@@ -29,6 +30,7 @@ func TestSetupFrames(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
+
 	first := out.EnterSetup("item")
 	load("a")
 	nested := out.EnterSetup("item")
@@ -57,6 +59,7 @@ func TestSetupFailure(t *testing.T) {
 			if mode == "before" {
 				cancel()
 			}
+
 			fault := errors.New("loader failed")
 			run := func(c context.Context, _ *data.Client) (string, error) {
 				if c.Err() != nil {
@@ -67,6 +70,7 @@ func TestSetupFailure(t *testing.T) {
 				}
 				return "private", fault
 			}
+
 			Await(&out, "result", run)
 			Await(&out, "later", func(context.Context, *data.Client) (int, error) { t.Fatal("ran after failure"); return 0, nil })
 			if out.SetupData() != nil || out.Err() == nil {
@@ -91,6 +95,7 @@ func TestCaptureIsolatesOutputsAndSiblingKeys(t *testing.T) {
 			return value, err
 		}))
 	}
+
 	portal := func(text string) {
 		out.Teleport("#status", false, func() { out.WriteString(text) })
 	}
@@ -112,13 +117,16 @@ func TestCaptureIsolatesOutputsAndSiblingKeys(t *testing.T) {
 			portal("discard")
 			load("", errors.New("private upstream error"))
 		})
+
 		load("third", nil)
 	})
+
 	load("last", nil)
 	const marker = "<!--teleport start--><!--teleport end-->"
 	if out.Err() != nil || out.String() != "first"+marker+"second"+marker+"fallback"+marker+"thirdlast" {
 		t.Fatal(out.Err(), out.String())
 	}
+
 	want := ""
 	for _, s := range []string{"one", "two", "three"} {
 		want += "<!--teleport start anchor-->" + s + "<!--teleport anchor-->"
@@ -126,6 +134,7 @@ func TestCaptureIsolatesOutputsAndSiblingKeys(t *testing.T) {
 	if out.Teleports()["#status"] != want {
 		t.Fatal(out.Teleports())
 	}
+
 	if !reflect.DeepEqual(out.SetupData(), map[string]any{
 		"/0@item:label": "first", "/1@panel/0@item:label": "second",
 		"/1@panel/1@nested:!failed": true, "/1@panel/1@nested/0@item:label": "fallback",
@@ -150,6 +159,7 @@ func TestCapturePropagatesFallbackFailure(t *testing.T) {
 			})
 		})
 	})
+
 	if out.Err() != nil || out.String() != "outer" ||
 		!reflect.DeepEqual(out.SetupData(), map[string]any{"/0@outer:!failed": true}) {
 		t.Fatal(out.Err(), out.String(), out.SetupData())
@@ -171,6 +181,7 @@ func TestCaptureDoesNotRecoverCancellation(t *testing.T) {
 			return "data", nil
 		})
 	})
+
 	if !errors.Is(out.Err(), context.Canceled) || out.String() != "" || out.SetupData() != nil {
 		t.Fatal(out.Err(), out.String(), out.SetupData())
 	}

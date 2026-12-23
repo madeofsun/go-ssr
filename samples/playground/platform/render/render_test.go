@@ -22,6 +22,7 @@ func readList(t testing.TB, filename string) core.ReadingList {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var state core.ReadingList
 	if err := ssr.UnmarshalFresh(data, &state); err != nil {
 		t.Fatal(err)
@@ -34,6 +35,7 @@ func TestRender(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("cannot find Vue fixtures: %v", err)
 	}
+
 	for _, file := range files {
 		name := strings.TrimSuffix(filepath.Base(file), ".json")
 		t.Run(name, func(t *testing.T) {
@@ -41,6 +43,7 @@ func TestRender(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			out := &ssr.Buffer{Route: vueApp.MatchRoute("/" + name)}
 			Page(out, readList(t, file))
 			if got := out.String(); got != string(want) {
@@ -53,6 +56,7 @@ func TestRender(t *testing.T) {
 func TestPublicStateRoundTrip(t *testing.T) {
 	var book core.Book
 	const base = `"id":"123","title":"A","read":false`
+
 	for _, tc := range []struct{ input, want string }{
 		{`,"author":"Sam","rating":1.5`, `,"author":"Sam","rating":1.5`},
 		{`,"author":null,"rating":null`, ""},
@@ -64,14 +68,17 @@ func TestPublicStateRoundTrip(t *testing.T) {
 		if err := ssr.UnmarshalFresh([]byte(data), &book); err != nil {
 			t.Fatal(err)
 		}
+
 		encoded, err := json.Marshal(book)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		var want map[string]json.RawMessage
 		if err := json.Unmarshal([]byte("{"+base+tc.want+"}"), &want); err != nil {
 			t.Fatal(err)
 		}
+
 		var got map[string]json.RawMessage
 		if err := json.Unmarshal(encoded, &got); err != nil {
 			t.Fatal(err)
@@ -80,9 +87,11 @@ func TestPublicStateRoundTrip(t *testing.T) {
 			t.Fatalf("got %s for %s", encoded, data)
 		}
 	}
+
 	if err := ssr.UnmarshalFresh([]byte(`{"title":null}`), &book); err != nil || book != (core.Book{}) {
 		t.Fatalf("expected a zero-valued book, got %+v, %v", book, err)
 	}
+
 	for _, data := range []string{`null`, `{"books":null}`, `{"books":[null]}`,
 		`{"books":[{"rating":"4.25"}]}`, `{"books":[{"read":1}]}`} {
 		var state core.ReadingList
@@ -95,6 +104,7 @@ func TestPublicStateRoundTrip(t *testing.T) {
 func TestFreshDecodeIsAtomic(t *testing.T) {
 	rating := 4.25
 	book := core.Book{Title: "previous", Rating: &rating}
+
 	for _, input := range []string{`{"title":"changed","rating":"bad"}`, " null ", `{} trailing`} {
 		if err := ssr.UnmarshalFresh([]byte(input), &book); err == nil ||
 			book.Title != "previous" || book.Rating != &rating || rating != 4.25 {
@@ -120,6 +130,7 @@ func TestArrayDefault(t *testing.T) {
 	if err := ssr.UnmarshalFresh([]byte("{}"), &state); err != nil || state.Books == nil || len(state.Books) != 0 {
 		t.Fatalf("missing books should default to an empty array: %+v, %v", state, err)
 	}
+
 	for _, item := range []core.ReadingList{state, {}} {
 		data, err := json.Marshal(item)
 		if err != nil || string(data) != `{"books":[]}` {
@@ -143,6 +154,7 @@ func BenchmarkPublicStateJSON(b *testing.B) {
 			}
 		}
 	})
+
 	var state core.ReadingList
 	if err := ssr.UnmarshalFresh(data, &state); err != nil {
 		b.Fatal(err)
@@ -166,6 +178,7 @@ func BenchmarkRender(b *testing.B) {
 		large.Books[i] = reading.Books[i%len(reading.Books)]
 		large.Books[i].ID = strconv.Itoa(i)
 	}
+
 	for _, state := range []core.ReadingList{{}, reading, large} {
 		b.Run(strconv.Itoa(len(state.Books)), func(b *testing.B) {
 			b.ReportAllocs()
@@ -174,8 +187,10 @@ func BenchmarkRender(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
+
 			b.SetBytes(int64(len(html)))
 			b.ResetTimer()
+
 			for i := 0; i < b.N; i++ {
 				result, err = HTML(ctx, state)
 				if err != nil {

@@ -10,6 +10,7 @@ func (b *Buffer) RouterLink(name string, params router.Params, slots Slots, scop
 	if exact {
 		b.WriteString(` aria-current="page"`)
 	}
+
 	b.WriteString(` href="`)
 	b.Text(href)
 	b.WriteString(`" class="`)
@@ -19,11 +20,13 @@ func (b *Buffer) RouterLink(name string, params router.Params, slots Slots, scop
 	if exact {
 		b.WriteString(" router-link-exact-active")
 	}
+
 	b.WriteByte('"')
 	b.RootAttrs(nil, scope)
 	b.WriteByte('>')
 	if content := slots.Get("default"); content != nil {
 		content("")
 	}
+
 	b.WriteString("</a>")
 }

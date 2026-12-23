@@ -13,7 +13,8 @@ import { renderPage } from '../dist/server/entry-server.js'
 
 const processes = []
 let databaseDir
-let origin, browser
+let origin
+let browser
 
 const start = async (binary, args = []) => {
   const server = spawn('./dist/' + binary, ['-addr', '127.0.0.1:0', ...args], {
@@ -36,6 +37,7 @@ before(async () => {
   origin = await start('dashboard', ['-service', service])
   const engine = [chromium, firefox, webkit].find(b => b.name() === (process.env.DASHBOARD_BROWSER || 'chromium'))
   assert.ok(engine, 'Set DASHBOARD_BROWSER to chromium, firefox or webkit')
+
   const useChrome = engine === chromium && !existsSync(chromium.executablePath())
   browser = await engine.launch(useChrome ? { channel: 'chrome' } : {})
   console.log('Dashboard browser', engine.name(), browser.version())
@@ -56,6 +58,7 @@ const checkHTML = async html => {
   const {
     portfolio: { model: state },
   } = stores
+
   assert.deepEqual(Object.keys(stores.portfolio), ['model'])
   assert.deepEqual(Object.keys(stores), ['portfolio'])
   assert.doesNotMatch(html, /id="portfolio"/)
@@ -80,6 +83,7 @@ const checkHTML = async html => {
     const context = s => s.slice(Math.max(0, i - 25), i + 100)
     assert.fail(`First HTML difference at ${i}\nGo   ${context(actual)}\nVue  ${context(expected)}`)
   }
+
   return state
 }
 
@@ -150,20 +154,24 @@ for (const path of [
     assert.equal(res.status, 200)
     const state = await checkHTML(await res.text())
     const url = new URL(path, origin)
-    assert.equal(
-      state.page,
-      {
-        '/': 'Overview',
-        '/holdings': 'Holdings',
-        '/watchlist': 'Watchlist',
-        '/transactions': 'Transactions',
-      }[url.pathname],
-    )
+
+    const pages = {
+      '/': 'Overview',
+      '/holdings': 'Holdings',
+      '/watchlist': 'Watchlist',
+      '/transactions': 'Transactions',
+    }
+
+    assert.equal(state.page, pages[url.pathname])
     assert.equal(state.filter, url.searchParams.get('filter') ?? 'All')
     assert.deepEqual(state.compared, url.searchParams.get('compare')?.split(',') ?? [])
     assert.equal(state.selectedRange, url.searchParams.get('range') ?? '6M')
-    if (state.page === 'Overview') assert.equal(state.trend.range, state.selectedRange)
-    else assert.equal(state.trend, null)
+    if (state.page === 'Overview') {
+      assert.equal(state.trend.range, state.selectedRange)
+    } else {
+      assert.equal(state.trend, null)
+    }
+
     assert.equal(state.hidden, url.searchParams.has('hidden'))
   })
 }
@@ -173,10 +181,12 @@ test('standalone client and native responses before JS', async t => {
   t.after(() => page.close())
   await page.goto(origin + '/client')
   assert.equal(await page.locator('#app *').count(), 0)
+
   await page.goto(origin)
   assert.equal(await page.locator('tbody tr').count(), 8)
   assert.ok(await page.locator('.plot svg').isVisible())
   assert.equal(await page.locator('.balance-main h2').innerText(), '$125,733.36')
+
   await page.goto(origin + '/holdings?compare=AAPL,NVDA')
   assert.equal(await page.locator('.projections article').count(), 2)
   assert.match(await page.locator('.weekly-context').innerText(), /Portfolio last week/)
@@ -187,6 +197,7 @@ test('standalone client and native responses before JS', async t => {
   for (const invalid of ['', 'AAPL,AAPL', 'AAPL,NVDA,BTC,ETH', 'AAPL&compare=BTC', 'UNKNOWN']) {
     assert.equal((await fetch(origin + '/?compare=' + invalid)).status, 400, invalid)
   }
+
   assert.equal((await fetch(origin + '/?range=nope')).status, 400)
   assert.equal((await fetch(origin + '/?filter=nope')).status, 400)
   assert.equal((await fetch(origin + '/missing')).status, 404)
@@ -198,12 +209,14 @@ test('page history restores the selected view and refreshes once per navigation'
   await button('Watchlist').click()
   await page.getByRole('heading', { level: 1, name: 'Watchlist' }).waitFor()
   await settled()
+
   assert.equal(page.url(), origin + '/watchlist?range=1M&hidden=1')
   assert.deepEqual(requests, ['/api/portfolio/summary?page=Watchlist'])
 
   await page.goBack()
   await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor()
   await settled()
+
   assert.equal(await button('1M').getAttribute('aria-pressed'), 'true')
   assert.equal(await button('Overview').getAttribute('aria-current'), 'page')
   assert.ok(await button('Stocks').isVisible())
@@ -213,6 +226,7 @@ test('page history restores the selected view and refreshes once per navigation'
   await page.goForward()
   await page.getByRole('heading', { level: 1, name: 'Watchlist' }).waitFor()
   await settled()
+
   assert.deepEqual(requests.slice(3), ['/api/portfolio/summary?page=Watchlist'])
   assert.ok(await rail.evaluate(node => node === document.querySelector('.rail')))
   assert.deepEqual(errors, [])
@@ -225,6 +239,7 @@ test('inconsistent middleware data stops SSR before a store is serialized', asyn
     return true
   })
   const response = await fetch(url + '/holdings')
+
   assert.equal(response.status, 502)
   assert.doesNotMatch(await response.text(), /pinia-state|Watchlist|<script/)
   assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings'])
@@ -249,9 +264,11 @@ test('partial SSR hydrates without refetch and retries only the missing chart', 
   )
   const response = await page.goto(url + '/?range=1Y&filter=Crypto')
   assert.equal(response.status(), 200)
+
   const html = await response.text()
   assert.doesNotMatch(html, /private upstream error/)
   const state = await checkHTML(html)
+
   assert.equal(state.trend, null)
   assert.equal(state.selectedRange, '1Y')
   assert.ok(await page.evaluate(() => window.fallback && window.fallback === document.querySelector('.chart-missing')))
@@ -259,12 +276,15 @@ test('partial SSR hydrates without refetch and retries only the missing chart', 
   assert.deepEqual([...requests].sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=1Y'])
   assert.equal(await button('1Y').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.locator('tbody tr').count(), 2)
+
   await button('Hide balances').click()
   await page.setViewportSize({ width: 390, height: 844 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+
   unavailable = false
   await button('Retry chart').click()
   await page.locator('.plot svg').waitFor()
+
   assert.deepEqual(browserRequests, [url + '/api/portfolio/trend?range=1Y'])
   assert.equal(requests.length, 3)
   assert.match(await page.locator('.returns').innerText(), /past year/)
@@ -288,14 +308,17 @@ test('returning from Holdings waits for Overview before offering a retry', { tim
   const summary = await pending.promise
   await page.getByText('Refreshing portfolio…').waitFor()
   const root = page.locator('#app > :first-child')
+
   assert.equal(await root.getAttribute('data-refresh'), 'loading')
   assert.ok(await page.locator('.chart-missing').isHidden())
   summary.writeHead(503).end()
   await button('Retry').waitFor()
+
   assert.equal(await root.getAttribute('data-refresh'), 'failed')
   assert.ok(await button('Retry chart').isHidden())
   await button('Retry').click()
   await page.locator('.plot svg').waitFor()
+
   assert.equal(await root.getAttribute('data-refresh'), null)
   assert.deepEqual(errors, [])
 })
@@ -314,16 +337,19 @@ test('changing ranges cancels a pending chart retry', { timeout: 10000 }, async 
       res.once('close', stopped.resolve)
       started.resolve()
     }
+
     return true
   })
   await page.goto(url)
   await button('Retry chart').click()
   await started.promise
+
   assert.equal(await page.locator('#app > :first-child').getAttribute('data-refresh'), 'chart')
   assert.equal(await page.locator('.data-status').textContent(), 'Refreshing chart…')
   await button('1Y').click()
   await stopped.promise
   await page.locator('.plot svg').waitFor()
+
   assert.match(await page.locator('.returns').innerText(), /past year/)
   assert.equal(await button('1Y').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.locator('.data-status').count(), 0)
@@ -353,20 +379,25 @@ test('browser deadlines and required failures stop the pending chart at the serv
   mode = 'slow-chart'
   await button('1M').click()
   await button('Retry chart').waitFor()
+
   assert.equal(await button('1M').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.locator('tbody tr').count(), 8)
   assert.equal(await page.locator('.returns').count(), 0)
+
   mode = 'ok'
   await button('Retry chart').click()
   await page.locator('.plot svg').waitFor()
   assert.match(await page.locator('.returns').innerText(), /past month/)
+
   mode = 'fail-summary'
   await button('3M').click()
   await button('Retry').waitFor()
   assert.match(await page.locator('.returns').innerText(), /past month/)
+
   mode = 'ok'
   await button('Retry').click()
   await page.locator('.data-status').waitFor({ state: 'detached' })
+
   assert.match(await page.locator('.returns').innerText(), /past 3 months/)
   assert.deepEqual(await Promise.all(stopped), ['/api/portfolio/trend?range=1M', '/api/portfolio/trend?range=3M'])
   assert.deepEqual(errors, [])
@@ -398,6 +429,7 @@ const openPortfolio = async (t, path, options = {}) => {
   )
   const response = await page.goto(origin + path)
   assert.equal(response.status(), 200)
+
   await page.locator('.dashboard').waitFor()
 
   if (path !== '/client') {
@@ -442,10 +474,12 @@ for (const path of ['/client', '/']) {
     const changed = page.waitForResponse(origin + '/api/portfolio/trend?range=1M')
     await button('1M').click()
     assert.equal((await changed).status(), 200)
+
     await page.locator('.data-status').waitFor({ state: 'detached' })
     assert.match(await page.locator('.returns').innerText(), /past month/)
     await button('Hide balances').click()
     assert.doesNotMatch(await page.locator('.balance-main h2').innerText(), /\$/)
+
     await button('Show balances').click()
     await button('Allocation details').click()
     await page.getByText('Stocks ·', { exact: false }).waitFor()
@@ -460,6 +494,7 @@ for (const path of ['/client', '/']) {
       const params = new URL(page.url()).searchParams
       assert.equal(params.get('range'), '1M')
       assert.equal(params.get('filter'), 'Crypto')
+
       await page.goBack()
       await page.locator('tbody tr').nth(7).waitFor()
       await page.goForward()
@@ -470,6 +505,7 @@ for (const path of ['/client', '/']) {
     const download = page.waitForEvent('download')
     await button('Export').click()
     const csv = readFileSync(await (await download).path(), 'utf8')
+
     assert.match(csv, /Bitcoin/)
     assert.doesNotMatch(csv, /Apple/)
     await button('Search assets').click()
@@ -479,6 +515,7 @@ for (const path of ['/client', '/']) {
     await close()
     await button('Watchlist').click()
     await page.locator('.data-status').waitFor({ state: 'detached' })
+
     assert.equal(requests.at(-1), '/api/portfolio/summary?page=Watchlist')
     assert.doesNotMatch(await page.locator('tbody').innerText(), /NVDA/)
     await button('Add transaction').click()
@@ -489,10 +526,12 @@ for (const path of ['/client', '/']) {
     await button('Save transaction').click()
     await page.locator('.data-status').waitFor({ state: 'detached' })
     assert.equal(await page.locator('tbody tr').count(), 4)
+
     await page.setViewportSize({ width: 390, height: 844 })
     await button('Open navigation').click()
     await button('Overview').click()
     await page.locator('.plot').waitFor()
+
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     assert.deepEqual(errors, [])
   })
@@ -508,12 +547,14 @@ test('the plain Vue dialog shares the selected ticker and resets its own form on
   await button('Save transaction').click()
   await settled()
   const row = page.locator('tbody tr').first()
+
   assert.equal(await row.locator('.asset b').innerText(), 'NVDA')
   assert.match(await row.innerText(), /Buy\s+2\s+\$157\.99\s+\$315\.98/)
 
   await button('Add transaction').click()
   assert.equal(await asset.inputValue(), 'NVDA')
   assert.equal(await quantity.inputValue(), '')
+
   await button('Close').click()
   assert.deepEqual(errors, [])
 })
@@ -537,6 +578,7 @@ test('refreshes apply trades and watchlist edits once to the latest quotes', asy
   await button('Watchlist').click()
   await settled()
   assert.equal(await nvidia.count(), 0)
+
   await button('Holdings').click()
   await settled()
   await nvidia.locator('.asset').click()
@@ -549,6 +591,7 @@ test('refreshes apply trades and watchlist edits once to the latest quotes', asy
   await button('Close').click()
   await button('Transactions').click()
   await settled()
+
   assert.equal(await page.locator('tbody tr').count(), 4)
   assert.match(await nvidia.first().innerText(), /Buy\s+2\s+\$157\.99\s+\$315\.98/)
   assert.deepEqual(errors, [])
@@ -561,15 +604,18 @@ test('allocation and notifications navigate to filtered and complete holdings re
   await button('Close').click()
   await page.locator('.legend button').filter({ hasText: 'Crypto' }).click()
   await settled()
+
   assert.equal(new URL(page.url()).pathname, '/holdings')
   assert.equal(new URL(page.url()).searchParams.get('filter'), 'Crypto')
   await button('Notifications').click()
   const file = page.waitForEvent('download')
   await button('Download holdings').click()
   const csv = readFileSync(await (await file).path(), 'utf8')
+
   assert.match(csv, /Apple/)
   assert.match(csv, /Bitcoin/)
   await settled()
+
   assert.equal(new URL(page.url()).search, '')
   assert.equal(await page.locator('.bell b').count(), 0)
   assert.deepEqual(errors, [])
@@ -595,6 +641,7 @@ test('navigation displays new service data, cancels stale loads and recovers aft
     } else if (attempts++ === 0) {
       return route.fulfill({ status: 503, body: 'failure' })
     }
+
     json.assets[0].name = 'New price from ' + json.page
     await route.fulfill({ response, json })
   })
@@ -608,6 +655,7 @@ test('navigation displays new service data, cancels stale loads and recovers aft
   release()
   await button('Retry').click()
   await page.locator('tbody').getByText('New price from Watchlist').waitFor()
+
   assert.equal(await page.locator('h1').innerText(), 'Watchlist')
   assert.equal(attempts, 2)
   assert.equal(await page.locator('.data-status').count(), 0)
@@ -624,25 +672,31 @@ for (const path of ['/?compare=AAPL,NVDA', '/client']) {
 
     const slider = page.getByRole('slider', { name: /Price change/ })
     const apple = page.getByRole('article', { name: 'AAPL' })
+
     assert.equal(await slider.inputValue(), '5')
     assert.match(await apple.innerText(), /\$205\.17 → \$215\.43/)
     assert.equal(await button('Compare AAPL').getAttribute('aria-pressed'), 'true')
+
     await button('Compare BTC').press('Space')
     assert.ok(await button('Compare ETH').isDisabled())
     assert.ok(await page.getByRole('dialog').isHidden())
+
     await slider.press('Home')
     assert.equal(await slider.inputValue(), '-20')
     assert.match(await page.locator('#comparison-status').textContent(), /Comparing 3 of 3 assets at -20%/)
     assert.match(await apple.innerText(), /\$205\.17 → \$164\.14/)
     assert.match(await apple.innerText(), /−\$5252\.35/)
     assert.equal(await page.locator('.balance-main h2').innerText(), '$125,733.36')
+
     await button('Hide balances').click()
     assert.match(await apple.innerText(), /Position change · •••/)
     assert.doesNotMatch(await apple.innerText(), /5252/)
+
     await button('Filter').click()
     await page.locator('.popup').getByText('Crypto').click()
     await button('Compare AAPL').waitFor({ state: 'detached' })
     assert.equal(await page.locator('.projections article').count(), 3)
+
     await button('Remove NVDA').click()
     await button('Compare ETH').click()
     assert.equal(await slider.inputValue(), '-20')
@@ -652,10 +706,13 @@ for (const path of ['/?compare=AAPL,NVDA', '/client']) {
       await page.goBack()
       await button('Remove ETH').waitFor({ state: 'detached' })
       assert.ok(await button('Compare ETH').isEnabled())
+
       await page.goForward()
       await button('Remove ETH').waitFor()
       assert.equal(await slider.inputValue(), '-20')
-    } else assert.equal(page.url(), origin + '/client')
+    } else {
+      assert.equal(page.url(), origin + '/client')
+    }
 
     await button('Clear all').click()
     assert.ok(await slider.isHidden())
@@ -686,13 +743,16 @@ test('comparison reuses current positions after a sale, navigation and reload', 
   await button('Save transaction').click()
   await settled()
   assert.match(await page.locator('tbody tr').first().innerText(), /Sell\s+128\s+\$205\.17\s+\$26,261\.76/)
+
   await button('Holdings').click()
   await settled()
+
   assert.ok(await button('Compare AAPL').isHidden())
   assert.match(await page.locator('.projections').innerText(), /No position/)
   await button('Watchlist').click()
   await settled()
   assert.equal(await button('Compare AAPL').getAttribute('aria-pressed'), 'true')
+
   await page.reload()
   assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
   assert.deepEqual(errors, [])
@@ -722,6 +782,7 @@ test('touch comparison controls stay reachable from small phones to desktop', as
   await button('Remove BTC').tap()
   await button('Compare ETH').tap()
   await button('Remove ETH').waitFor()
+
   assert.equal(await button('Compare ETH').getAttribute('aria-pressed'), 'true')
   assert.deepEqual(errors, [])
 })
@@ -737,6 +798,7 @@ test('all route, range, filter and masking combinations isolate concurrent SSR s
   const ranges = ['1W', '1M', '3M', '6M', '1Y', 'ALL']
   const selections = [[], ['AAPL'], ['BTC', 'ETH'], ['META', 'NVDA', 'VOO']]
   let comparisons = 0
+
   for (const [i, range] of ranges.entries()) {
     for (const [j, filter] of filters.entries()) {
       // Interleave private and visible pages and vary the selection between requests.
@@ -754,14 +816,17 @@ test('all route, range, filter and masking combinations isolate concurrent SSR s
           if (hidden) query.set('hidden', '1')
           if (compared.length) query.set('compare', compared.join(','))
           const response = await fetch(origin + route + '?' + query)
+
           assert.equal(response.status, 200)
           assert.equal(response.headers.get('cache-control'), 'no-store')
           const state = await checkHTML(await response.text())
+
           assert.deepEqual(
             [state.page, state.selectedRange, state.filter, state.hidden, state.compared],
             [page, range, filter, hidden, compared],
           )
           assert.equal(state.trend?.range, page === 'Overview' ? range : undefined)
+
           comparisons++
         }),
       )
@@ -776,17 +841,21 @@ test('balance masking covers the chart, trade form, comparison and account contr
   const plot = page.locator('.plot')
   await plot.hover()
   assert.match(await plot.getAttribute('data-value'), /^\$/)
+
   await button('Hide balances').click()
   await plot.hover()
   assert.equal(await plot.getAttribute('data-value'), null)
+
   await button('Add transaction').click()
   const popup = page.locator('.popup')
   assert.doesNotMatch(await popup.innerText(), /9,345\.75/)
+
   await page.getByLabel('Transaction type').selectOption('Sell')
   assert.doesNotMatch(await popup.innerText(), /128/)
   await button('Close').click()
   await page.locator('.profile').click()
   await popup.getByText('Show balances').click()
+
   assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
   assert.equal(await page.locator('.balance-main h2').innerText(), '$125,733.36')
   assert.deepEqual(requests, [])
@@ -806,10 +875,12 @@ test('an empty watchlist filter can be populated from keyboard search and export
   await page.keyboard.press('Escape')
   await page.locator('.popup').waitFor({ state: 'detached' })
   assert.equal(await page.locator('tbody .asset b').innerText(), 'VOO')
+
   await button('Compare VOO').click()
   const download = page.waitForEvent('download')
   await button('Export').click()
   const csv = readFileSync(await (await download).path(), 'utf8')
+
   assert.equal(csv.split('\r\n').length, 2)
   assert.match(csv, /"VOO","Vanguard S&P 500"/)
   assert.deepEqual(requests, [])
@@ -828,10 +899,12 @@ test('a late summary drops retired comparisons and stale trade symbols stay safe
   await button('Transactions').click()
   await settled()
   assert.equal(new URL(page.url()).searchParams.get('compare'), 'NVDA')
+
   await page.locator('tbody .asset').filter({ hasText: 'BTC' }).click()
   await page.getByText('This asset is no longer available.').waitFor()
   await button('Close').click()
   await button('Add transaction').click()
+
   assert.ok(await page.getByLabel('Quantity').isVisible())
   assert.deepEqual(errors, [])
 })
@@ -847,9 +920,11 @@ test('markup-like service text stays literal in JSON, scoped cells and the hydra
   })
   const response = await page.goto(url + '/holdings?compare=AAPL')
   const snapshot = await checkHTML(await response.text())
+
   assert.equal(snapshot.assets[0].name, name)
   assert.equal(await page.locator('.asset small').first().textContent(), name)
   await page.locator('.asset').first().click()
+
   assert.ok((await page.locator('.popup').innerText()).includes(name))
   assert.equal(await page.locator('#unexpected').count(), 0)
   assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings', '/api/portfolio/trend?range=1W'])
@@ -865,12 +940,14 @@ test('client-only startup can recover from a required service failure', async t 
     }
   })
   await page.goto(url + '/client')
+
   assert.match(await page.getByRole('alert').innerText(), /Could not load portfolio/)
   assert.doesNotMatch(await page.locator('body').innerText(), /private error/)
   failing = false
   await button('Retry').click()
   await page.locator('.plot svg').waitFor()
   await button('Compare AAPL').click()
+
   assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
   assert.deepEqual(errors, [])
 })
@@ -888,15 +965,18 @@ test('async setup hydrates the public result once and remounts with fresh data',
   const html = await response.text()
   await checkHTML(html)
   assert.doesNotMatch(html, /do-not-serialize/)
+
   const data = await page.locator('#setup-data').textContent()
   assert.deepEqual(Object.values(JSON.parse(data)), [percent])
   assert.equal(await page.locator('#injected').count(), 0)
   assert.ok((await page.locator('.weekly-context').innerText()).includes(percent))
   assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings', '/api/portfolio/trend?range=1W'])
+
   await button('Clear all').click()
   percent = '3.10%'
   await button('Compare AAPL').click()
   await page.locator('.weekly-context').filter({ hasText: percent }).waitFor()
+
   assert.equal(requests.length, 3)
   assert.deepEqual(errors, [])
 })
@@ -916,21 +996,26 @@ for (const failure of ['503', 'deadline']) {
     )
     const response = await page.goto(url + '/holdings?compare=AAPL')
     assert.equal(response.status(), 200)
+
     const html = await response.text()
     await checkHTML(html)
     assert.doesNotMatch(html, /private upstream error/)
+
     const data = JSON.parse(await page.locator('#setup-data').textContent())
     assert.deepEqual(Object.values(data), [true])
     assert.match(Object.keys(data)[0], /WeeklyNote\.go\.vue:!failed$/)
+
     await page.getByText('Weekly performance unavailable').waitFor()
     assert.ok(await page.evaluate(() => window.initialWeek === document.querySelector('.weekly-context strong')))
     assert.equal(await page.locator('.projections article').count(), 1)
     assert.match(await page.locator('#comparison-status').innerText(), /1 of 3/)
     assert.equal(requests.length, 2)
+
     failing = false
     await button('Clear all').click()
     await button('Compare AAPL').click()
     await page.getByText(/Portfolio last week/).waitFor()
+
     assert.equal(requests.length, 3)
     assert.deepEqual(errors, [])
   })
@@ -949,6 +1034,7 @@ test('Suspense shows the pending branch and recovers a failed comparison query',
   await page.getByText('Loading weekly performance…').waitFor()
   response.writeHead(503).end('private error')
   await page.getByText('Weekly performance unavailable').waitFor()
+
   assert.equal(await page.locator('.projections article').count(), 1)
   assert.deepEqual(errors, [])
 })
@@ -968,6 +1054,7 @@ test('removing an async comparison cancels the pending service request', { timeo
   await button('Clear all').click()
   await stopped.promise
   await page.locator('#comparison-status span').waitFor({ state: 'detached' })
+
   assert.equal(await page.locator('.weekly-context').count(), 0)
   assert.deepEqual(errors, [])
 })

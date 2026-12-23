@@ -46,6 +46,7 @@ test('async setup requires a Suspense boundary on the exported render path', () 
         },
       },
     })
+
   assert.throws(() => page('<Child/>'), /Suspense/)
   assert.match(page('<Suspense><Child/></Suspense>'), /ssr.Await/)
 })

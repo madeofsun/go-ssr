@@ -1,4 +1,13 @@
 import { expect, field, goType } from '@go-ssr/compiler/core'
+import { properties } from './attributes.js'
+
+// Vue adds the "_" flag to describe slot stability.
+export const requireDefaultSlot = (slots, component: string) => {
+  const keys = slots.type === 'ObjectExpression' ? properties(slots).map(([key]) => key) : []
+  if (!keys.includes('default') || keys.some(key => key !== 'default' && key !== '_')) {
+    throw new Error(`${component} requires a default slot only`)
+  }
+}
 
 // A child determines the types available to its parent's slot callbacks.
 // Keep the ordinary slot table for unscoped content. Only components with
@@ -16,6 +25,7 @@ export const slotContract = (component, models) => {
     const nameCode = dynamic ? expect(read(key), 'string') : JSON.stringify(slot)
     const fields = Object.create(null)
     const values = new Map()
+
     for (const [k, expr] of pairs) {
       const col = field(k)
       if (values.has(col)) throw new Error(`Duplicate slot field ${k}`)
@@ -40,8 +50,12 @@ export const slotContract = (component, models) => {
     }
     outlets.set(slot, type)
     if (!type) return `slots.Get(${nameCode})`
-    if (dynamic) dynamicType = type
-    else if (!scoped.has(slot)) scoped.set(slot, { id: 'Render' + scoped.size, type })
+    if (dynamic) {
+      dynamicType = type
+    } else if (!scoped.has(slot)) {
+      scoped.set(slot, { id: 'Render' + scoped.size, type })
+    }
+
     const args = Array.from(values, ([col, code]) => col + ': ' + code)
     const fn = dynamic ? `slots[${nameCode}]` : `slots.${scoped.get(slot).id}`
     return `ssr.BindSlot(${fn}, &${type.slice(1)}{${args.join(', ')}})`
@@ -71,10 +85,14 @@ export const slotContract = (component, models) => {
 
     const plain: string[] = []
     const fields: string[] = []
+
     for (const [key, fn] of table) {
       const prop = scoped.get(key)
-      if (prop) fields.push(prop.id + ': ' + fn)
-      else plain.push(`{Name: ${JSON.stringify(key)}, Render: ${fn}},`)
+      if (prop) {
+        fields.push(prop.id + ': ' + fn)
+      } else {
+        plain.push(`{Name: ${JSON.stringify(key)}, Render: ${fn}},`)
+      }
     }
 
     const slots = plain.length ? `ssr.Slots{\n${plain.join('\n')}\n}` : 'nil'
@@ -107,7 +125,8 @@ export const slotContract = (component, models) => {
       return dynamicType
     },
     get type() {
-      return dynamicType ? `ssr.NamedSlots[${dynamicType}]` : scoped.size ? name : 'ssr.Slots'
+      if (dynamicType) return `ssr.NamedSlots[${dynamicType}]`
+      return scoped.size ? name : 'ssr.Slots'
     },
   }
 }
@@ -128,6 +147,9 @@ export const slotBindings = (scope, param, type, code, models) => {
       if (!Object.hasOwn(fields, key)) throw new Error(`Unknown slot prop ${key}`)
       inner.set(prop.value.name, { type: fields[key], code: code + '.' + field(key) })
     }
-  } else throw new Error('Use a slot props identifier or shallow destructuring')
+  } else {
+    throw new Error('Use a slot props identifier or shallow destructuring')
+  }
+
   return inner
 }

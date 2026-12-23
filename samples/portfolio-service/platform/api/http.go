@@ -51,6 +51,7 @@ func queryHandler[T any](load func(url.Values) (*T, error)) http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+
 		state, err := load(r.URL.Query())
 		if errors.Is(err, errStore) {
 			log.Print(err)
@@ -61,6 +62,7 @@ func queryHandler[T any](load func(url.Values) (*T, error)) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		if err := json.NewEncoder(w).Encode(state); err != nil {

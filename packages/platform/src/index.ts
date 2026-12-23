@@ -23,13 +23,26 @@ declare module 'vue-router' {
 
 type Stores = Record<string, StateTree>
 
-export type RenderOptions = { props?: Record<string, unknown>; setup?: Record<string, unknown> | undefined }
+export type RenderOptions = {
+  props?: Record<string, unknown>
+  setup?: Record<string, unknown> | undefined
+}
 
 export type Navigation = {
   pinia: Pinia
   router: Router
   create: (ssr: boolean, options?: RenderOptions) => App
   failure?: NavigationFailure | void
+}
+
+type NavigationOptions = {
+  stores?: Stores
+  signal?: AbortSignal | undefined
+}
+
+type MountOptions = {
+  props?: Record<string, unknown>
+  initialRoute?: RouteLocationRaw
 }
 
 type Application = {
@@ -72,16 +85,13 @@ export const defineApp = ({ root, routes, middleware, install }: Application) =>
     return { ...app, create }
   }
 
-  const navigate = async (
-    target: RouteLocationRaw,
-    options: { stores?: Stores; signal?: AbortSignal | undefined } = {},
-  ) => {
+  const navigate = async (target: RouteLocationRaw, options: NavigationOptions = {}) => {
     const navigation = createNavigation(createMemoryHistory(), options.stores, options.signal)
     const failure = await navigation.router.push(target)
     return { ...navigation, failure }
   }
 
-  const mount = async (options: { props?: Record<string, unknown>; initialRoute?: RouteLocationRaw } = {}) => {
+  const mount = async (options: MountOptions = {}) => {
     const stores = readState<Stores>('pinia-state')
     const { initialRoute, props } = options
     const navigation = initialRoute
@@ -97,6 +107,7 @@ export const defineApp = ({ root, routes, middleware, install }: Application) =>
       window.location.replace(router.currentRoute.value.fullPath)
       return
     }
+
     app.mount('#app')
   }
 

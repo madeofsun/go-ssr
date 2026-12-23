@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"sort"
+	"slices"
 	"time"
 
 	core "github.com/madeofsun/go-ssr/samples/playground/dist-go/core"
@@ -29,6 +29,7 @@ func serve() error {
 	if err := json.NewDecoder(os.Stdin).Decode(&pages); err != nil {
 		return err
 	}
+
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -40,11 +41,13 @@ func serve() error {
 			http.NotFound(w, r)
 			return
 		}
+
 		html, err := render.HTML(r.Context(), p.State)
 		if err != nil {
 			http.Error(w, "render failed", http.StatusInternalServerError)
 			return
 		}
+
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, p.Head, html, p.Tail)
 	}))
@@ -54,21 +57,28 @@ func serve() error {
 func worker(url string, size int64, start, end time.Time, results chan<- []time.Duration) {
 	transport := &http.Transport{DisableCompression: true}
 	defer transport.CloseIdleConnections()
-	client := http.Client{Transport: transport, Timeout: 10 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	client := http.Client{
+		Transport:     transport,
+		Timeout:       10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+
 	var samples []time.Duration
 	for {
 		sent := time.Now()
 		if !sent.Before(end) {
 			break
 		}
+
 		res, err := client.Get(url)
 		if err != nil {
 			log.Fatal(err)
 		}
+
 		n, err := io.Copy(io.Discard, res.Body)
 		res.Body.Close()
-		if err != nil || res.StatusCode != 200 || n != size {
+		if err != nil || res.StatusCode != http.StatusOK || n != size {
 			log.Fatalf("unexpected response: HTTP %d, %d bytes (expected %d), error %v", res.StatusCode, n, size, err)
 		}
 		if !sent.Before(start) {
@@ -97,6 +107,7 @@ func main() {
 	if len(*path) == 0 || (*path)[0] != '/' {
 		log.Fatal("request path must begin with /")
 	}
+
 	url := fmt.Sprintf("http://127.0.0.1:%d%s", *port, *path)
 	results := make(chan []time.Duration, *concurrency)
 	start := time.Now().Add(time.Second)
@@ -104,6 +115,7 @@ func main() {
 	for i := 0; i < *concurrency; i++ {
 		go worker(url, *size, start, end, results)
 	}
+
 	var samples []time.Duration
 	for i := 0; i < *concurrency; i++ {
 		samples = append(samples, <-results...)
@@ -111,12 +123,16 @@ func main() {
 	if len(samples) == 0 {
 		log.Fatal("no samples")
 	}
-	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
-	percentile := func(p int) float64 {
+
+	slices.Sort(samples)
+	percentileMs := func(p int) float64 {
 		return float64(samples[(len(samples)*p-1)/100]) / float64(time.Millisecond)
 	}
 	json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"requests": len(samples), "rps": float64(len(samples)) / duration.Seconds(),
-		"p50": percentile(50), "p95": percentile(95), "p99": percentile(99),
+		"requests": len(samples),
+		"rps":      float64(len(samples)) / duration.Seconds(),
+		"p50":      percentileMs(50),
+		"p95":      percentileMs(95),
+		"p99":      percentileMs(99),
 	})
 }

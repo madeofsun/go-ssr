@@ -18,6 +18,7 @@ func TestAccessLogWithUpstream(t *testing.T) {
 		fmt.Fprint(w, "{}")
 	}))
 	defer server.Close()
+
 	client, err := data.NewClient(server.URL, 3*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -32,16 +33,19 @@ func TestAccessLogWithUpstream(t *testing.T) {
 
 	access.renderStart = time.Now()
 	_, err = data.Get[struct{}](ctx, client, "/api/books", url.Values{"token": {"private"}})
+
 	access.renderEnd = time.Now()
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	summary := access.summary(r)
 
 	calls := access.trace.Requests()
 	if len(calls) != 2 {
 		t.Fatalf("expected two data requests, got %d", len(calls))
 	}
+
 	shelf := calls[0].End.Sub(calls[0].Start)
 	books := calls[1].End.Sub(calls[1].Start)
 	pure := access.renderEnd.Sub(access.renderStart) - books
@@ -49,6 +53,7 @@ func TestAccessLogWithUpstream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	before := access.renderStart.Sub(access.start) - shelf
 	after := total - access.renderEnd.Sub(access.start)
 	if summary.Housekeeping != (before + after).String() {

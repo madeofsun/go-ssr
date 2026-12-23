@@ -11,11 +11,13 @@ func TestMatchAndLink(t *testing.T) {
 		{Name: "list", Pattern: "^/([^/]+?)$", Segments: []string{":shelf"}},
 		{Name: "book", Pattern: "^/([^/]+?)/books/([^/]+?)$", Segments: []string{":shelf", "books", ":id"}},
 	})
+
 	for _, path := range []string{"", "book", "/test/", "/test/Books/1", "/test/books/", "/test/books/a/b", "/%ff", "/%xz"} {
 		if routes.Match(path) != nil {
 			t.Errorf("unexpected match for %q", path)
 		}
 	}
+
 	const path = "/test/books/a%2Fb%3F%23%25%20&+[]|%F0%9F%8C%8D"
 	route := routes.Match(path)
 	if route == nil || route.Name != "book" || route.Params["id"] != "a/b?#% &+[]|🌍" {
@@ -40,6 +42,7 @@ func TestFolderIndexActivity(t *testing.T) {
 		{Name: "list", Pattern: "^/([^/]+?)$", Segments: []string{":shelf"}, Index: true},
 		{Name: "book", Pattern: "^/([^/]+?)/books/([^/]+?)$", Segments: []string{":shelf", "books", ":id"}},
 	})
+
 	book := routes.Match("/test/books/1")
 	if href, active, exact := book.Link("list", nil); href != "/test" || !active || exact {
 		t.Errorf("ancestor = %q %v %v", href, active, exact)
@@ -55,16 +58,25 @@ func TestFolderIndexActivity(t *testing.T) {
 func TestOptionalParentsAndActiveLinks(t *testing.T) {
 	table := NewTable([]Record{
 		{Name: "docs", Pattern: "^(?:/([^/]+?))?/docs$", Segments: []string{":lang?", "docs"}},
-		{Name: "help", Pattern: "^(?:/([^/]+?))?/docs/help(?:/([^/]+?))?$", Segments: []string{":lang?", "docs", "help", ":topic?"}, ParentKeys: 1, Ancestors: []string{"docs"}},
+		{
+			Name:       "help",
+			Pattern:    "^(?:/([^/]+?))?/docs/help(?:/([^/]+?))?$",
+			Segments:   []string{":lang?", "docs", "help", ":topic?"},
+			ParentKeys: 1,
+			Ancestors:  []string{"docs"},
+		},
 	})
+
 	bare := table.Match("/docs/help")
 	if bare == nil || bare.Optional("lang") != nil || bare.Optional("topic") != nil {
 		t.Fatalf("omitted params must stay absent: %+v", bare)
 	}
+
 	r := table.Match("/en/docs/help/a%2Fb")
 	if r == nil || r.Optional("topic") == nil || *r.Optional("topic") != "a/b" {
 		t.Fatalf("incorrect optional param: %+v", r)
 	}
+
 	for _, tc := range []struct {
 		name          string
 		params        Params
@@ -98,6 +110,7 @@ func TestCatchAllAndRepeatableParams(t *testing.T) {
 	if r := table.Match("/a/b%2Fc"); r == nil || r.Params["path"] != "a/b/c" {
 		t.Fatalf("scalar catch-all: %+v", r)
 	}
+
 	const path = "/files/a/b%2Fc/%E2%9C%93"
 	r := table.Match(path)
 	if r == nil || !slices.Equal(r.Lists["parts"], []string{"a", "b/c", "✓"}) {
@@ -106,6 +119,7 @@ func TestCatchAllAndRepeatableParams(t *testing.T) {
 	if href, active, exact := r.Link("files", Params{"parts": List(r.OptionalList("parts"))}); href != path || !active || !exact {
 		t.Fatalf("repeatable link = %q %v %v", href, active, exact)
 	}
+
 	for _, invalid := range []string{"/a/%xx", "/files/b/%ff", "/files/%"} {
 		if table.Match(invalid) != nil {
 			t.Errorf("accepted malformed path %q", invalid)

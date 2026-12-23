@@ -19,6 +19,7 @@ export const clientMacro = decl => {
   ) {
     throw invalidClientMacro(init)
   }
+
   return init
 }
 
@@ -88,7 +89,9 @@ export const clientOnlyContent = (program, template) => {
         if (fallback) throw failure(slot, 'Duplicate ClientOnly fallback')
         fallback = true
         inspect(child)
-      } else content.add(child)
+      } else {
+        content.add(child)
+      }
     }
   }
 

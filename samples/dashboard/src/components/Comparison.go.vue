@@ -6,8 +6,16 @@ import WeeklyNote from './WeeklyNote.go.vue'
 import ScenarioNote from './ScenarioNote.go.vue'
 import type { Position } from '../core/portfolio.go'
 
-const props = defineProps<{ items: Position[]; weekly: boolean }>()
-const emit = defineEmits<{ remove: [symbol: string]; clear: [] }>()
+const props = defineProps<{
+  items: Position[]
+  weekly: boolean
+}>()
+
+const emit = defineEmits<{
+  remove: [symbol: string]
+  clear: []
+}>()
+
 const note = computed(() => (props.weekly ? WeeklyNote : ScenarioNote))
 const change = ref(5)
 const factor = computed(() => change.value / 100)

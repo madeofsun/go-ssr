@@ -91,6 +91,7 @@ ${body}
   const init = 'observe(count, v => target.value = v, { immediate: true })'
   const vite = vueGoBoundaries()
   vite.configResolved({ root: '/app', build: {} })
+
   assert.doesNotThrow(() => vite.transform(page(init), '/app/Page.go.vue'))
   assert.throws(() => vite.transform(page(init + '\n' + init), '/app/Page.go.vue'), /exactly once/)
   checkBoth('Page.go.vue', page(init.replace('= v,', '= count.value++, ')), error => {
@@ -126,6 +127,7 @@ ${body}
       },
     })
   const valid = flag + '\n' + hook
+
   assert.match(transform(valid).code, /capture\(__vueGoSetupCapture\("Page.go.vue", failed,/)
   assert.match(generate(valid), /out.Capture\("Page.go.vue", func\(vFailed bool\)/)
 

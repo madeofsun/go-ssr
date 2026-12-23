@@ -5,14 +5,19 @@ import type { Position } from '../../core/portfolio.go'
 import { quote, type Order, type Side } from '../../core/portfolio.client'
 import { money } from '../../utils/portfolioView'
 
-const props = defineProps<{ positions: Position[]; cash: number; hidden: boolean }>()
+const props = defineProps<{
+  positions: Position[]
+  cash: number
+  hidden: boolean
+}>()
+
 const ticker = defineModel<string>('ticker', { required: true })
 const emit = defineEmits<{ save: [order: Order] }>()
 
 const side = ref<Side>('Buy')
 const units = ref<number | ''>('')
 const submitted = ref(false)
-const position = computed(() => props.positions.find(p => p.symbol === ticker.value))
+const position = computed(() => props.positions.find(item => item.symbol === ticker.value))
 const result = computed(() => position.value && quote(position.value, side.value, Number(units.value), props.cash))
 
 const save = () => {
@@ -33,7 +38,9 @@ const save = () => {
     <label>
       Asset
       <select v-model="ticker">
-        <option v-for="p in positions" :key="p.symbol" :value="p.symbol">{{ p.symbol }} · {{ p.name }}</option>
+        <option v-for="option in positions" :key="option.symbol" :value="option.symbol">
+          {{ option.symbol }} · {{ option.name }}
+        </option>
       </select>
     </label>
     <label>

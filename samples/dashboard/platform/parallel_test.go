@@ -27,6 +27,7 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 func TestOverviewLoaders(t *testing.T) {
 	const summary = `{"page":"Overview","positions":[{}],"assets":[{}],"balance":"$10","ranges":["1M"]}`
 	const trend = `{"range":"1M","samples":[10],"path":"M0 0","period":"past month"}`
+
 	for _, tc := range []struct {
 		name              string
 		status, elapsedMS int
@@ -46,6 +47,7 @@ func TestOverviewLoaders(t *testing.T) {
 				var summaries, charts atomic.Int32
 				old := http.DefaultTransport
 				defer func() { http.DefaultTransport = old }()
+
 				http.DefaultTransport = transport(func(r *http.Request) (*http.Response, error) {
 					var body string
 					switch r.URL.RequestURI() {
@@ -81,13 +83,16 @@ func TestOverviewLoaders(t *testing.T) {
 						t.Error("unexpected request", r.URL)
 						return nil, errors.New("unexpected request")
 					}
+
 					return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
 						Body: io.NopCloser(strings.NewReader(body))}, nil
 				})
+
 				client, err := data.NewClient("https://example.test", 3*time.Second)
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				var handler http.Handler
 				if tc.name == "sequential baseline" {
 					handler, err = dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.Portfolio, error) {
@@ -96,20 +101,24 @@ func TestOverviewLoaders(t *testing.T) {
 				} else {
 					handler, err = liveDashboard(client)
 				}
+
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				if tc.name == "parent cancellation" {
 					time.AfterFunc(5*time.Millisecond, cancel)
 				}
+
 				w := httptest.NewRecorder()
 				start := time.Now()
 				handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/?range=1M", nil))
 				if time.Since(start) != time.Duration(tc.elapsedMS)*time.Millisecond || summaries.Load() != 1 || charts.Load() != 1 {
 					t.Fatalf("elapsed %v, summaries %d, charts %d", time.Since(start), summaries.Load(), charts.Load())
 				}
+
 				body := w.Body.String()
 				if tc.status == 0 {
 					if body != "" {
@@ -120,12 +129,14 @@ func TestOverviewLoaders(t *testing.T) {
 				if w.Code != tc.status || strings.Contains(body, "private upstream error") {
 					t.Fatal("unexpected response", w.Code)
 				}
+
 				if tc.status != 200 {
 					if strings.Contains(body, "<script") {
 						t.Fatal("published a failed snapshot")
 					}
 					return
 				}
+
 				partial := tc.name != "chart first" && tc.name != "sequential baseline"
 				if !strings.Contains(body, "$10") || !strings.Contains(body, `"selectedRange":"1M"`) ||
 					strings.Contains(body, `"trend":null`) != partial || strings.Contains(body, "Retry chart") != partial ||

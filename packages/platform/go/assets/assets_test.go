@@ -29,6 +29,7 @@ func TestNegotiate(t *testing.T) {
 			t.Errorf("%q: got %q, want %q", tc.accept, got, tc.want)
 		}
 	}
+
 	plain := asset{}
 	if plain.negotiate([]string{"br, gzip"}) != "identity" || plain.negotiate([]string{"br, identity;q=0"}) != "" {
 		t.Error("unavailable encodings must not be selected")
@@ -44,10 +45,12 @@ func TestIndexedAssets(t *testing.T) {
 		"assets/view.js":    {Data: []byte("identity bytes")},
 		"assets/view.js.gz": {Data: []byte("encoded bytes")},
 	}
+
 	h, err := New(files)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, tc := range []struct {
 		method, path, encoding, byteRange string
 		status                            int

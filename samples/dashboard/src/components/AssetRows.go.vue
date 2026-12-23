@@ -4,7 +4,11 @@ import type { Asset } from '../core/portfolio.go'
 
 defineProps<{ items: Asset[] }>()
 const portfolio = usePortfolioStore()
-const emit = defineEmits<{ open: [symbol: string]; compare: [symbol: string] }>()
+
+const emit = defineEmits<{
+  open: [symbol: string]
+  compare: [symbol: string]
+}>()
 </script>
 
 <template>

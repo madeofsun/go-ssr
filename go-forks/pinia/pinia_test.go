@@ -35,8 +35,10 @@ func TestUse(t *testing.T) {
 			})}
 		})
 	}
+
 	pinia.Seed(&a, "counter", &state{Count: 7})
 	pinia.Seed(&a, "unused", &state{Count: 1})
+
 	first, second := use(&a), use(&a)
 	if first != second || factories != 0 || bindings != 1 || reads != 0 {
 		t.Fatal("expected a single seeded instance with a lazy getter")
@@ -44,10 +46,12 @@ func TestUse(t *testing.T) {
 	if first.doubled() != 14 || second.doubled() != 14 || reads != 1 {
 		t.Fatal("getter should be evaluated once per root")
 	}
+
 	other := use(&b)
 	if other.state == first.state || other.doubled() != 0 || reads != 2 || factories != 1 {
 		t.Fatal("state or getter cache leaked between roots")
 	}
+
 	raw, err := json.Marshal(a.State())
 	if err != nil || string(raw) != `{"counter":{"count":7}}` {
 		t.Fatalf("unexpected public state %s, %v", raw, err)
@@ -58,6 +62,7 @@ func TestInitialize(t *testing.T) {
 	var root pinia.Root
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
 	failed := errors.New("unavailable")
 	load := func() (*state, error) { return &state{Count: 1}, failed }
 	if got, err := pinia.Initialize(ctx, &root, "counter", load); got != nil || err != failed {
@@ -68,6 +73,7 @@ func TestInitialize(t *testing.T) {
 	}); got != nil || err != pinia.ErrRejected {
 		t.Fatalf("empty result returned %v, %v", got, err)
 	}
+
 	if got, err := pinia.Initialize(ctx, &root, "counter", func() (*state, error) {
 		cancel()
 		return &state{Count: 2}, nil
@@ -82,6 +88,7 @@ func TestInitialize(t *testing.T) {
 	if _, err := pinia.Initialize(ctx, &root, "counter", unexpected); err != context.Canceled {
 		t.Fatalf("expected cancellation before loading, got %v", err)
 	}
+
 	ctx = context.Background()
 	got, err := pinia.Initialize(ctx, &root, "counter", func() (*state, error) {
 		return &state{Count: 3}, nil
@@ -92,6 +99,7 @@ func TestInitialize(t *testing.T) {
 	if _, err := pinia.Initialize(ctx, &root, "counter", unexpected); err != pinia.ErrStarted {
 		t.Fatalf("duplicate initialization returned %v", err)
 	}
+
 	used := pinia.Use(&root, "counter", func() *state { return &state{} }, func(s *state) *state { return s })
 	if used != got || root.State()["counter"] != got {
 		t.Fatal("the successful result must be shared by rendering and hydration")
@@ -107,6 +115,7 @@ func TestFailedCaptureDiscardsFirstUses(t *testing.T) {
 	use := func(id string) *state {
 		return pinia.Use(&out.Pinia, id, func() *state { return &state{} }, func(s *state) *state { return s })
 	}
+
 	outer := use("outer")
 	out.Capture("panel", func(failed bool) {
 		if failed {
@@ -118,6 +127,7 @@ func TestFailedCaptureDiscardsFirstUses(t *testing.T) {
 			return false, errors.New("unavailable")
 		})
 	})
+
 	out.Capture("success", func(bool) { use("live") })
 	stores := out.Pinia.State()
 	if out.Err() != nil || len(stores) != 3 || stores["outer"] != outer || stores["fallback"] == nil || stores["live"] == nil {

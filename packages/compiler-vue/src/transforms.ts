@@ -1,7 +1,10 @@
 import { asyncModule } from '@go-ssr/compiler/core'
 import { MagicString } from 'vue/compiler-sfc'
 
-export type TransformResult = { code: string; map: ReturnType<MagicString['generateMap']> }
+export type TransformResult = {
+  code: string
+  map: ReturnType<MagicString['generateMap']>
+}
 
 // Only edit nodes accepted by the same pass that generates the Go function.
 // Keep the original TS bodies and source offsets for Vite's TS transform.
@@ -9,9 +12,9 @@ export const loaderEdits = (source, filename) => {
   const js = new MagicString(source)
   let prefix = '__vueGo'
   while (source.includes(prefix)) prefix += '_'
-  const ctx = prefix + 'Context',
-    bind = prefix + 'Bind',
-    routine = prefix + 'Routine'
+  const ctx = prefix + 'Context'
+  const bind = prefix + 'Bind'
+  const routine = prefix + 'Routine'
 
   return {
     loader(decl, fn, name) {
@@ -19,8 +22,11 @@ export const loaderEdits = (source, filename) => {
       const block = fn.body.type === 'BlockStatement'
       js.overwrite(decl.start, fn.body.start, `const ${name} = ${bind}(async (${args}) => ${block ? '' : '('}`)
       const end = block ? ');' : '));'
-      if (fn.body.end === decl.end) js.appendLeft(decl.end, end)
-      else js.overwrite(fn.body.end, decl.end, end)
+      if (fn.body.end === decl.end) {
+        js.appendLeft(decl.end, end)
+      } else {
+        js.overwrite(fn.body.end, decl.end, end)
+      }
     },
     middleware(fn) {
       const args = [ctx, ...fn.params.map(p => p.name)].join(', ')

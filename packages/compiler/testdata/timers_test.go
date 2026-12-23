@@ -35,10 +35,12 @@ func TestTimerScopes(t *testing.T) {
 		if err := TimedDelay(ctx, nil, 5); err != nil {
 			t.Fatal(err)
 		}
+
 		start := time.Now()
 		if err := TimedDelay(ctx, nil, 100); err != context.DeadlineExceeded || time.Since(start) != 20*time.Millisecond {
 			t.Fatal("child swallowed deadline", err, time.Since(start))
 		}
+
 		start = time.Now()
 		if err := GroupDeadline(ctx, nil); err != context.DeadlineExceeded || time.Since(start) != 10*time.Millisecond {
 			t.Fatal("group deadline", err, time.Since(start))
@@ -58,8 +60,10 @@ func TestTimedQuery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		old := http.DefaultTransport
 		defer func() { http.DefaultTransport = old }()
+
 		cleanups = 0
 		calls := 0
 		failure := errors.New("original failure")
@@ -72,9 +76,11 @@ func TestTimedQuery(t *testing.T) {
 			case "fail":
 				return nil, failure
 			}
+
 			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
 				Body: io.NopCloser(strings.NewReader(`{"name":"ok"}`))}, nil
 		})
+
 		root := t.Context()
 		if got, err := Bounded(root, client, 0, "never"); err != nil || got != nil || calls != 0 {
 			t.Fatal("zero deadline", got, err, calls)
@@ -88,6 +94,7 @@ func TestTimedQuery(t *testing.T) {
 		if _, err := Bounded(root, client, 10, "fail"); !errors.Is(err, failure) {
 			t.Fatal("lost transport error", err)
 		}
+
 		ctx, cancel := context.WithCancel(root)
 		time.AfterFunc(time.Millisecond, cancel)
 		if _, err := Bounded(ctx, client, 10, "blocked"); !errors.Is(err, context.Canceled) || cleanups != 2 {

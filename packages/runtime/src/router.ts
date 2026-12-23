@@ -10,7 +10,12 @@ export type RouteLocation = {
   readonly query: Values
 }
 
-type Destination = string | { name: string; params?: Record<string, string | readonly string[] | undefined> }
+type NamedDestination = {
+  name: string
+  params?: Record<string, string | readonly string[] | undefined>
+}
+
+type Destination = string | NamedDestination
 type Result = void | boolean | Destination
 export type Middleware = (to: RouteLocation, from: RouteLocation | undefined) => Promise<Result>
 
@@ -73,6 +78,12 @@ const checkTarget = (path: string) => {
   }
 }
 
+const maxRedirects = 10
+
+const checkRedirect = (seen: Set<string>, path: string) => {
+  if (seen.has(path) || seen.size > maxRedirects) throw new Error('Redirect loop or too many redirects')
+}
+
 // Install one guard per router, before installing the router on the Vue app.
 // The original redirectedFrom object identifies a chain across beforeEach calls.
 export const createNavigationGuard = ({ app, globals, resolve, signal }: GuardOptions) => {
@@ -81,13 +92,14 @@ export const createNavigationGuard = ({ app, globals, resolve, signal }: GuardOp
 
   return async (to: Route, from: Route): Promise<string | false | undefined> => {
     pending?.cancel()
-    const ctx = (pending = Routine.createContext({ signal, app }))
+    const ctx = Routine.createContext({ signal, app })
+    pending = ctx
 
     try {
       const first = to.redirectedFrom ?? to
       const seen = chains.get(first) ?? new Set()
       const target = location(to)
-      if (seen.has(target.fullPath) || seen.size > 10) throw new Error('Redirect loop or too many redirects')
+      checkRedirect(seen, target.fullPath)
       seen.add(target.fullPath)
 
       const previous = from.matched.length ? location(from) : undefined
@@ -102,7 +114,7 @@ export const createNavigationGuard = ({ app, globals, resolve, signal }: GuardOp
         const dest = resolve(result as Destination)
         checkTarget(dest.fullPath)
         if (!dest.matched.length) throw new Error('Unknown redirect destination')
-        if (seen.has(dest.fullPath) || seen.size > 10) throw new Error('Redirect loop or too many redirects')
+        checkRedirect(seen, dest.fullPath)
         chains.set(first, seen)
         return dest.fullPath
       }

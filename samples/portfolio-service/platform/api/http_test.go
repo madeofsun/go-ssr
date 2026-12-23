@@ -16,6 +16,7 @@ func TestIndependentQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, tc := range []struct {
 		method, path string
 		status       int
@@ -39,10 +40,12 @@ func TestIndependentQueries(t *testing.T) {
 		if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "application/json" {
 			t.Fatal(w.Header())
 		}
+
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(w.Body.Bytes(), &fields); err != nil {
 			t.Fatal(err)
 		}
+
 		if req.URL.Path == core.LoadSummaryPath {
 			if string(fields["page"]) != `"Holdings"` || fields["positions"] == nil || fields["trend"] != nil {
 				t.Fatal("expected a summary without chart data")
@@ -58,6 +61,7 @@ func TestService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, tc := range []struct {
 		method, path string
 		code         int
@@ -77,6 +81,7 @@ func TestService(t *testing.T) {
 		if tc.code != 200 {
 			continue
 		}
+
 		var p core.Portfolio
 		if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil {
 			t.Fatal(err)

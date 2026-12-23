@@ -32,6 +32,26 @@ const titles: Record<string, string> = {
   profile: 'Personal account',
   search: 'Search assets',
 }
+
+const saveTrade = (order: Order) => {
+  emit('trade', order)
+  dialog.value = ''
+}
+
+const selectFilter = (group: string) => {
+  emit('filter', group)
+  dialog.value = ''
+}
+
+const exportHoldings = () => {
+  emit('exportHoldings')
+  dialog.value = ''
+}
+
+const togglePrivacy = () => {
+  emit('privacy')
+  dialog.value = ''
+}
 </script>
 
 <template>
@@ -50,10 +70,7 @@ const titles: Record<string, string> = {
         :positions="portfolio.positions"
         :cash="portfolio.cash"
         :hidden="portfolio.hidden"
-        @save="
-          emit('trade', $event);
-          dialog = ''
-        "
+        @save="saveTrade"
       />
       <AssetDetails
         v-else-if="dialog === 'asset' && position"
@@ -64,9 +81,9 @@ const titles: Record<string, string> = {
       />
       <p v-else-if="dialog === 'unavailable'">This asset is no longer available.</p>
       <template v-else-if="dialog === 'allocation'">
-        <div v-for="s in portfolio.segments" :key="s.name" class="choice">
-          <i :style="{ background: s.color }"></i>{{ s.name }} · {{ s.share }}
-          <strong>{{ portfolio.hidden ? '•••' : s.value }}</strong>
+        <div v-for="segment in portfolio.segments" :key="segment.name" class="choice">
+          <i :style="{ background: segment.color }"></i>{{ segment.name }} · {{ segment.share }}
+          <strong>{{ portfolio.hidden ? '•••' : segment.value }}</strong>
         </div>
       </template>
       <template v-else-if="dialog === 'filter'">
@@ -74,10 +91,7 @@ const titles: Record<string, string> = {
           v-for="group in ['All', 'Stocks', 'ETFs', 'Crypto']"
           :key="group"
           class="choice"
-          @click="
-            emit('filter', group);
-            dialog = ''
-          "
+          @click="selectFilter(group)"
         >
           {{ group }}<strong v-if="portfolio.filter === group">✓</strong>
         </button>
@@ -85,27 +99,12 @@ const titles: Record<string, string> = {
       <template v-else-if="dialog === 'notifications'">
         <p>June 30, 2025</p>
         <p>Your June portfolio summary is ready. Download a CSV of your holdings to review the month.</p>
-        <VBtn
-          class="primary-btn"
-          variant="flat"
-          @click="
-            emit('exportHoldings');
-            dialog = ''
-          "
-          >Download holdings</VBtn
-        >
+        <VBtn class="primary-btn" variant="flat" @click="exportHoldings">Download holdings</VBtn>
       </template>
       <template v-else-if="dialog === 'profile'">
         <div class="choice"><VAvatar class="person">JD</VAvatar>Jamie Davis</div>
         <p>Personal demo portfolio · USD</p>
-        <VBtn
-          class="primary-btn"
-          variant="flat"
-          @click="
-            emit('privacy');
-            dialog = ''
-          "
-        >
+        <VBtn class="primary-btn" variant="flat" @click="togglePrivacy">
           {{ portfolio.hidden ? 'Show' : 'Hide' }} balances
         </VBtn>
       </template>

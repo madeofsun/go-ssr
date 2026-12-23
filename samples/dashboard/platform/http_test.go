@@ -23,6 +23,7 @@ func TestIsolatedDashboardRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var demo struct {
 		State  core.Portfolio
 		Trends map[string]*core.Trend
@@ -30,6 +31,7 @@ func TestIsolatedDashboardRequests(t *testing.T) {
 	if err := json.Unmarshal(raw, &demo); err != nil {
 		t.Fatal(err)
 	}
+
 	handler, err := dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.Portfolio, error) {
 		state := demo.State
 		state.Trend = demo.Trends[q.Range]
@@ -40,6 +42,7 @@ func TestIsolatedDashboardRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, test := range []struct{ path, page, period, filter string }{
 		{"/", "Overview", "6M", "All"},
 		{"/holdings?range=1M&filter=ETFs", "Holdings", "1M", "ETFs"},
@@ -73,14 +76,17 @@ func TestSummaryOnlyAndLegacySnapshot(t *testing.T) {
 		w.Write([]byte(`{"page":"Holdings","positions":[{"symbol":"A"}],"assets":[{"symbol":"A","name":"</script><script>oops()"}],"trend":{"range":"1M","samples":[1]},"internalSecret":"private-only"}`))
 	}))
 	defer upstream.Close()
+
 	client, err := data.NewClient(upstream.URL, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	h, err := liveDashboard(client)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, tc := range []struct {
 		path   string
 		status int
@@ -112,6 +118,7 @@ func TestBrowserQueryIsolation(t *testing.T) {
 			t.Error("forwarded browser credentials")
 		}
 		w.Header().Set("Content-Type", "application/json")
+
 		switch r.URL.RequestURI() {
 		case "/api/portfolio/summary?page=Holdings":
 			w.Write([]byte(`{"page":"Holdings","positions":[{}],"assets":[{}],"private":1}`))
@@ -125,14 +132,17 @@ func TestBrowserQueryIsolation(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
+
 	client, err := data.NewClient(upstream.URL, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	h, err := liveDashboard(client)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, tc := range []struct {
 		path          string
 		status, calls int
@@ -175,6 +185,7 @@ func TestServiceErrors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		cancel()

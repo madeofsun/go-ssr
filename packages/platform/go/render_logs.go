@@ -34,6 +34,7 @@ func networkTime(requests []data.Request, from, until time.Time) time.Duration {
 			from = req.End
 		}
 	}
+
 	return elapsed
 }
 
@@ -67,11 +68,15 @@ func (a *accessLog) summary(r *http.Request) requestLog {
 	}
 
 	summary := requestLog{
-		Method: r.Method, Path: r.URL.EscapedPath(),
-		Total: total.String(), Render: renderTime, Network: network.String(),
+		Method:       r.Method,
+		Path:         r.URL.EscapedPath(),
+		Total:        total.String(),
+		Render:       renderTime,
+		Network:      network.String(),
 		Housekeeping: (total - render - network).String(),
 		Requests:     make([]upstreamLog, len(requests)),
 	}
+
 	for i, req := range requests {
 		summary.Requests[i] = upstreamLog{req.Path, req.Status, req.End.Sub(req.Start).String()}
 	}

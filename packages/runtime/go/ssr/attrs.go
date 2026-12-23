@@ -31,6 +31,7 @@ func SVGAttrs(attrs Attrs) Attrs {
 			result[i].Name = a.Original
 		}
 	}
+
 	if result != nil {
 		return result
 	}
@@ -67,6 +68,7 @@ next:
 			if prev.Name != attr.Name {
 				continue
 			}
+
 			switch attr.Name {
 			case "class":
 				if prev.Value != attr.Value {
@@ -75,11 +77,14 @@ next:
 			case "style":
 				attr.Style = MergeStyle(prev.Style, attr.Style)
 			}
+
 			result[i] = attr
 			continue next
 		}
+
 		result = append(result, attr)
 	}
+
 	return result
 }
 
@@ -88,6 +93,7 @@ func (b *Buffer) Attrs(attrs Attrs) {
 		if a.Omit {
 			continue
 		}
+
 		switch a.Name {
 		case "class":
 			b.Attr(a.Name, a.Value)
@@ -109,6 +115,7 @@ func ClassIf(name string, enabled bool) string {
 func Classes(parts ...string) string {
 	var first string
 	size := 0
+
 	for _, part := range parts {
 		if s := ClassString(part); s != "" {
 			if first == "" {
@@ -119,11 +126,14 @@ func Classes(parts ...string) string {
 			size += len(s)
 		}
 	}
+
 	if size == len(first) {
 		return first
 	}
+
 	var result strings.Builder
 	result.Grow(size)
+
 	for _, part := range parts {
 		if s := ClassString(part); s != "" {
 			if result.Len() != 0 {
@@ -132,11 +142,13 @@ func Classes(parts ...string) string {
 			result.WriteString(s)
 		}
 	}
+
 	return result.String()
 }
 
 // CSS keys are merged before camelCase is converted to kebab-case.
 type Style []Property
+
 type Property struct {
 	Name, Value string
 	Omit        bool
@@ -157,6 +169,7 @@ func MergeStyle(groups ...Style) Style {
 	for _, group := range groups {
 		size += len(group)
 	}
+
 	result := make(Style, 0, size)
 	for _, group := range groups {
 		for _, p := range group {
@@ -175,12 +188,15 @@ func ParseStyle(css string) Style {
 		if !ok {
 			break
 		}
+
 		_, after, ok := strings.Cut(rest, "*/")
 		if !ok {
 			break
 		}
+
 		css = before + after
 	}
+
 	start, depth := 0, 0
 	for i := 0; i <= len(css); i++ {
 		if i < len(css) {
@@ -192,16 +208,20 @@ func ParseStyle(css string) Style {
 					depth--
 				}
 			}
+
 			if css[i] != ';' || depth > 0 {
 				continue
 			}
 		}
+
 		key, value, ok := strings.Cut(css[start:i], ":")
 		if ok && value != "" {
 			result.set(Property{Name: strings.TrimSpace(key), Value: strings.TrimSpace(value)})
 		}
+
 		start = i + 1
 	}
+
 	return result
 }
 
@@ -224,17 +244,20 @@ func (s Style) String() string {
 			size += len(p.Name) + len(p.Value) + 2
 		}
 	}
+
 	b.Grow(size)
 	for _, p := range s {
 		if p.Omit {
 			continue
 		}
+
 		if strings.HasPrefix(p.Name, "--") {
 			b.WriteString(p.Name)
 		} else {
 			if vendorProperty(p.Name) {
 				b.WriteByte('-')
 			}
+
 			for i, r := range p.Name {
 				if r >= 'A' && r <= 'Z' {
 					if i > 0 && p.Name[i-1] != '-' {
@@ -245,10 +268,12 @@ func (s Style) String() string {
 				b.WriteRune(r)
 			}
 		}
+
 		b.WriteByte(':')
 		b.WriteString(p.Value)
 		b.WriteByte(';')
 	}
+
 	return b.String()
 }
 

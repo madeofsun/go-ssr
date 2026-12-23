@@ -9,8 +9,9 @@ export const storeMember = (store, key, node) => {
 
 const readBinding = (binding, node) => {
   if (binding.ref) throw new Error(`Read ${node.name}.value in setup`)
-  if (binding.type === 'capturedStore')
+  if (binding.type === 'capturedStore') {
     throw failure(node, 'Read Pinia before starting a concurrent task and capture the data instead.')
+  }
   if (binding.store) throw failure(node, 'Read a named Pinia state field or getter. A store is not a data record.')
   if (binding.type === 'storeFactory') throw failure(node, 'Call the Pinia store factory directly in setup.')
   binding.used = true

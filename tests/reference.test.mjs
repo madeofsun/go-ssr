@@ -18,6 +18,7 @@ test('the reference preview normalizes arrays and sends only public fields', asy
   assert.deepEqual(publicState({ books: [{ author: null, rating: null }] }), {
     books: [{ id: '', title: '', read: false }],
   })
+
   const book = { id: '1', title: 'Title', read: false, rating: 0, author: '' }
   const server = referenceServer(() => ({ private: 'private-marker', books: [{ ...book, secret: 'private-marker' }] }))
   t.after(() => server.close())
@@ -25,6 +26,7 @@ test('the reference preview normalizes arrays and sends only public fields', asy
   await once(server, 'listening')
   const response = await fetch(`http://127.0.0.1:${server.address().port}/`)
   assert.equal(response.status, 200)
+
   const html = await response.text()
   assert.doesNotMatch(html, /private-marker/)
   assert.deepEqual(JSON.parse(html.match(/id="state">([^<]+)</)[1]), { books: [book] })
@@ -37,6 +39,7 @@ test('production builds isolate the browser widget and the server renderer', () 
     .map(name => readFileSync(new URL(name, assets), 'utf8'))
     .join('\n')
   const server = readFileSync(new URL('../samples/playground/dist/server/entry-server.js', import.meta.url), 'utf8')
+
   assert.match(client, /window\.print/)
   assert.doesNotMatch(client, /vue\/server-renderer/)
   assert.match(server, /vue\/server-renderer/)

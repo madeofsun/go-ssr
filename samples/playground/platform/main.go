@@ -26,16 +26,19 @@ func playground() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	type shelf struct {
 		state   core.ReadingList
 		payload platform.State
 	}
+
 	shelves := make(map[string]shelf, len(names))
 	for _, file := range names {
 		data, err := fixtures.Files.ReadFile(file)
 		if err != nil {
 			return nil, err
 		}
+
 		var state core.ReadingList
 		if err := ssr.UnmarshalFresh(data, &state); err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
@@ -46,6 +49,7 @@ func playground() (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		name := strings.TrimSuffix(path.Base(file), ".json")
 		shelves[name] = shelf{state, payload}
 	}

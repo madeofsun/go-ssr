@@ -45,6 +45,7 @@ func (b *Buffer) Teleport(target string, disabled bool, render func()) {
 	if b.targets == nil {
 		b.targets = make(map[string][]string)
 	}
+
 	index := len(b.targets[target])
 	b.targets[target] = append(b.targets[target], "")
 	var part strings.Builder
@@ -59,6 +60,7 @@ func (b *Buffer) Teleport(target string, disabled bool, render func()) {
 		render()
 		b.redirect, b.slotState = previous, state
 	}
+
 	part.WriteString("<!--teleport anchor-->")
 	b.targets[target][index] = part.String()
 	b.slotMarker("<!--teleport end-->")
@@ -96,10 +98,12 @@ func (b *Buffer) Text(s string) {
 		default:
 			continue
 		}
+
 		b.WriteString(s[start:i])
 		b.WriteString(entity)
 		start = i + 1
 	}
+
 	b.WriteString(s[start:])
 }
 

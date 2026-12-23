@@ -6,17 +6,18 @@ export const isRecordDeclaration = <T extends { type: string }>(
   return node.type === 'TSTypeAliasDeclaration' || node.type === 'TSInterfaceDeclaration'
 }
 
+type RecordField = {
+  field: string
+  type: string
+}
+
 // The generated struct is the public JSON shape. Only optional properties get
 // omitempty, so an explicit zero or empty list survives the round trip.
-export const recordCode = (
-  name: string,
-  fields: Record<string, { field: string; type: string }>,
-  imports: Set<string>,
-) => {
-  const struct: string[] = [],
-    arrays: string[] = [],
-    checks: string[] = [],
-    encode: string[] = []
+export const recordCode = (name: string, fields: Record<string, RecordField>, imports: Set<string>) => {
+  const struct: string[] = []
+  const arrays: string[] = []
+  const checks: string[] = []
+  const encode: string[] = []
   let scalarOnly = true
 
   for (const [key, { field, type }] of Object.entries(fields)) {
@@ -57,11 +58,13 @@ ${struct.join('\n')}
     `type plain ${name}`,
     'var next plain',
   ]
-  if (arrays.length)
+  if (arrays.length) {
     decode.push(`in := struct {
 *plain
 ${arrays.join('\n')}
 }{plain: &next}`)
+  }
+
   decode.push(
     `if err := json.Unmarshal(data, &${arrays.length ? 'in' : 'next'}); err != nil { return err }`,
     ...checks,

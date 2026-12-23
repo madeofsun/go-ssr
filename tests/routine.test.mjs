@@ -8,9 +8,9 @@ import { bindQuery, Routine } from '@go-ssr/runtime/async'
 test('parallel joins siblings before reporting even a falsy first failure', async () => {
   const parent = Routine.createContext()
   const release = Promise.withResolvers()
-  let sibling,
-    cleaned = false,
-    settled = false
+  let sibling
+  let cleaned = false
+  let settled = false
   const group = Routine.parallel(parent, {
     first: async () => {
       throw undefined
@@ -25,9 +25,11 @@ test('parallel joins siblings before reporting even a falsy first failure', asyn
     settled = true
   })
   await new Promise(resolve => setImmediate(resolve))
+
   assert.equal(sibling.cancelled, true)
   assert.equal(parent.cancelled, false)
   assert.equal(settled, false)
+
   release.resolve()
   await assert.rejects(group, error => error === undefined)
   assert.equal(cleaned, true)
@@ -48,6 +50,7 @@ test('successful groups close their own scope and preserve key order', async () 
       return false
     },
   })
+
   assert.deepEqual(Object.keys(result), ['z', 'a'])
   assert.deepEqual(result, { z: 0, a: false })
   assert.equal(scope.cancelled, true)
@@ -66,6 +69,7 @@ test('parent cancellation stops parallel work even if a callback recovers', asyn
     }),
     { name: 'AbortError' },
   )
+
   let started = false
   await assert.rejects(
     Routine.parallel(root, {
@@ -95,11 +99,14 @@ test('sleep observes cancellation and releases its timer and abort listener', as
   t.mock.timers.tick(24)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(finished, false)
+
   t.mock.timers.tick(1)
   await pending
   assert.equal(getEventListeners(signal, 'abort').length, 0)
+
   const long = Routine.sleep(root, 2147483647)
   root.cancel()
+
   await assert.rejects(long, { name: 'AbortError' })
   assert.equal(clear.mock.callCount(), 1)
   assert.equal(getEventListeners(signal, 'abort').length, 0)
@@ -124,9 +131,11 @@ test('timeouts wait for cleanup and keep the first cancellation reason', async t
   }).finally(() => trace.push('finished'))
   t.mock.timers.tick(10)
   await new Promise(resolve => setImmediate(resolve))
+
   assert.deepEqual(trace, ['TimeoutError'])
   assert.equal(root.cancelled, false)
   release.resolve()
+
   await assert.rejects(pending, { name: 'TimeoutError' })
   assert.deepEqual(trace, ['TimeoutError', 'cleaned', 'finished'])
   const nested = Routine.withTimeout(root, 5, async child =>
@@ -134,6 +143,7 @@ test('timeouts wait for cleanup and keep the first cancellation reason', async t
   )
   t.mock.timers.tick(5)
   await assert.rejects(nested, { name: 'TimeoutError' })
+
   const cancelled = Routine.withTimeout(root, 50, async child => {
     try {
       await Routine.sleep(child, 500)
@@ -150,6 +160,7 @@ test('timeouts close on success and failure and reject invalid durations before 
   const clear = t.mock.method(globalThis, 'clearTimeout')
   const root = Routine.createContext()
   let scope
+
   assert.equal(
     await Routine.withTimeout(root, 100, async child => {
       scope = child
@@ -158,6 +169,7 @@ test('timeouts close on success and failure and reject invalid durations before 
     42,
   )
   assert.equal(scope.cancelled, true)
+
   const failure = new Error('original')
   await assert.rejects(
     Routine.withTimeout(root, 50, async () => {
@@ -166,6 +178,7 @@ test('timeouts close on success and failure and reject invalid durations before 
     e => e === failure,
   )
   assert.equal(clear.mock.callCount(), 2)
+
   let started = false
   const task = async () => {
     started = true
@@ -175,8 +188,10 @@ test('timeouts close on success and failure and reject invalid durations before 
     await assert.rejects(Routine.sleep(root, ms), RangeError)
     await assert.rejects(Routine.withTimeout(root, ms, task), RangeError)
   }
+
   await assert.rejects(Routine.withTimeout(root, 0, task), { name: 'TimeoutError' })
   root.cancel()
+
   await assert.rejects(Routine.withTimeout(root, 0, task), { name: 'AbortError' })
   await assert.rejects(Routine.withTimeout(5, task), /compiled shared loader/)
   await assert.rejects(Routine.sleep(5), /compiled shared loader/)

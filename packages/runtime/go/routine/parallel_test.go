@@ -9,6 +9,7 @@ import (
 func TestFailureWaitsForSiblingCleanup(t *testing.T) {
 	parent := t.Context()
 	started := make(chan struct{})
+
 	failure := errors.New("original failure")
 	var cleaned bool
 	err := Parallel(parent, func(ctx context.Context) error {
@@ -31,6 +32,7 @@ func TestFailureWaitsForSiblingCleanup(t *testing.T) {
 func TestGroupLifetime(t *testing.T) {
 	parent, cancel := context.WithCancel(t.Context())
 	defer cancel()
+
 	var child context.Context
 	err := Parallel(parent, func(ctx context.Context) error {
 		child = ctx
@@ -39,6 +41,7 @@ func TestGroupLifetime(t *testing.T) {
 	if err != nil || child.Err() != context.Canceled || parent.Err() != nil {
 		t.Fatalf("error %v, child %v, parent %v", err, child.Err(), parent.Err())
 	}
+
 	err = Parallel(parent, func(ctx context.Context) error {
 		cancel()
 		<-ctx.Done()
@@ -47,6 +50,7 @@ func TestGroupLifetime(t *testing.T) {
 	if err != context.Canceled {
 		t.Fatalf("expected parent cancellation, got %v", err)
 	}
+
 	err = Parallel(parent, func(context.Context) error {
 		t.Error("started after cancellation")
 		return nil
@@ -65,6 +69,7 @@ func BenchmarkDashboardScopes(b *testing.B) {
 	b.Run("sequential", func(b *testing.B) {
 		ctx := b.Context()
 		b.ReportAllocs()
+
 		for b.Loop() {
 			if err := summary(ctx); err != nil {
 				b.Fatal(err)
@@ -74,6 +79,7 @@ func BenchmarkDashboardScopes(b *testing.B) {
 			}
 		}
 	})
+
 	b.Run("parallel", func(b *testing.B) {
 		ctx := b.Context()
 		b.ReportAllocs()

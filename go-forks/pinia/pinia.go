@@ -61,6 +61,7 @@ func Initialize[S any](ctx context.Context, r *Root, id string, load func() (*S,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	state, err := load()
 	if cancelled := ctx.Err(); cancelled != nil {
 		return nil, cancelled
@@ -85,6 +86,7 @@ func Use[S, T any](r *Root, id string, initial func() *S, bind func(*S) *T) *T {
 	if !r.navigating {
 		r.rendering = true
 	}
+
 	e := r.stores[id]
 	if e.instance != nil {
 		return e.instance.(*T)
@@ -92,6 +94,7 @@ func Use[S, T any](r *Root, id string, initial func() *S, bind func(*S) *T) *T {
 	if e.state == nil {
 		e.state = initial()
 	}
+
 	store := bind(e.state.(*S))
 	e.instance = store
 	e.used = true

@@ -29,7 +29,12 @@ export const bindLoader = <Args extends unknown[], T>(
   return entry
 }
 
-const createContext = ({ signal: parent, app }: { signal?: AbortSignal; app?: object } = {}): RoutineController => {
+type ContextOptions = {
+  signal?: AbortSignal
+  app?: object
+}
+
+const createContext = ({ signal: parent, app }: ContextOptions = {}): RoutineController => {
   return makeContext(parent, new AbortController(), app)
 }
 
@@ -47,12 +52,15 @@ const makeContext = (parent: AbortSignal | undefined, owner: AbortController, ap
   })
 }
 
+// Match the signed 32-bit delay accepted by browser timers and the Go runtime.
+const maxTimerMs = 2 ** 31 - 1
+
 const timerSignal = (ctx: Context, ms: number) => {
   const active = ctx?.[signal]
   if (!active) throw new TypeError('Routine timers require a compiled shared loader')
   active.throwIfAborted()
-  if (!Number.isInteger(ms) || ms < 0 || ms > 2147483647) {
-    throw new RangeError('Expected integer milliseconds from 0 to 2147483647')
+  if (!Number.isInteger(ms) || ms < 0 || ms > maxTimerMs) {
+    throw new RangeError(`Expected integer milliseconds from 0 to ${maxTimerMs}`)
   }
   return active
 }
@@ -126,8 +134,8 @@ const parallel = async (parent: Context, tasks: Record<string, (child: RoutineCo
   active.throwIfAborted()
 
   const child = createContext({ signal: active, app: parent.app })
-  let failed = false,
-    failure: unknown
+  let failed = false
+  let failure: unknown
 
   try {
     // Each wrapper settles successfully so Promise.all joins even siblings
@@ -153,8 +161,7 @@ const parallel = async (parent: Context, tasks: Record<string, (child: RoutineCo
   }
 }
 
-// Keep the iteration 8 browser query API. Compiled calls always get their
-// signal from the enclosing routine, never from a user-supplied argument.
+// Direct browser calls can supply a signal. Compiled calls inherit the routine's signal.
 export const bindQuery = <Input, Output>(load: (params: Input, signal?: AbortSignal) => Promise<Output>) => {
   return bindLoader((ctx, params) => load(params, ctx[signal]), load)
 }

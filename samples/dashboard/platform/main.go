@@ -28,6 +28,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
 	handler, err := liveDashboard(client)
 	if err != nil {
 		log.Fatal(err)

@@ -30,16 +30,19 @@ func (b *Buffer) RootAttrs(attrs Attrs, s Scope) {
 		b.Attrs(s.Apply(attrs))
 		return
 	}
+
 	for _, a := range attrs {
 		if strings.HasPrefix(a.Name, "data-v-") {
 			b.Attrs(s.Apply(attrs))
 			return
 		}
 	}
+
 	b.Attrs(attrs)
 	if s.Owner != "" {
 		b.WriteByte(' ')
 		b.WriteString(s.Owner)
 	}
+
 	b.WriteString(s.Slotted)
 }

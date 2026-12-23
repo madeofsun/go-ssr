@@ -32,6 +32,7 @@ func run() error {
 		return err
 	}
 	defer store.Close()
+
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err

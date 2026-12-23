@@ -68,6 +68,7 @@ export const forms = (value, imports) => {
     ) {
       throw new Error('Unsupported merged form binding')
     }
+
     return `ssr.ModelAttrs(${inputs(assign.right)}, ${model(value(helper.arguments[1]))})`
   }
 

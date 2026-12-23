@@ -51,6 +51,7 @@ test('even an AbortError reaches the app handler when setup is still active', as
   const failure = new DOMException('External abort', 'AbortError')
   pending.reject(failure)
   await new Promise(resolve => setImmediate(resolve))
+
   assert.equal(errors.length, 1)
   assert.equal(errors[0], failure)
 })
@@ -77,8 +78,12 @@ test('async parent completion order cannot swap nested setup results across inst
       async setup() {
         const load = useSetup('row')
         const name = await load('name')
-        if (name === 'first') await gate.promise
-        else gate.resolve()
+        if (name === 'first') {
+          await gate.promise
+        } else {
+          gate.resolve()
+        }
+
         return () => h('div', [name, h(Cell)])
       },
     }

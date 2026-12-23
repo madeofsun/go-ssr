@@ -15,9 +15,11 @@ test('matrix requires an explicit classification and unique executable evidence'
   const templates = [{ name: 'Example' }]
   const draft = refresh(cases, '')
   assert.throws(() => checkMatrix(templates, draft), /Unreviewed case/)
+
   const passing = 'Passing | `Example`'
   const pending = 'Review | Needs classification'
   const matrix = draft.replace(pending, passing).replace(pending, 'Unsupported | Missing feature')
+
   assert.deepEqual(checkMatrix(templates, matrix), { Passing: 1, Unsupported: 1, Excluded: 0 })
   assert.throws(() => checkMatrix([], matrix), /Unknown local test/)
   assert.throws(() => checkMatrix(templates, draft.replaceAll(pending, passing)), /mapped twice/)
@@ -54,10 +56,12 @@ test('inventory skips only Node stream modes and reopens changed specs even when
     cases.map(c => c.title),
     ['compile', 'renderToString › render', 'renderToWebStream › render'],
   )
+
   const matrix = refresh(cases, '').replaceAll('Review | Needs classification', 'Excluded | Test example')
   assert.equal(refresh(cases, matrix), matrix)
   spec('compiler-ssr', "it('compile', () => { expect(1).toBe(1) })")
   const changed = refresh(discover(root), matrix)
+
   assert.match(changed, /compile` \| Review/)
   assert.throws(() => checkMatrix([], changed), /Unreviewed case/)
   spec(
@@ -71,6 +75,7 @@ test('inventory skips only Node stream modes and reopens changed specs even when
     })
   `,
   )
+
   assert.deepEqual(
     discover(root)
       .filter(c => c.path.startsWith('compiler-'))
@@ -82,6 +87,7 @@ test('inventory skips only Node stream modes and reopens changed specs even when
       'watch › cleanup',
     ],
   )
+
   spec('compiler-ssr', "test.each([])('compile', () => {})")
   assert.throws(() => discover(root), /Review test format/)
 })

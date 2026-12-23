@@ -16,8 +16,10 @@ export const publicState = ({ books = [] }: { books?: readonly BookInput[] }): R
         (read != null && typeof read !== 'boolean') ||
         (author != null && typeof author !== 'string') ||
         (rating != null && typeof rating !== 'number')
-      )
+      ) {
         throw new TypeError('Invalid book field')
+      }
+
       return {
         id: id ?? '',
         title: title ?? '',

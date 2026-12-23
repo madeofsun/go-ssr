@@ -31,6 +31,7 @@ func TestPageStateAndTeleports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	state, err := PublicState("</script><script>unsafe()")
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +49,7 @@ func TestPageStateAndTeleports(t *testing.T) {
 	if w.Code != 404 || strings.Contains(body, "<script>unsafe") || !strings.Contains(body, `\u003c/script\u003e`) {
 		t.Fatalf("unexpected public state: %d %s", w.Code, body)
 	}
+
 	for _, part := range []string{`id="pinia-state">{}</script>`, "<main><!--app-state-->", "<aside><!--teleport start anchor-->first", "<footer><!--teleport start anchor-->second"} {
 		if !strings.Contains(body, part) {
 			t.Errorf("missing %q in %s", part, body)
@@ -60,6 +62,7 @@ func TestMissingTeleportDoesNotPublishPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	w := httptest.NewRecorder()
 	page := Page{shell: shell, w: w, r: httptest.NewRequest("GET", "/", nil), Status: http.StatusOK}
 	page.Render(func(out *ssr.Buffer) {

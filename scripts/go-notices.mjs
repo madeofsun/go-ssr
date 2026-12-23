@@ -43,8 +43,9 @@ const output = 'internal/notices/NOTICES.txt'
 const heading = 'go-ssr example binaries — licenses and notices\n\n'
 const source = heading + [...groups].map(([text, names]) => names.join('\n') + '\n\n' + text + '\n').join('\n\n')
 if (process.argv.includes('--check')) {
-  if (readFileSync(output, 'utf8') !== source)
+  if (readFileSync(output, 'utf8') !== source) {
     throw new Error('Go notices changed. Run npm run generate:notices and review the diff.')
+  }
 } else {
   writeFileSync(output, source)
 }

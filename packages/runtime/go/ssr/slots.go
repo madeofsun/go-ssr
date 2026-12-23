@@ -47,6 +47,7 @@ func (b *Buffer) Slot(content func(string), scopeID string, fallback func()) {
 		if scopeID != "" {
 			scopeID = " " + scopeID
 		}
+
 		content(scopeID)
 		if b.checking {
 			b.markers = b.markers[:start]
@@ -55,6 +56,7 @@ func (b *Buffer) Slot(content func(string), scopeID string, fallback func()) {
 			fallback = nil
 		}
 	}
+
 	if fallback != nil {
 		fallback()
 	}
@@ -108,6 +110,7 @@ func commentsOnly(s string) bool {
 	if !strings.HasSuffix(s, "-->") || !strings.HasPrefix(s, "<!--") {
 		return false
 	}
+
 	for strings.HasPrefix(s, "<!--") {
 		_, rest, found := strings.Cut(s[4:], "-->")
 		if !found {
@@ -115,6 +118,7 @@ func commentsOnly(s string) bool {
 		}
 		s = strings.TrimSpace(rest)
 	}
+
 	return s == ""
 }
 
@@ -143,9 +147,11 @@ func (b *Buffer) TransitionSlot(content func(string), scopeID string, fallback f
 		}
 		return
 	}
+
 	if scopeID != "" {
 		scopeID = " " + scopeID
 	}
+
 	previous, state := b.redirect, b.slotState
 	var part strings.Builder
 	b.redirect, b.slotState = &part, slotState{}
@@ -158,6 +164,7 @@ func (b *Buffer) TransitionSlot(content func(string), scopeID string, fallback f
 			s = EmptyComment
 		}
 	}
+
 	b.SlotText(s)
 }
 

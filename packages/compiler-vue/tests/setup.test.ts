@@ -46,6 +46,7 @@ test('setup values are per render, refs unwrap in templates and computed values 
   `,
     '<p>{{ title("List ") }} / {{ label }} / {{ multiplier }}</p>',
   )
+
   assert.equal(
     render(
       t,
@@ -68,6 +69,7 @@ test('typed ref arrays initialize checkbox groups and multi-selects', t => {
   `,
     `<div><input type="checkbox" v-model="empty" value="other"><select multiple v-model="selected"><option value="1"/><option value="2"/></select></div>`,
   )
+
   assert.equal(
     render(t, go, 'renderList(&out)'),
     '<div><input type="checkbox" value="other"><select multiple><option value="1" selected></option><option value="2"></option></select></div>',
@@ -94,6 +96,7 @@ test('imported helper filters only when enabled and leaves the input unchanged',
       }`,
     },
   )
+
   assert.equal(
     render(
       t,
@@ -134,6 +137,7 @@ test('shared early returns and inferred const guards narrow only the tested valu
       }`,
     },
   )
+
   assert.doesNotMatch(go, /ssr\.Coalesce/)
   assert.equal(
     render(
@@ -162,6 +166,7 @@ test('a stable local can guard a call result, including nested fields and false 
   `,
     '<p>{{ show() }}</p>',
   )
+
   assert.equal(
     render(
       t,
@@ -185,6 +190,7 @@ test('narrowing follows loop bindings and filter parameters, including nested op
   `,
     '<div><template v-for="item in named"><b v-if="item.name !== undefined">{{ item.name.length }}</b></template></div>',
   )
+
   assert.equal(
     render(
       t,
@@ -288,6 +294,7 @@ test('immediate watchers initialize typed empty refs in setup order', t => {
   `,
     '<p>{{ name }} {{ label }} {{ copy }}</p>',
   )
+
   assert.equal(
     render(
       t,
@@ -319,6 +326,7 @@ test('object and list spread construct independent values, including component p
       }`,
     },
   )
+
   assert.equal(
     render(
       t,
@@ -418,6 +426,7 @@ test('a local parameter shadows the global undefined value', t => {
   `,
     '<p>{{ label("known") }} {{ label(undefined) }}</p>',
   )
+
   assert.equal(render(t, go, 'renderList(&out)'), '<p>known fallback</p>')
 })
 
@@ -440,6 +449,7 @@ test('typed nullish initializers and paired formatters work in setup and shared 
       }`,
     },
   )
+
   assert.equal(render(t, go, 'renderList(&out)'), '<p>1970-01-01T00:00:00.000Z 0.0 true 1.3</p>')
 })
 
@@ -448,6 +458,7 @@ test('scalar records are plain Go structs with fresh decoding at the boundary', 
     'defineProps<{label:string; count?:number; enabled?:boolean}>()',
     '<p>{{ label }} {{ count ?? 3 }} {{ enabled ?? false }}</p>',
   )
+
   assert.doesNotMatch(go, /Unmarshal|MarshalJSON|"encoding\/json"|"fmt"|"bytes"/)
   assert.equal(
     render(
@@ -477,6 +488,7 @@ test('pointers preserve missing, empty and nullable fields across JSON round tri
       rating?: number
     }>()
   `)
+
   assert.doesNotMatch(go, /ssr\.(Optional\[|Field|DecodeRecord)|jsonFields/)
   assert.doesNotMatch(go, /func \(v \*ListCategory\) Unmarshal/)
   const html = render(
@@ -505,6 +517,7 @@ test('pointers preserve missing, empty and nullable fields across JSON round tri
   `,
     'import "encoding/json"',
   )
+
   assert.deepEqual(
     html
       .trim()
@@ -534,6 +547,7 @@ test('ClientOnly compiles just the local fallback, with or without a default slo
       <template #fallback><b>{{ label }}</b></template>
     </ClientOnly><ClientOnly><template #default><Editor /></template></ClientOnly></div>`,
   )
+
   assert.doesNotMatch(go, /Editor|save|toUpperCase/)
   assert.equal(
     render(t, go, 'renderList(&out, &ListProps{Label:"a&b"})'),
@@ -562,6 +576,7 @@ test('one .go.vue import can render in the fallback and the browser default slot
       },
     },
   })
+
   assert.doesNotMatch(go, /browser|window\.print/)
   assert.equal(render(t, go, 'renderList(&out)'), '<!--[--><button>server</button><!--]-->')
 })
@@ -707,6 +722,7 @@ test('computed component selectors compile both prop contracts without a runtime
         Second: component('Second'),
       },
     })
+
   assert.throws(() => build(''), /Missing props for First/)
   assert.equal(
     render(

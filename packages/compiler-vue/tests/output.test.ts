@@ -31,6 +31,7 @@ test('Vue runtime imports, router aliases and local generated packages resolve i
       Home: { filename: 'src/pages/Home.go.vue', source: '<template><p>Home</p></template>' },
     },
   })
+
   assert.ok(files.get('router.ts.go').includes('"example.org/team/ssr/go-forks/vue-router"'))
   assert.ok(files.get('App.vue.go').includes('"example.org/team/ssr/packages/runtime/go/ssr"'))
   assert.ok(files.get('App.vue.go').includes('"example.org/shop/dist-go/pages"'))
@@ -68,10 +69,12 @@ test('nested sources render through Go packages with typed props, functions and 
       },
     },
   })
+
   assert.deepEqual([...files.keys()].sort(), ['App.vue.go', 'components/list/Card.vue.go', 'shared/items.ts.go'])
   assert.match(files.get('App.vue.go'), /\/\/ Source: src\/App\.go\.vue/)
   assert.doesNotMatch(files.get('shared/items.ts.go'), /import |func RenderApp/)
   assert.match(files.get('components/list/Card.vue.go'), /type CardProps struct/)
+
   writeGenerated(output, files)
   writeGenerated(output, files, { check: true })
   const main = join(dir, 'main.go')
@@ -88,6 +91,7 @@ test('nested sources render through Go packages with typed props, functions and 
       fmt.Print(out.String())
     }`,
   )
+
   assert.equal(
     execFileSync('go', ['run', main], { encoding: 'utf8' }),
     '<div>📖<section><!--[-->Title &lt;book&gt;<!--]--></section></div>',
@@ -115,6 +119,7 @@ test('identical inferred types and ClientOnly fallbacks never add reverse packag
       },
     },
   })
+
   assert.deepEqual([...files.keys()], ['App.vue.go', 'parts/Child.vue.go'])
   assert.ok(!files.get('parts/Child.vue.go').includes(importPath))
   writeGenerated(output, files)
@@ -132,6 +137,7 @@ test('checking is read-only and generation prunes obsolete compiler output only'
     },
   })
   const check = () => writeGenerated(output, files, { check: true })
+
   assert.throws(check, /Stale Go source: .*Item.vue.go/)
   assert.equal(existsSync(output), false)
   writeGenerated(output, files)
@@ -141,12 +147,15 @@ test('checking is read-only and generation prunes obsolete compiler output only'
   writeFileSync(extra, 'package other')
   writeFileSync(view, files.get('Item.vue.go') + '// stale')
   files.delete('old/Item.ts.go')
+
   assert.throws(check, /Item.vue.go, old\/Item.ts.go/)
   assert.equal(existsSync(old), true)
   assert.match(readFileSync(view, 'utf8'), /stale$/)
+
   writeGenerated(output, files)
   assert.equal(existsSync(old), false)
   assert.equal(readFileSync(extra, 'utf8'), 'package other')
+
   check()
   writeFileSync(view, 'package handwritten')
   assert.throws(() => writeGenerated(output, files), /Refusing to overwrite/)

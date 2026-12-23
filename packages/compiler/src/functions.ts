@@ -8,10 +8,13 @@ export const check: (condition: unknown, message: string, node?) => asserts cond
   if (!condition) throw failure(node, message)
 }
 
-export const script = (
-  source: string,
-  start?: { line: number; column: number; offset: number },
-): ReturnType<typeof babelParse>['program']['body'] => {
+type ScriptStart = {
+  line: number
+  column: number
+  offset: number
+}
+
+export const script = (source: string, start?: ScriptStart): ReturnType<typeof babelParse>['program']['body'] => {
   const { program } = babelParse(source, {
     sourceType: 'module',
     plugins: ['typescript'],
@@ -125,7 +128,14 @@ export const functionResult = (fn, env, scope, declared?: string) => {
   check(!fn.async && !fn.generator && !fn.typeParameters, 'Only synchronous non-generic functions are supported')
   if (fn.body.type !== 'BlockStatement') return initializer(fn.body, declared, env, scope)
   const statements = fn.body.body
-  const locals: { binding: { code: string; used?: boolean }; rhs: string }[] = []
+  const locals: {
+    binding: {
+      code: string
+      used?: boolean
+    }
+    rhs: string
+  }[] = []
+
   for (const statement of statements) {
     if (statement.type !== 'VariableDeclaration') break
     const [decl] = statement.declarations

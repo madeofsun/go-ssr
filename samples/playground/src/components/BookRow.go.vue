@@ -3,7 +3,12 @@ import { RouterLink } from 'vue-router'
 import type { Book } from '../core/reading.go'
 import { formatRating } from '../utils/format.go'
 
-defineProps<{ readonly book: Book; readonly shelf: string; readonly position: number; readonly showAuthors: boolean }>()
+defineProps<{
+  readonly book: Book
+  readonly shelf: string
+  readonly position: number
+  readonly showAuthors: boolean
+}>()
 </script>
 
 <template>

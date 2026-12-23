@@ -8,7 +8,11 @@ type RequestLog = {
   render: string
   housekeeping: string
   network: string
-  requests: { path: string; status: number; time: string }[]
+  requests: {
+    path: string
+    status: number
+    time: string
+  }[]
 }
 
 const accessPrefix = '[go-ssr:access] '
@@ -16,6 +20,11 @@ const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: 'num
 const accessTag = styleText(['bold', 'green'], '[go-ssr]')
 const serverTag = styleText(['gray', 'dim'], '(server)')
 const field = (label: string, value: string) => styleText('dim', label + '=') + value
+
+const statusColor = (status: number) => {
+  if (status === 0 || status >= 500) return 'red'
+  return status >= 300 ? 'yellow' : 'green'
+}
 
 const formatAccess = ({ method, path, total, render, housekeeping, network, requests }: RequestLog) => {
   const summary = [
@@ -30,7 +39,7 @@ const formatAccess = ({ method, path, total, render, housekeeping, network, requ
 
   const rows = requests.map(({ path, status, time }, index) => {
     const branch = styleText('dim', index === requests.length - 1 ? '  └─' : '  ├─')
-    const color = status === 0 || status >= 500 ? 'red' : status >= 300 ? 'yellow' : 'green'
+    const color = statusColor(status)
     return [branch, 'GET', path, field('status', styleText(color, String(status))), field('time', time)].join(' ')
   })
   const header = [styleText('dim', clock.format()), accessTag, summary].join(' ')

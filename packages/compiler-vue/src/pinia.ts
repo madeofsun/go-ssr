@@ -80,8 +80,9 @@ const initializer = (fn, refs, loaders) => {
     fn.params.some(p => p.name === call.callee.name) ||
     call.typeParameters ||
     call.callee.extra?.parenthesized
-  )
+  ) {
     throw failure(awaited ?? fn, hint)
+  }
   if (!direct) body.shift()
   let guard
   if (body[0]?.type === 'IfStatement') {
@@ -99,9 +100,12 @@ const initializer = (fn, refs, loaders) => {
   if (body.at(-1)?.type === 'ReturnStatement') {
     const ret = body.pop()
     if (ret.argument?.value !== true) throw failure(ret, 'Return true after successful initialization.')
-  } else if (guard) throw failure(fn, 'Return true after successful initialization.')
+  } else if (guard) {
+    throw failure(fn, 'Return true after successful initialization.')
+  }
   if (!body.length || (direct && body.length !== 1)) throw failure(fn, hint)
   const writes = new Map()
+
   for (const stmt of body) {
     const write = stmt.expression
     const left = write?.left
@@ -114,14 +118,16 @@ const initializer = (fn, refs, loaders) => {
       left.property.name !== 'value' ||
       !refs.has(name) ||
       writes.has(name)
-    )
+    ) {
       throw failure(stmt, 'Initialize each returned ref once with ref.value = result.')
+    }
 
     if (!direct) {
       let source = write.right
       while (source.type === 'MemberExpression' && !source.computed) source = source.object
       if (source.type !== 'Identifier' || source.name !== temp.id.name) throw failure(write.right, hint)
     }
+
     writes.set(name, write)
   }
 
@@ -186,14 +192,18 @@ export const inspectStore = (filename, program) => {
     )
   }
 
-  const apis = new Map(),
-    loaders = new Set()
+  const apis = new Map()
+  const loaders = new Set()
+
   for (const node of imports) {
     if (node.importKind === 'type') continue
     for (const spec of node.specifiers) {
       if (spec.importKind === 'type' || spec.type !== 'ImportSpecifier') continue
-      if (node.source.value === 'vue') apis.set(spec.local.name, spec.imported.name)
-      else if (node.source.value.startsWith('.')) loaders.add(spec.local.name)
+      if (node.source.value === 'vue') {
+        apis.set(spec.local.name, spec.imported.name)
+      } else if (node.source.value.startsWith('.')) {
+        loaders.add(spec.local.name)
+      }
     }
   }
 
@@ -203,12 +213,13 @@ export const inspectStore = (filename, program) => {
     throw failure(ret ?? setup, 'Return a static object of refs, computed values and actions from the store.')
   }
 
-  const refs = new Map(),
-    getters = new Map(),
-    actions = new Map(),
-    names = new Set()
+  const refs = new Map()
+  const getters = new Map()
+  const actions = new Map()
+  const names = new Set()
   const exposed = new Set()
   let init
+
   for (const stmt of body) {
     const item = stmt.kind === 'const' && stmt.declarations.length === 1 && stmt.declarations[0]
     const id = item ? item.id : stmt.id
@@ -258,10 +269,12 @@ export const inspectStore = (filename, program) => {
     ) {
       throw failure(item.id, `Invalid or conflicting Pinia field ${key}`)
     }
+
     names.add(symbol)
     exposed.add(key)
-    if (api === 'ref') refs.set(key, expr)
-    else {
+    if (api === 'ref') {
+      refs.set(key, expr)
+    } else {
       const getter = expr.arguments[0]
       if (getter.type !== 'ArrowFunctionExpression' || getter.async || getter.params.length || getter.typeParameters) {
         throw failure(getter, 'Use a synchronous computed(() => expression) getter.')
@@ -289,8 +302,9 @@ export const inspectStore = (filename, program) => {
       !prop.shorthand ||
       prop.value.type !== 'Identifier' ||
       !exposed.delete(prop.value.name)
-    )
+    ) {
       throw failure(prop, 'Return each store binding once using shorthand properties.')
+    }
   }
   if (exposed.size) throw failure(ret, 'Return all store bindings for hydration. Missing ' + [...exposed].join(', '))
   if (!refs.size) throw failure(setup, 'Declare at least one state ref in a shared store.')
@@ -299,9 +313,10 @@ export const inspectStore = (filename, program) => {
 }
 
 const compileState = (store, env, name, typeOf) => {
-  const fields = Object.create(null),
-    schema = Object.create(null)
+  const fields = Object.create(null)
+  const schema = Object.create(null)
   const initial: string[] = []
+
   for (const [key, call] of store.refs) {
     const annotation = call.typeParameters?.params[0]
     const declared = annotation && typeOf(annotation, env.types)
@@ -313,6 +328,7 @@ const compileState = (store, env, name, typeOf) => {
         'Use a defined scalar, array or named record for store state. Annotate nullable refs explicitly.',
       )
     }
+
     fields[key] = type
     schema[key] = { field: field(key), type }
     initial.push(`${field(key)}: ${expect(value, type)},`)
@@ -380,8 +396,8 @@ export const compileStore = (store, env, typeOf, functionResult) => {
   const code = field(store.name)
   const name = /^Use[A-Z]/.test(code) ? code.slice(3) : code + 'Instance'
   const { type: state, fields, initial } = compileState(store, env, name + 'State', typeOf)
-  const members = new Map(),
-    scope = new Map(env.scope)
+  const members = new Map()
+  const scope = new Map(env.scope)
   const bind = (key, type, path, code) => {
     members.set(key, { type, path })
     scope.set(key, { ref: { type, code } })
@@ -391,8 +407,9 @@ export const compileStore = (store, env, typeOf, functionResult) => {
     bind(key, type, 'State.' + field(key), 'state.' + field(key))
   }
 
-  const declarations = [`State ${state}`],
-    values: string[] = []
+  const declarations = [`State ${state}`]
+  const values: string[] = []
+
   for (const [key, call] of store.getters) {
     const fn = call.arguments[0]
     const annotation = call.typeParameters?.params[0] ?? fn.returnType?.typeAnnotation
@@ -412,6 +429,7 @@ export const compileStore = (store, env, typeOf, functionResult) => {
   const seed = 'Seed' + name
   const symbols = [name, code, seed, 'initial' + name]
   if (store.initialize) symbols.push('Initialize' + name)
+
   for (const symbol of symbols) {
     if (env.functions.has(symbol) || env.models.has('*' + symbol)) {
       throw failure(store.id, `Conflicting Pinia symbol ${symbol}.`)
@@ -477,6 +495,7 @@ export const storeRefs = (id, init, env) => {
     ) {
       throw failure(prop, 'Use explicit storeToRefs fields without defaults or rest.')
     }
+
     const binding = storeMember(store, prop.key.name, prop)
     env.scope.set(prop.value.name, { ref: binding })
     env.members.set(prop.value.name, binding)

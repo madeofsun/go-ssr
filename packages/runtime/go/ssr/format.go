@@ -29,6 +29,7 @@ func appendFixed(buf []byte, value, digits float64) []byte {
 	if value == 0 {
 		value = 0 // JS drops the sign of negative zero
 	}
+
 	n := int(digits)
 	buf = strconv.AppendFloat(buf, value, 'f', n, 64)
 	// strconv rounds ties to even. Detect exact halfway values whose lower

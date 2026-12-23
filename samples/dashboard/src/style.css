@@ -486,6 +486,8 @@ body .negative {
   height: 15px;
   margin-right: 2px;
 }
+
+/* Performance chart */
 .periods {
   display: flex;
   position: absolute;
@@ -623,6 +625,8 @@ body .negative {
 .balance {
   padding-bottom: 54px;
 }
+
+/* Asset allocation */
 .allocation {
   display: flex;
   flex-direction: column;
@@ -833,6 +837,8 @@ body .export {
   width: 16px;
   height: 16px;
 }
+
+/* Comparison and projections */
 .comparison {
   padding: 18px 24px;
   background: #f2faf6;
@@ -943,7 +949,7 @@ footer {
 footer {
   font-size: 12px;
 }
-/* Dialogs and small screens */
+/* Dialogs */
 body .popup {
   border-radius: 18px !important;
   padding: 24px;
@@ -995,6 +1001,8 @@ body .popup {
 button.choice:hover {
   color: var(--green);
 }
+
+/* Responsive layout */
 @media (max-width: 1180px) {
   :root {
     --rail: 200px;

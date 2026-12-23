@@ -26,12 +26,14 @@ const lower = ({ modules }: Omit<CompileOptions, 'packageName'>) => {
   const records = new Map()
   const imports = new Set<string>()
   const functions = new Set<string>()
+
   for (const [filename, source] of Object.entries(modules)) {
     if (!filename.endsWith('.go.ts')) throw new Error(`Expected a shared *.go.ts module: ${filename}`)
     const unit = sourceFile(records)
     compileModule(filename, source, { ...unit, imports, functions }, checkStatement)
     files.set(filename, unit)
   }
+
   return { files, imports }
 }
 

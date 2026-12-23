@@ -68,12 +68,13 @@ const emitsDeclaration = (program, native) => {
   }
 }
 
-export const checkEdge = (
-  filename,
-  target,
-  location,
-  { resolved, browser, widget }: { resolved?: boolean; browser?: boolean; widget?: boolean } = {},
-) => {
+type EdgeOptions = {
+  resolved?: boolean
+  browser?: boolean
+  widget?: boolean
+}
+
+export const checkEdge = (filename, target, location, { resolved, browser, widget }: EdgeOptions = {}) => {
   const name = clean(target)
   if ((resolved || target.startsWith('.') || path.isAbsolute(target)) && plainVue(name)) {
     // Plain components can compose further Vue children. The first edge
@@ -123,8 +124,8 @@ export const checkEdge = (
 // Browser exports have ordinary names. Check both ends of a named import
 // regardless of which module Vite visits first or how the import is aliased.
 export const boundaryGraph = () => {
-  const clients = new Set(),
-    reads = new Map()
+  const clients = new Set()
+  const reads = new Map()
 
   const verify = key => {
     const read = reads.get(key)
@@ -154,8 +155,10 @@ export const boundaryGraph = () => {
           stmt.importKind === 'type' ||
           !stmt.source.value.startsWith('.') ||
           !/\.go(?:\.ts)?$/.test(stmt.source.value)
-        )
+        ) {
           continue
+        }
+
         const base = path.join(path.dirname(file), stmt.source.value)
         for (const spec of stmt.specifiers) {
           const via = paths.get(spec.local.name)
@@ -178,6 +181,12 @@ export const checkSource = (
   graph?: ReturnType<typeof boundaryGraph>,
 ) => {
   return diagnose(filename, source, () => inspectSource(filename, source, requiredExtension, graph))
+}
+
+const declarationName = stmt => {
+  const declaration = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt
+  const id = declaration?.type === 'VariableDeclaration' ? declaration.declarations[0]?.id : declaration?.id
+  return id?.type === 'Identifier' ? id.name : undefined
 }
 
 const inspectSource = (filename, source, requiredExtension, graph) => {
@@ -205,7 +214,10 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
   const clientImports = new Set()
   let projection: Partial<ReturnType<typeof projectBrowser>> & { source: string } = { source }
   let clientContent = new Set()
-  let emits, emitUse, store, routes
+  let emits
+  let emitUse
+  let store
+  let routes
 
   const checkEmitter = (name, location) => {
     if (name === '$emit') throw failure(location, '$emit is forbidden.', emitHint)
@@ -214,9 +226,10 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
 
   const visitExpression = (exp, browser) => {
     if (!exp || exp.isStatic) return
-    if (exp.ast) visit(exp.ast, exp, browser)
-    // Vue skips the Babel AST for simple identifiers like @click="$emit".
-    else if (exp.ast === null) {
+    if (exp.ast) {
+      visit(exp.ast, exp, browser)
+    } else if (exp.ast === null) {
+      // Vue skips the Babel AST for simple identifiers like @click="$emit".
       if (exp.content.trim() === '$clientOnly') throw invalidClientMacro(exp)
       checkEmitter(exp.content.trim(), exp)
     }
@@ -261,12 +274,15 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
     if (native && !browser) checkSharedOperation(node, location, initializers)
 
     let specifier
-    if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)) {
+    if (
+      ['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type)
+    ) {
       specifier = node.source
-    } else if (node.type === 'ImportExpression') specifier = node.source
-    else if (node.type === 'TSImportType') specifier = node.argument
-    else if (node.type === 'TSExternalModuleReference') specifier = node.expression
-    else if (node.type === 'CallExpression') {
+    } else if (node.type === 'TSImportType') {
+      specifier = node.argument
+    } else if (node.type === 'TSExternalModuleReference') {
+      specifier = node.expression
+    } else if (node.type === 'CallExpression') {
       const fn = node.callee
       if (fn.type === 'Import' || fn.name === 'require') specifier = node.arguments[0]
       if (native && fn.object?.type === 'MetaProperty' && fn.property?.name?.startsWith('glob')) {
@@ -286,7 +302,9 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
     for (const child of Object.values<{ type?: string }>(node)) {
       if (Array.isArray(child)) {
         for (const item of child) visit(item, templateExpression, browser)
-      } else if (child?.type) visit(child, templateExpression, browser)
+      } else if (child?.type) {
+        visit(child, templateExpression, browser)
+      }
     }
   }
 
@@ -301,8 +319,10 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
       )
     }
 
-    if (descriptor.template?.ast && (!native || !descriptor.scriptSetup))
+    if (descriptor.template?.ast && (!native || !descriptor.scriptSetup)) {
       visitTemplate(descriptor.template.ast, !native)
+    }
+
     for (const block of [descriptor.script, descriptor.scriptSetup]) {
       if (!block) continue
       if (block.src) checkEdge(filename, block.src, block)
@@ -317,7 +337,9 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
         template: descriptor.template,
       })
     }
-  } else blocks.push({ code: source })
+  } else {
+    blocks.push({ code: source })
+  }
 
   for (const { code, lang, scriptSetup, template, ...position } of blocks) {
     const plugins: ('typescript' | 'jsx')[] = ['typescript']
@@ -346,15 +368,12 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
       graph?.inspect(filename, source, program, projected)
       if (store?.initialize) initializers = new Set(store.initialize.writes.values())
       if (setup) initializers = setupEffects(program.body.filter(stmt => !projected.browser.has(stmt))).initializers
+
       for (const stmt of program.body) {
         try {
           visit(stmt, null, projected.browser.has(stmt))
         } catch (error) {
-          const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt
-          const id =
-            decl?.type === 'VariableDeclaration' ? decl.declarations[0]?.id : decl && 'id' in decl ? decl.id : undefined
-          const name = id?.type === 'Identifier' ? id.name : undefined
-          const path = projected.paths.get(name)
+          const path = projected.paths.get(declarationName(stmt))
           if (path?.length > 2 || path?.[0] === 'template') {
             if (!(error instanceof Error)) throw error
             const diagnostic = error as Error & { hint?: string }

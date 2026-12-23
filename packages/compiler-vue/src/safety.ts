@@ -39,6 +39,7 @@ export const watchParts = call => {
   ) {
     throw failure(callback, 'An immediate watcher must assign one ref.value')
   }
+
   return { source, callback, write }
 }
 
@@ -86,6 +87,7 @@ const captureParts = (call, previous, apis) => {
       'Declare the capture flag with const ' + left.object.name + ' = ref(false) immediately before the hook',
     )
   }
+
   return { call, callback, write, name: left.object.name }
 }
 
@@ -93,7 +95,9 @@ export const setupEffects = statements => {
   const apis = new Map()
   const empty = new Set()
   const initializers = new Set()
-  let capture, awaited
+  let capture
+  let awaited
+
   for (const [i, stmt] of statements.entries()) {
     if (stmt.type === 'ImportDeclaration' && stmt.source.value === 'vue' && stmt.importKind !== 'type') {
       for (const spec of stmt.specifiers) {

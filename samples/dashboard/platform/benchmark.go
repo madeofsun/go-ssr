@@ -21,10 +21,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
 	var fixture struct{ State core.Portfolio }
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		log.Fatal(err)
 	}
+
 	handler, err := dashboard(func(_ context.Context, query core.PortfolioQuery) (*core.Portfolio, error) {
 		state := fixture.State
 		state.Page = query.Page
@@ -36,5 +38,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
 	log.Fatal(platform.Serve(*addr, handler))
 }

@@ -127,6 +127,7 @@ const supervise = (server: ViteDevServer, options: DevOptions) => {
           void server.restart().catch(report)
           return
         }
+
         routes = nextRoutes
         regenerate = false
 
@@ -258,6 +259,7 @@ export const vueGoDev = (options: DevOptions): Plugin => {
         supervisor.rebuild()
         return
       }
+
       const generate = path.endsWith('.go.ts') || file === supervisor.generator || file === moduleFile
       if (generate || path.endsWith('.go') || extra.some(dir => file === dir || file.startsWith(dir + sep))) {
         supervisor.rebuild({ refresh: true, generate })

@@ -10,7 +10,11 @@ import {
 } from 'vue'
 import { Routine } from './async.js'
 
-type Frame = { path: string; next: number; values: Record<string, unknown> }
+type Frame = {
+  path: string
+  next: number
+  values: Record<string, unknown>
+}
 
 const scope: InjectionKey<Frame> = Symbol('Vue Go async setup')
 const disposed = Symbol('disposed async setup')

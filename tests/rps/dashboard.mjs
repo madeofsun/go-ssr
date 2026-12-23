@@ -39,6 +39,7 @@ try {
       portfolio: { model },
     } = JSON.parse((await response.text()).match(/id="pinia-state">(.+?)<\/script>/)[1])
     assert.deepEqual(model, { ...fixture, page: label, trend: label === 'Overview' ? fixture.trend : null })
+
     snapshots.set(path, model)
   }
 

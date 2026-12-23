@@ -63,6 +63,7 @@ test('SSR drops the local widget before resolving its import and keeps the fallb
   </ClientOnly></template>`
   const inputs = { 'entry-server.ts': "export { default } from './Page.go.vue'", 'Page.go.vue': page }
   const code = await bundle(t, 'server', inputs)
+
   assert.match(code, /server-placeholder/)
   assert.doesNotMatch(code, /Missing\.go|client-marker/)
   await assert.rejects(
@@ -94,6 +95,7 @@ test('plain Vue components and their nested dependencies stay in the ClientOnly 
     </ClientOnly></template>`,
   }
   const server = await bundle(t, 'server', sources)
+
   assert.match(server, /server-placeholder/)
   assert.doesNotMatch(server, /Editor\.vue|text-editor/)
   const widgets = {
@@ -107,6 +109,7 @@ test('plain Vue components and their nested dependencies stay in the ClientOnly 
     'ui.client.ts': "export const label = 'browser-label'",
   }
   const client = await bundle(t, 'client', widgets)
+
   assert.match(client, /browser-toolbar/)
   assert.match(client, /browser-label/)
   await assert.rejects(
@@ -146,11 +149,13 @@ for (const side of ['server', 'client']) {
         [`entry-${side}.ts`]: "export { default } from './Page.go.vue'",
         'Page.go.vue': source,
       })
+
     await assert.rejects(
       buildPage(`<script setup lang="ts">function save() { $clientOnly() }</script>
       <template><button @click="save"/></template>`),
       /requires one inline function/,
     )
+
     const bare = '<script setup lang="ts">defineEmits<{ save: [] }>()</script><template><p/></template>'
     await assert.rejects(buildPage(bare), /defineEmits requires a top-level const emit/)
     await assert.rejects(buildPage(`<template><button @click="$emit('save')"/></template>`), /\$emit is forbidden/)
@@ -221,20 +226,24 @@ test('only the browser resolves event and lifecycle dependencies in mixed Vue an
   assert.match(server, /double\(/)
   assert.match(server, /emits: \["changed"\]/)
   assert.doesNotMatch(server, /increment|save-marker|report\.client|store\.client|window\.name/)
+
   const client = await bundle(t, 'client', {
     ...sources,
     'store.client.ts': 'export default (key, n) => localStorage.setItem(key, String(n))',
     'report.client.ts': "export function report(name) { console.log('mounted-marker', name) }",
   })
+
   assert.doesNotMatch(client, /\$clientOnly/)
   assert.match(client, /save-marker/)
   assert.match(client, /mounted-marker/)
   assert.match(client, /increment/)
+
   const go = compile({
     packageName: 'demo',
     components: { Page: { filename: 'Page.go.vue', source: sources['Page.go.vue'] } },
     modules: { 'numbers.go.ts': sources['numbers.go.ts'] },
   })
+
   assert.doesNotMatch(go, /increment|save-marker|report|store\.client/)
 })
 
@@ -312,10 +321,12 @@ export async function inspect(data: Data) {
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     target: ts.ScriptTarget.ES2022,
   })
+
   assert.deepEqual(
     ts.getPreEmitDiagnostics(program).map(d => d.messageText),
     [],
   )
+
   const error = /shared\.go\.ts:6:3: Shared data is read-only/
   assert.throws(() => compile({ packageName: 'demo', modules: { 'shared.go.ts': source } }), error)
 
@@ -375,14 +386,17 @@ test('$clientOnly preserves parameter and return types and never runs a handler 
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     target: ts.ScriptTarget.ES2022,
   })
+
   assert.deepEqual(
     ts.getPreEmitDiagnostics(program).map(d => d.messageText),
     [],
   )
+
   const { read, increment, label } = await buildLoaders(t, 'client', handlers)
   assert.equal(read(), 0)
   assert.deepEqual(increment(3), { total: 3 })
   assert.equal(await label('sum='), 'sum=3')
+
   const server = await buildLoaders(t, 'server', handlers)
   assert.equal(server.increment, undefined)
   assert.equal(server.read, undefined)
@@ -398,9 +412,13 @@ for (const side of ['client', 'server']) {
       export const refresh = $clientOnly(async () => { return await Promise.resolve('refreshed') })
       ${sequential}`,
     )
+
     assert.equal(await Routine.run(Routine.createContext(), check), false)
-    if (side === 'client') assert.equal(await refresh(), 'refreshed')
-    else assert.equal(refresh, undefined)
+    if (side === 'client') {
+      assert.equal(await refresh(), 'refreshed')
+    } else {
+      assert.equal(refresh, undefined)
+    }
   })
 
   test(`Vite ${side} injects independent contexts into nested and sequential loaders`, async t => {
@@ -424,6 +442,7 @@ for (const side of ['client', 'server']) {
     const b = Routine.createContext()
     const first = Routine.run(a, resolveName, 'slow')
     await started.promise
+
     assert.deepEqual(
       calls.map(c => c.key),
       ['slow'],
@@ -431,8 +450,10 @@ for (const side of ['client', 'server']) {
     assert.equal(await Routine.run(b, resolveName, 'fast'), 'fast+:fast++')
     assert.notEqual(calls[0].signal, calls[1].signal)
     assert.equal(calls[1].signal, calls[2].signal)
+
     owner.abort()
     blocked.resolve()
+
     await assert.rejects(first, { name: 'AbortError' })
     assert.equal(calls[0].signal.aborted, true)
     assert.equal(a.cancelled, true)
@@ -440,6 +461,7 @@ for (const side of ['client', 'server']) {
     assert.equal(await Routine.run(b, check), false)
     assert.equal(await Routine.run(b, warm), undefined)
     await assert.rejects(Routine.run(b, resolveName, 'fail'), /unavailable/)
+
     b.cancel()
     await assert.rejects(Routine.run(b, resolveName, 'never'), { name: 'AbortError' })
     await assert.rejects(resolveName('direct'), /Routine.run/)
@@ -470,20 +492,24 @@ for (const side of ['client', 'server']) {
       if (key === 'cancel') root.cancel()
       return Response.json({ name: key + '+' })
     })
+
     assert.equal(await Routine.run(root, optional, 'fail'), null)
     assert.deepEqual(await Routine.run(root, optional, 'x'), { name: 'x+' })
     assert.equal(await Routine.run(root, recover, 'timeout'), 'late')
     assert.equal(await Routine.run(root, recover, 'aborted'), 'aborted')
     await assert.rejects(Routine.run(root, recover, 'fail'), e => e === failed)
     assert.equal(await Routine.run(root, retry, 'fail'), 'backup+:backup++')
+
     backupFails = true
     await assert.rejects(Routine.run(root, retry, 'fail'), e => e === failed)
     assert.equal(await Routine.run(root, resume, 'zero'), 0)
     assert.equal(await Routine.run(root, resume, 'fail'), 42)
     assert.equal(calls.at(-1), 'resumed')
+
     await Routine.run(root, recoverVoid, 'fail')
     assert.equal(calls.at(-1), 'fail')
     await Routine.run(root, recoverVoid, 'ok')
+
     assert.equal(calls.at(-1), 'warm')
     await assert.rejects(Routine.run(root, recover, 'cancel'), { name: 'AbortError' })
   })
@@ -507,6 +533,7 @@ for (const side of ['client', 'server']) {
       if (key === 'cancel') root.cancel()
       return Response.json({ value: key })
     })
+
     assert.equal(await Routine.run(root, nested, 'early'), 'early')
     assert.deepEqual(trace.splice(0), ['early', 1, 3])
     assert.equal(await Routine.run(root, nested, 'ok'), 'next')
@@ -517,8 +544,10 @@ for (const side of ['client', 'server']) {
     assert.deepEqual(trace.splice(0), ['fail', 1, 3])
     await assert.rejects(Routine.run(root, nested, 'retry'), e => e === failed)
     assert.deepEqual(trace.splice(0), ['retry', 1, 'fail', 3])
+
     await Routine.run(root, cleanupVoid, 'early')
     await Routine.run(root, cleanupVoid, 'ok')
+
     await assert.rejects(Routine.run(root, cleanupVoid, 'fail'), e => e === failed)
     assert.deepEqual(trace.splice(0), [5, 'ok', 5, 'last', 'fail', 5])
     await assert.rejects(Routine.run(root, nested, 'cancel'), { name: 'AbortError' })
@@ -531,6 +560,7 @@ for (const side of ['client', 'server']) {
     const row = Object.freeze({ name: 'one' })
     const snapshot = Object.freeze({ main: row, rows: Object.freeze([row]) })
     assert.deepEqual(await Routine.run(parent, copies, snapshot), { primary: { name: 'one!' }, label: 'one:2' })
+
     const other = Routine.createContext()
     const failure = new Error('label failed')
     const signals = new Map()
@@ -560,11 +590,13 @@ for (const side of ['client', 'server']) {
     const pending = Routine.run(other, pairFor, 'cancel')
     await both.promise
     const result = await Routine.run(parent, pairFor, 'reverse')
+
     assert.deepEqual(result, { primary: { name: 'reverse' }, label: 'reverse-label' })
     assert.deepEqual(Object.keys(result), ['primary', 'label'])
     assert.equal(signals.get('reverse'), signals.get('reverse-label'))
     assert.equal(signals.get('reverse').aborted, true)
     assert.equal(signals.get('cancel').aborted, false)
+
     other.cancel()
     await assert.rejects(pending, { name: 'AbortError' })
     assert.deepEqual(cleanup, [6])
@@ -600,6 +632,7 @@ for (const side of ['client', 'server']) {
           signal.addEventListener('abort', () => reject(signal.reason), { once: true })
         })
       }
+
       return Response.json({ name: key })
     })
 
@@ -607,9 +640,11 @@ for (const side of ['client', 'server']) {
     const completed = Routine.run(root, timedDelay, 5)
     t.mock.timers.tick(5)
     assert.equal(await completed, undefined)
+
     const expired = Routine.run(root, timedDelay, 100)
     t.mock.timers.tick(20)
     await assert.rejects(expired, { name: 'TimeoutError' })
+
     const group = Routine.run(root, groupDeadline)
     t.mock.timers.tick(10)
     await assert.rejects(group, { name: 'TimeoutError' })
@@ -630,12 +665,15 @@ for (const side of ['client', 'server']) {
     assert.deepEqual(trace, [])
     const blocked = Routine.run(root, bounded, 10, 'blocked')
     t.mock.timers.tick(10)
+
     assert.equal(await blocked, null)
     assert.deepEqual(trace, ['blocked', 7])
     assert.deepEqual(await Routine.run(root, bounded, 10, 'ok'), { name: 'ok' })
     await assert.rejects(Routine.run(root, bounded, 10, 'fail'), error => error === failure)
+
     const cancelled = Routine.run(root, bounded, 10, 'blocked')
     root.cancel()
+
     await assert.rejects(cancelled, { name: 'AbortError' })
     assert.deepEqual(trace, ['blocked', 7, 'ok', 'fail', 'blocked', 7])
   })
@@ -663,6 +701,7 @@ test('Pinia actions and their dependencies only reach the browser bundle', async
   const files = { 'stores/demo.go.ts': store }
   const entry = "export { useDemoStore } from './stores/demo.go'"
   const server = await bundle(t, 'server', { ...files, 'entry-server.ts': entry })
+
   assert.match(server, /defineStore/)
   assert.doesNotMatch(server, /add|track|events\.client/)
   const client = await bundle(t, 'client', {
@@ -670,6 +709,7 @@ test('Pinia actions and their dependencies only reach the browser bundle', async
     'entry-client.ts': entry,
     'events.client.ts': "export function track(n: number) { console.log('track-event', n) }",
   })
+
   assert.doesNotMatch(client, /\$clientOnly/)
   assert.match(client, /track-event/)
 
@@ -696,8 +736,10 @@ test('Pinia actions and their dependencies only reach the browser bundle', async
       }),
       /Browser-only action add/,
     )
+
     const duplicate =
       "import { defineStore } from 'pinia'; import { ref } from 'vue'; export const useOther = defineStore('demo', () => { const n = ref(0); return { n } })"
+
     await assert.rejects(
       bundle(t, side, {
         [`entry-${side}.ts`]: "import './stores/first.go'; import './stores/second.go'",
@@ -748,6 +790,7 @@ for (const side of ['server', 'client']) {
     writeFileSync(file, code)
     const { create } = await import(pathToFileURL(file))
     const counter = create()
+
     assert.equal(await counter.initialize(-2), false)
     assert.equal(counter.next, 2)
     assert.equal(await counter.initialize(5), true)
@@ -794,6 +837,7 @@ test('a cancelled navigation never publishes a late Pinia initializer result in 
   const { start, cancel, store } = await import(pathToFileURL(file))
   const pending = start()
   cancel()
+
   await assert.rejects(pending, { name: 'AbortError' })
   assert.equal(store.count, 0)
   await store.initialize()

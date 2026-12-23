@@ -1,4 +1,5 @@
 import { properties } from './attributes.js'
+import { requireDefaultSlot } from './slots.js'
 
 // Closed contract for the light-theme Vuetify 4.4.1 Go renderers.
 // Never pass unrecognized component props through as HTML attributes.
@@ -11,10 +12,7 @@ export const variants = {
 }
 
 export const vuetifyProps = (name, props, slots, attributes) => {
-  const keys = slots.type === 'ObjectExpression' ? properties(slots).map(([key]) => key) : []
-  if (!keys.includes('default') || keys.some(key => key !== 'default' && key !== '_')) {
-    throw new Error(`${name} requires a default slot only`)
-  }
+  requireDefaultSlot(slots, name)
 
   let variant = ''
   const pairs: [string, object][] = []
@@ -23,9 +21,11 @@ export const vuetifyProps = (name, props, slots, attributes) => {
   }
   if (props.type !== 'NullLiteral') {
     for (const [key, value] of properties(props)) {
-      if (key === 'variant' && value.type === 'StringLiteral') variant = value.value
-      else if (key === 'class' || (key === 'aria-label' && name === 'VBtn')) pairs.push([key, value])
-      else if (key !== 'key' && !(name === 'VBtn' && key === 'onClick')) {
+      if (key === 'variant' && value.type === 'StringLiteral') {
+        variant = value.value
+      } else if (key === 'class' || (key === 'aria-label' && name === 'VBtn')) {
+        pairs.push([key, value])
+      } else if (key !== 'key' && !(name === 'VBtn' && key === 'onClick')) {
         throw new Error(`Unsupported native ${name} prop: ${key}`)
       }
     }

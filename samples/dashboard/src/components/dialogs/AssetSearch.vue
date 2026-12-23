@@ -14,8 +14,8 @@ const results = computed(() => {
 
 <template>
   <input v-model="query" autofocus aria-label="Asset search" placeholder="Search by name or symbol" />
-  <button v-for="a in results" :key="a.symbol" class="choice" @click="emit('select', a.symbol)">
-    <VAvatar :class="['token', a.symbol]"><i></i></VAvatar>{{ a.name }}<small>{{ a.symbol }}</small>
+  <button v-for="asset in results" :key="asset.symbol" class="choice" @click="emit('select', asset.symbol)">
+    <VAvatar :class="['token', asset.symbol]"><i></i></VAvatar>{{ asset.name }}<small>{{ asset.symbol }}</small>
   </button>
   <p v-if="!results.length">No matching assets.</p>
 </template>

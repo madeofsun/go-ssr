@@ -58,6 +58,14 @@ func unavailable(w http.ResponseWriter, err error) {
 	http.Error(w, "portfolio service unavailable", http.StatusBadGateway)
 }
 
+func validHoldings(positions []core.Position, assets []core.Asset) bool {
+	return len(positions) > 0 && len(assets) == len(positions)
+}
+
+func validTrend(trend *core.Trend, period string) bool {
+	return trend != nil && trend.Range == period && len(trend.Samples) > 0
+}
+
 func queryAPI(client *data.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -66,6 +74,7 @@ func queryAPI(client *data.Client) http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+
 		ctx := r.Context()
 		q := r.URL.Query()
 		page := q.Get("page")
@@ -73,15 +82,18 @@ func queryAPI(client *data.Client) http.HandlerFunc {
 			http.Error(w, "unknown page", http.StatusBadRequest)
 			return
 		}
+
 		var payload []byte
 		var err error
+
 		switch r.URL.Path {
 		case core.LoadSummaryPath:
 			var summary *core.PortfolioSummary
 			summary, err = core.LoadSummary(ctx, client, core.SummaryQuery{Page: page})
-			if err == nil && summary.Page == page && len(summary.Positions) > 0 && len(summary.Assets) == len(summary.Positions) {
+			if err == nil && summary.Page == page && validHoldings(summary.Positions, summary.Assets) {
 				payload, err = json.Marshal(summary)
 			}
+
 		case core.LoadTrendPath:
 			period := q.Get("range")
 			if !validRange(period) {
@@ -90,9 +102,10 @@ func queryAPI(client *data.Client) http.HandlerFunc {
 			}
 			var trend *core.Trend
 			trend, err = core.LoadTrend(ctx, client, core.TrendQuery{Range: period})
-			if err == nil && trend.Range == period && len(trend.Samples) > 0 {
+			if err == nil && validTrend(trend, period) {
 				payload, err = json.Marshal(trend)
 			}
+
 		case core.LoadPortfolioPath:
 			// Keep the full snapshot API for callers outside the dashboard.
 			period, filter, ok := viewOptions(q)
@@ -102,13 +115,14 @@ func queryAPI(client *data.Client) http.HandlerFunc {
 			}
 			var state *core.Portfolio
 			state, err = core.LoadPortfolio(ctx, client, core.PortfolioQuery{Page: page, Range: period})
-			if err == nil && state.Page == page && state.Trend != nil && state.Trend.Range == period &&
-				len(state.Positions) > 0 && len(state.Assets) == len(state.Positions) && len(state.Trend.Samples) > 0 {
+			if err == nil && state.Page == page && validTrend(state.Trend, period) &&
+				validHoldings(state.Positions, state.Assets) {
 				state.Filter = filter
 				state.Hidden = q.Get("hidden") == "1"
 				payload, err = json.Marshal(state)
 			}
 		}
+
 		if ctx.Err() != nil {
 			return
 		}
@@ -116,6 +130,7 @@ func queryAPI(client *data.Client) http.HandlerFunc {
 			unavailable(w, err)
 			return
 		}
+
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(payload)
 	}

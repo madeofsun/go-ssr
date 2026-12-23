@@ -46,6 +46,7 @@ func (p *probe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unexpected benchmark query", http.StatusBadRequest)
 		return
 	}
+
 	active := p.active.Add(1)
 	defer p.active.Add(-1)
 	for old := p.peak.Load(); active > old; old = p.peak.Load() {
@@ -53,6 +54,7 @@ func (p *probe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+
 	if delay > 0 {
 		select {
 		case <-time.After(delay):
@@ -60,6 +62,7 @@ func (p *probe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
 	p.api.ServeHTTP(w, r)
 }
 
@@ -80,19 +83,22 @@ func overview(ctx context.Context, client *data.Client, load loader) (*core.Port
 func verify(api http.Handler) error {
 	server := httptest.NewServer(api)
 	defer server.Close()
+
 	client, err := data.NewClient(server.URL, 3*time.Second)
 	if err != nil {
 		return err
 	}
-	a, err := overview(context.Background(), client, core.LoadDashboardSequential)
+
+	sequential, err := overview(context.Background(), client, core.LoadDashboardSequential)
 	if err != nil {
 		return err
 	}
-	b, err := overview(context.Background(), client, core.LoadDashboard)
+
+	parallel, err := overview(context.Background(), client, core.LoadDashboard)
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(a, b) || render.HTML(a) != render.HTML(b) {
+	if !reflect.DeepEqual(sequential, parallel) || render.HTML(sequential) != render.HTML(parallel) {
 		return errors.New("sequential and parallel dashboard results differ")
 	}
 	return nil
@@ -112,12 +118,14 @@ func window(client *data.Client, load loader, workers int, duration time.Duratio
 	samples := make([][]time.Duration, workers)
 	start := time.Now()
 	end := start.Add(duration)
+
 	for i := range workers {
 		group.Go(func() error {
 			// Give each concurrent loader its own cancellation tree. Sharing
 			// one parent across workers would contend on its child registry.
 			root, cancel := context.WithCancel(ctx)
 			defer cancel()
+
 			var local []time.Duration
 			for {
 				sent := time.Now()
@@ -129,32 +137,43 @@ func window(client *data.Client, load loader, workers int, duration time.Duratio
 				}
 				local = append(local, time.Since(sent))
 			}
+
 			samples[i] = local
 			return nil
 		})
 	}
+
 	if err := group.Wait(); err != nil {
 		return result{}, err
 	}
+
 	elapsed := time.Since(start)
 	times := slices.Concat(samples...)
 	if len(times) == 0 {
 		return result{}, errors.New("measurement window too short")
 	}
+
 	slices.Sort(times)
-	at := func(p int) time.Duration { return times[(len(times)*p-1)/100] }
-	return result{count: len(times), rps: float64(len(times)) / elapsed.Seconds(),
-		p50: at(50), p95: at(95), p99: at(99)}, nil
+	percentile := func(p int) time.Duration { return times[(len(times)*p-1)/100] }
+	return result{
+		count: len(times),
+		rps:   float64(len(times)) / elapsed.Seconds(),
+		p50:   percentile(50),
+		p95:   percentile(95),
+		p99:   percentile(99),
+	}, nil
 }
 
 func measure(api http.Handler, wait delays, load loader, workers int, warmup, duration time.Duration) (result, error) {
 	p := &probe{api: api, wait: wait}
 	server := httptest.NewServer(p)
 	defer server.Close()
+
 	client, err := data.NewClient(server.URL, 3*time.Second)
 	if err != nil {
 		return result{}, err
 	}
+
 	if warmup > 0 {
 		if _, err := window(client, load, workers, warmup); err != nil {
 			return result{}, err
@@ -163,6 +182,7 @@ func measure(api http.Handler, wait delays, load loader, workers int, warmup, du
 		p.charts.Store(0)
 		p.peak.Store(0)
 	}
+
 	r, err := window(client, load, workers, duration)
 	if err != nil {
 		return result{}, err
@@ -170,6 +190,7 @@ func measure(api http.Handler, wait delays, load loader, workers int, warmup, du
 	if p.summaries.Load() != int64(r.count) || p.charts.Load() != int64(r.count) {
 		return result{}, fmt.Errorf("got %d summaries and %d charts for %d loads", p.summaries.Load(), p.charts.Load(), r.count)
 	}
+
 	r.peak = p.peak.Load()
 	return r, nil
 }

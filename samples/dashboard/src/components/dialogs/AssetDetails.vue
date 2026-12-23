@@ -3,8 +3,15 @@ import { VAvatar, VBtn } from 'vuetify/components'
 import type { Position } from '../../core/portfolio.go'
 import { money } from '../../utils/portfolioView'
 
-defineProps<{ position: Position; hidden: boolean }>()
-const emit = defineEmits<{ toggle: []; trade: [] }>()
+defineProps<{
+  position: Position
+  hidden: boolean
+}>()
+
+const emit = defineEmits<{
+  toggle: []
+  trade: []
+}>()
 </script>
 
 <template>

@@ -8,12 +8,14 @@ func TestMergeAttrsKeepsInputsReusable(t *testing.T) {
 		{Name: "class", Value: "card"},
 		{Name: "style", Style: ParseStyle("color:red; padding: 1px")},
 	}
+
 	incoming := Attrs{
 		{Name: "style", Style: Style{{Name: "color", Value: "blue"}, {Name: "fontSize", Value: "12px"}}},
 		{Name: "class", Value: "outer"},
 		{Name: "id", Omit: true},
 		{Name: "title", Value: "<&>"},
 	}
+
 	var out Buffer
 	out.Attrs(MergeAttrs(local, incoming))
 	const want = ` class="card outer" style="color:blue;padding:1px;font-size:12px;" title="&lt;&amp;&gt;"`

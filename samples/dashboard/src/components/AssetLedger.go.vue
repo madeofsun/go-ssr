@@ -6,7 +6,11 @@ import Comparison from './Comparison.go.vue'
 import { usePortfolioStore } from '../stores/portfolio.go'
 
 defineOptions({ inheritAttrs: false })
-defineProps<{ title: string; weekly: boolean }>()
+defineProps<{
+  title: string
+  weekly: boolean
+}>()
+
 const portfolio = usePortfolioStore()
 const { model, visible, comparison } = storeToRefs(portfolio)
 const emit = defineEmits<{

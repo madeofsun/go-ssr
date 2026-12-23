@@ -30,12 +30,14 @@ export const properties = object => {
 const bindingEntries = node => {
   // Enumerate array-index keys first, in JS order, at compile time.
   const entries: Record<string, { type: string }> = Object.create(null)
+
   for (const [key, expr] of properties(node)) {
     if (key === '__proto__' || Object.hasOwn(entries, key)) {
       throw new Error(`Unsupported or duplicate class/style key ${key}`)
     }
     entries[key] = expr
   }
+
   return Object.entries(entries)
 }
 
@@ -147,8 +149,10 @@ export const attributes = (scope, models, imports) => {
       node.type === 'ArrayExpression' ||
       node.type === 'ObjectExpression' ||
       (node.type === 'ConditionalExpression' && node.consequent.type === 'NullLiteral')
-    )
+    ) {
       return style(node) + '.String()'
+    }
+
     const v = value(node)
     return models.has(v.type) ? recordBinding(v, 'style') + '.String()' : expect(v, 'string')
   }
@@ -181,6 +185,7 @@ export const attributes = (scope, models, imports) => {
       const attr = `ssr.OptionalAttr(${quote(name)}, ${v.code})`
       return key === name ? attr : `${attr}.WithName(${quote(key)})`
     }
+
     return `{${prefix}, Value: ${display(v, imports)}}`
   }
 

@@ -4,6 +4,8 @@ import { useRouter, type LocationQuery, type RouteRecordName } from 'vue-router'
 import { usePortfolioStore } from '../stores/portfolio.go'
 import type { Portfolio, PortfolioQuery } from '../core/portfolio.go'
 
+const maxComparisons = 3
+
 type View = Partial<PortfolioQuery & Pick<Portfolio, 'filter' | 'hidden' | 'compared'>>
 
 // Match the first-value semantics of Go and shared middleware.
@@ -11,7 +13,7 @@ const first = (value: LocationQuery[string] | undefined) => {
   return Array.isArray(value) ? value[0] : value
 }
 
-const range = (query: LocationQuery) => {
+const selectedRange = (query: LocationQuery) => {
   return first(query.range) || '6M'
 }
 
@@ -22,7 +24,7 @@ export const useNavigation = (load: (query: PortfolioQuery) => Promise<void>) =>
   const { model } = storeToRefs(portfolio)
 
   const reload = () => {
-    return load({ page: model.value.page, range: range(route.value.query) })
+    return load({ page: model.value.page, range: selectedRange(route.value.query) })
   }
 
   // Write only public view options. The route watcher below also handles
@@ -34,7 +36,7 @@ export const useNavigation = (load: (query: PortfolioQuery) => Promise<void>) =>
       hidden = model.value.hidden,
       compared = model.value.compared,
     } = options
-    const period = options.range ?? range(route.value.query)
+    const period = options.range ?? selectedRange(route.value.query)
 
     return router.push({
       name: page as RouteRecordName,
@@ -67,8 +69,11 @@ export const useNavigation = (load: (query: PortfolioQuery) => Promise<void>) =>
 
   const compare = (symbol: string) => {
     const { compared } = model.value
-    if (compared.includes(symbol)) void navigate({ compared: compared.filter(s => s !== symbol) })
-    else if (compared.length < 3) void navigate({ compared: [...compared, symbol] })
+    if (compared.includes(symbol)) {
+      void navigate({ compared: compared.filter(current => current !== symbol) })
+    } else if (compared.length < maxComparisons) {
+      void navigate({ compared: [...compared, symbol] })
+    }
   }
 
   const clearComparison = () => {
@@ -85,10 +90,13 @@ export const useNavigation = (load: (query: PortfolioQuery) => Promise<void>) =>
     route,
     (to, from) => {
       const { filter, hidden, compare } = to.query
-      portfolio.visit(String(to.name), first(filter) || 'All', first(compare)?.split(',') ?? [], first(hidden) === '1')
+      const symbols = first(compare)?.split(',') ?? []
+      portfolio.visit(String(to.name), first(filter) || 'All', symbols, first(hidden) === '1')
       pruneComparisons()
+
       // Keep the previous successful snapshot visible while a request is pending.
-      if (from && (from.name !== to.name || range(from.query) !== range(to.query))) void reload()
+      const dataChanged = from && (from.name !== to.name || selectedRange(from.query) !== selectedRange(to.query))
+      if (dataChanged) void reload()
     },
     { flush: 'sync', immediate: true },
   )

@@ -25,10 +25,12 @@ func New(client fs.FS) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read embedded asset index: %w", err)
 	}
+
 	var index map[string]asset
 	if err := json.Unmarshal(raw, &index); err != nil {
 		return nil, fmt.Errorf("decode embedded asset index: %w", err)
 	}
+
 	files := http.FS(client)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Path
@@ -42,9 +44,11 @@ func New(client fs.FS) (http.Handler, error) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+
 		w.Header().Add("Vary", "Accept-Encoding")
 		encoding := entry.negotiate(r.Header.Values("Accept-Encoding"))
 		filename, tag := name, entry.Identity
+
 		switch encoding {
 		case "br":
 			filename, tag = name+".br", entry.Brotli
@@ -55,6 +59,7 @@ func New(client fs.FS) (http.Handler, error) {
 			http.Error(w, "no acceptable asset encoding", http.StatusNotAcceptable)
 			return
 		}
+
 		file, err := files.Open(filename)
 		if err != nil {
 			http.NotFound(w, r)
@@ -69,18 +74,36 @@ func New(client fs.FS) (http.Handler, error) {
 				http.Error(w, "cannot read embedded asset", http.StatusInternalServerError)
 				return
 			}
+
 			w.Header().Set("Content-Encoding", encoding)
 			w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 		}
+
 		if entry.Immutable {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
+
 		w.Header().Set("ETag", `"`+tag+`"`)
 		// Use the original name for MIME detection, including on .br and .gz.
 		http.ServeContent(w, r, name, time.Time{}, file)
 	}), nil
+}
+
+func encodingWeight(item string) (string, float64) {
+	name, params, weighted := strings.Cut(item, ";")
+	name = strings.ToLower(strings.TrimSpace(name))
+	if !weighted {
+		return name, 1
+	}
+
+	key, value, _ := strings.Cut(params, "=")
+	weight, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if strings.EqualFold(strings.TrimSpace(key), "q") && err == nil && weight > 0 && weight <= 1 {
+		return name, weight
+	}
+	return name, 0
 }
 
 // Prefer Brotli on ties. Implicit identity is a fallback unless expressly
@@ -89,17 +112,8 @@ func (a asset) negotiate(headers []string) string {
 	br, gzip, identity, wildcard := -1.0, -1.0, -1.0, -1.0
 	for _, header := range headers {
 		for _, item := range strings.Split(header, ",") {
-			name, params, weighted := strings.Cut(item, ";")
-			q := 1.0
-			if weighted {
-				key, value, _ := strings.Cut(params, "=")
-				weight, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-				q = 0
-				if strings.EqualFold(strings.TrimSpace(key), "q") && err == nil && weight > 0 && weight <= 1 {
-					q = weight
-				}
-			}
-			switch strings.ToLower(strings.TrimSpace(name)) {
+			name, q := encodingWeight(item)
+			switch name {
 			case "br":
 				br = q
 			case "gzip", "x-gzip":
@@ -111,6 +125,7 @@ func (a asset) negotiate(headers []string) string {
 			}
 		}
 	}
+
 	if br < 0 {
 		br = wildcard
 	}
@@ -123,6 +138,7 @@ func (a asset) negotiate(headers []string) string {
 	if a.Gzip == "" {
 		gzip = 0
 	}
+
 	switch {
 	case br > 0 && br >= gzip && br >= identity:
 		return "br"

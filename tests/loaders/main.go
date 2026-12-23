@@ -54,6 +54,7 @@ func main() {
 	if runtime.GOMAXPROCS(0) > 4 {
 		runtime.GOMAXPROCS(4)
 	}
+
 	workers := []int{1, 4, 16, 64}
 	// Retain the full working set of keep-alive connections in both cases.
 	// Otherwise the default two idle slots cause dial churn in the delayed runs.
@@ -68,6 +69,7 @@ func main() {
 	if err := verify(handler); err != nil {
 		log.Fatal(err)
 	}
+
 	fmt.Printf("%s %s/%s GOMAXPROCS=%d, identical Overview state and HTML\n",
 		runtime.Version(), runtime.GOOS, runtime.GOARCH, runtime.GOMAXPROCS(0))
 	fmt.Printf("Paired rounds: %d, %s warmup + %s measured per loader\n", *rounds, *warmup, *duration)
@@ -75,6 +77,7 @@ func main() {
 	fmt.Fprintln(out, "Summary+chart\tWorkers\tLoader\tLoads total\tLoads/s\tp50 ms\tp95 ms\tp99 ms\tPeak HTTP\tSpeedup")
 	loaders := []loader{core.LoadDashboardSequential, core.LoadDashboard}
 	names := []string{"sequential", "parallel"}
+
 	for _, wait := range []delays{{}, {20 * time.Millisecond, 10 * time.Millisecond}} {
 		for _, n := range workers {
 			var runs [2][]result
@@ -87,9 +90,11 @@ func main() {
 					}
 					runs[idx] = append(runs[idx], r)
 				}
+
 				fmt.Printf("%s+%s workers=%d round=%d sequential=%.1f parallel=%.1f loads/s\n",
 					wait.summary, wait.chart, n, round+1, runs[0][round].rps, runs[1][round].rps)
 			}
+
 			baseline := summarize(runs[0])
 			for i, r := range []result{baseline, summarize(runs[1])} {
 				fmt.Fprintf(out, "%s+%s\t%d\t%s\t%d\t%.1f\t%.3f\t%.3f\t%.3f\t%d\t%.2fx\n",
@@ -98,5 +103,6 @@ func main() {
 			}
 		}
 	}
+
 	out.Flush()
 }

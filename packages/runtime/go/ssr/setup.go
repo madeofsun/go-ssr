@@ -39,6 +39,7 @@ func (b *Buffer) EnterSetup(component string) func() {
 		b.request = &setupState{err: errors.New("async setup requires SetRequest")}
 		return func() {}
 	}
+
 	path, next := s.path, s.next
 	s.path = path + "/" + strconv.Itoa(next) + "@" + component
 	s.next = 0
@@ -52,6 +53,7 @@ func (b *Buffer) Capture(component string, render func(failed bool)) {
 	if b.Err() != nil {
 		return
 	}
+
 	if b.request == nil {
 		// Static renders need no hydration state. An async child without
 		// SetRequest remains a configuration error.
@@ -59,14 +61,18 @@ func (b *Buffer) Capture(component string, render func(failed bool)) {
 		return
 	}
 	defer b.EnterSetup(component)()
+
 	s := b.request
 	redirect, slots, targets, results := b.redirect, b.slotState, b.targets, s.results
 	stores := b.Pinia
+
 	b.Pinia = stores.Fork()
 	var staged strings.Builder
 	b.redirect, b.targets, s.results = &staged, nil, nil
 	b.markers = slices.Clone(b.markers)
+
 	render(false)
+
 	children, values := b.targets, s.results
 	b.redirect, b.targets, s.results = redirect, targets, results
 	if b.Err() != nil {
@@ -75,6 +81,7 @@ func (b *Buffer) Capture(component string, render func(failed bool)) {
 		if s.ctx.Err() != nil || errors.Is(s.err, context.Canceled) {
 			return
 		}
+
 		// Replay only the fallback. No error details or values from the
 		// discarded subtree may reach the hydration snapshot.
 		s.err, s.next = nil, 0
@@ -82,20 +89,27 @@ func (b *Buffer) Capture(component string, render func(failed bool)) {
 		render(true)
 		return
 	}
+
 	b.WriteString(staged.String())
-	if len(children) > 0 {
-		if b.targets == nil {
-			b.targets = children
-		} else {
-			for target, parts := range children {
-				b.targets[target] = append(b.targets[target], parts...)
-			}
-		}
-	}
+	b.mergeTeleports(children)
 	if s.results == nil {
 		s.results = values
 	} else {
 		maps.Copy(s.results, values)
+	}
+}
+
+func (b *Buffer) mergeTeleports(children map[string][]string) {
+	if len(children) == 0 {
+		return
+	}
+	if b.targets == nil {
+		b.targets = children
+		return
+	}
+
+	for target, parts := range children {
+		b.targets[target] = append(b.targets[target], parts...)
 	}
 }
 
@@ -117,6 +131,7 @@ func Await[T any](b *Buffer, binding string, load func(context.Context, *data.Cl
 	if s.err = s.ctx.Err(); s.err != nil {
 		return zero
 	}
+
 	value, err := load(s.ctx, s.client)
 	if s.err = s.ctx.Err(); s.err != nil {
 		return zero
@@ -125,6 +140,7 @@ func Await[T any](b *Buffer, binding string, load func(context.Context, *data.Cl
 		s.err = err
 		return zero
 	}
+
 	s.publish(s.path+":"+binding, value)
 	return value
 }

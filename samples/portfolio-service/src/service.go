@@ -25,11 +25,19 @@ func (d *Dataset) Summary(query core.SummaryQuery) (*core.PortfolioSummary, erro
 	if err := validatePage(query.Page); err != nil {
 		return nil, err
 	}
-	s := &d.State
+
+	state := &d.State
 	return &core.PortfolioSummary{
-		Page: query.Page, Positions: s.Positions, Cash: s.Cash, Balance: s.Balance,
-		Assets: s.Assets, Trades: s.Trades, Segments: s.Segments, Donut: s.Donut,
-		Ranges: s.Ranges, Unread: s.Unread,
+		Page:      query.Page,
+		Positions: state.Positions,
+		Cash:      state.Cash,
+		Balance:   state.Balance,
+		Assets:    state.Assets,
+		Trades:    state.Trades,
+		Segments:  state.Segments,
+		Donut:     state.Donut,
+		Ranges:    state.Ranges,
+		Unread:    state.Unread,
 	}, nil
 }
 
@@ -45,10 +53,12 @@ func (d *Dataset) Load(query core.PortfolioQuery) (*core.Portfolio, error) {
 	if err := validatePage(query.Page); err != nil {
 		return nil, err
 	}
+
 	trend, err := d.Trend(core.TrendQuery{Range: query.Range})
 	if err != nil {
 		return nil, err
 	}
+
 	state := d.State
 	state.Page = query.Page
 	state.SelectedRange = query.Range

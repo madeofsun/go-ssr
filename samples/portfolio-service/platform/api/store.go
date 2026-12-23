@@ -30,6 +30,7 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
+
 	db, err := bolt.Open(path, 0600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		return nil, err
@@ -54,6 +55,7 @@ func seed(tx *bolt.Tx) error {
 		}
 		return nil
 	}
+
 	var fixture struct {
 		State  json.RawMessage
 		Trends map[string]json.RawMessage
@@ -64,6 +66,7 @@ func seed(tx *bolt.Tx) error {
 	if len(fixture.State) == 0 || len(fixture.Trends) == 0 {
 		return errors.New("empty portfolio seed")
 	}
+
 	b, err := tx.CreateBucket(key)
 	if err != nil {
 		return err
@@ -71,6 +74,7 @@ func seed(tx *bolt.Tx) error {
 	if err := b.Put([]byte("state"), fixture.State); err != nil {
 		return err
 	}
+
 	for period, trend := range fixture.Trends {
 		if err := b.Put([]byte("trend/"+period), trend); err != nil {
 			return err
@@ -79,27 +83,34 @@ func seed(tx *bolt.Tx) error {
 	return nil
 }
 
-func (s *Store) read(state bool, period string) (*portfolio.Dataset, error) {
+func (s *Store) read(includeState bool, period string) (*portfolio.Dataset, error) {
 	var d portfolio.Dataset
 	err := s.db.View(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket([]byte(bucketName))
 		if bucket == nil {
 			return errors.New("missing portfolio bucket")
 		}
-		if state {
+		if includeState {
 			if err := json.Unmarshal(bucket.Get([]byte("state")), &d.State); err != nil {
 				return err
 			}
 		}
-		if period != "" {
-			if raw := bucket.Get([]byte("trend/" + period)); raw != nil {
-				var trend core.Trend
-				if err := json.Unmarshal(raw, &trend); err != nil {
-					return err
-				}
-				d.Trends = map[string]*core.Trend{period: &trend}
-			}
+
+		if period == "" {
+			return nil
 		}
+
+		raw := bucket.Get([]byte("trend/" + period))
+		if raw == nil {
+			return nil
+		}
+
+		var trend core.Trend
+		if err := json.Unmarshal(raw, &trend); err != nil {
+			return err
+		}
+
+		d.Trends = map[string]*core.Trend{period: &trend}
 		return nil
 	})
 	if err != nil {
@@ -115,6 +126,7 @@ func (s *Store) Summary(q core.SummaryQuery) (*core.PortfolioSummary, error) {
 	}
 	return d.Summary(q)
 }
+
 func (s *Store) Trend(q core.TrendQuery) (*core.Trend, error) {
 	d, err := s.read(false, q.Range)
 	if err != nil {
@@ -122,6 +134,7 @@ func (s *Store) Trend(q core.TrendQuery) (*core.Trend, error) {
 	}
 	return d.Trend(q)
 }
+
 func (s *Store) Load(q core.PortfolioQuery) (*core.Portfolio, error) {
 	d, err := s.read(true, q.Range)
 	if err != nil {

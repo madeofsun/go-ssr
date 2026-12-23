@@ -26,6 +26,7 @@ export const union = (types: string[]) => {
     if (members.has('undefined')) throw new Error('Choose an optional object or a nullable object, not both')
     return base + '|null'
   }
+
   return members.has('undefined') ? base + '|undefined' : base
 }
 
@@ -34,10 +35,12 @@ export const goType = (type: string) => {
   return isOptional(type) && !isRecord(type) ? '*' + baseType(type) : baseType(type)
 }
 
-export const expect = (
-  value: { type: string; code: string; original?: { type: string; code: string } },
-  type: string,
-): string => {
+export type TypedValue = {
+  type: string
+  code: string
+}
+
+export const expect = (value: TypedValue & { original?: TypedValue }, type: string): string => {
   if (value.type === type) return value.code
   if (value.original?.type === type) return value.original.code
   if (type === 'float64' && value.type === 'int') return `float64(${value.code})`

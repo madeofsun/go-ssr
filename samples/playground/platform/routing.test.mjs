@@ -49,6 +49,7 @@ test('Vue Router discovers Go pages and derives page paths, types and native out
     },
   }
   const pages = await scanPages({ root, check: true })
+
   assert.equal(existsSync(types), false)
   assert.deepEqual(
     pages.routes.map(r => [r.name, r.segments, r.props]),
@@ -57,20 +58,24 @@ test('Vue Router discovers Go pages and derives page paths, types and native out
       ['item', ['catalog', ':id'], true],
     ],
   )
+
   const initial = compileFiles({ ...options, pages })
   assert.match(initial.get('App.vue.go'), /ID: out.Route.Params\["id"\]/)
   assert.match(initial.get('pages/catalog/param_id.vue.go'), /Source: src\/pages\/catalog\/\[id\]\.go\.vue/)
   assert.match(initial.get('router.go'), /"catalog", ":id"/)
+
   writeGenerated(output, initial)
 
   const added = page('catalog/info/details.go.vue')
   const changed = compileFiles({ ...options, pages: await scanPages({ root }) })
+
   assert.match(readFileSync(types, 'utf8'), /'\/catalog\/info\/details'/)
   assert.throws(() => writeGenerated(output, changed, { check: true }), /Stale Go source: .*router.go/)
   writeGenerated(output, changed)
   renameSync(added, join(dirname(added), 'summary.go.vue'))
   const renamed = compileFiles({ ...options, pages: await scanPages({ root }) })
   writeGenerated(output, renamed)
+
   assert.equal(existsSync(join(output, 'pages/catalog/info/details.vue.go')), false)
   assert.equal(existsSync(join(output, 'pages/catalog/info/summary.vue.go')), true)
   assert.doesNotMatch(readFileSync(types, 'utf8'), /'\/catalog\/info\/details'/)
@@ -242,6 +247,7 @@ test('compiled outlets, params and links agree with Vue SSR across the page tree
   const html = execFileSync('go', ['run', runner, generated, ...paths], { encoding: 'utf8' })
     .trim()
     .split('\n')
+
   for (const [i, path] of paths.entries()) {
     const router = createRouter({ routes, history: createMemoryHistory(), strict: true, sensitive: true })
     const app = createSSRApp({ template }).use(router)

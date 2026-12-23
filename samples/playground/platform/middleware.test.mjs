@@ -73,6 +73,7 @@ test('global, layout and page rules compile once in order and execute in Go and 
     pages.routes.find(r => r.name === 'book').middleware,
     ['01-a.global', '02-b.global', 'shelf', 'item'].map(name => 'src/middleware/' + name + '.go.ts'),
   )
+
   const code = compile({ packageName: 'main', pages })
   assert.doesNotMatch(code, /confirmChange|onBeforeRoute|window/)
   const output = join(root, 'generated.go')
@@ -89,6 +90,7 @@ func main() {
   fmt.Print(d.Path)
 }`,
   )
+
   assert.equal(execFileSync('go', ['run', runner, output], { encoding: 'utf8' }), '/books/new')
 
   const plugin = vueGoBoundaries()
@@ -134,6 +136,7 @@ test('middleware diagnostics reject implicit next, raw promises, unknown targets
     definePage({ meta: { middleware: ['missing'] } })
   </script><template><p/></template>`,
   )
+
   await assert.rejects(scan(), /Import named middleware directly/)
 })
 
@@ -170,6 +173,7 @@ test('the real router repeats inherited middleware on param/query changes and is
   await Promise.all([a.push('/a/books/1'), b.push('/b/books/4')])
   await a.push('/a/books/2')
   await a.push('/a/books/2?q=x+y%2B&q=other')
+
   assert.deepEqual(
     calls.sort(([a], [b]) => a - b),
     [
@@ -194,12 +198,14 @@ test('superseding navigation cancels a running Routine and ignores its late redi
       } catch {
         cancelled = ctx.cancelled
       }
+
       return '/stale'
     }),
   ])
   const first = router.push('/slow')
   await started.promise
   await router.push('/new')
+
   assert.ok(isNavigationFailure(await first, NavigationFailureType.cancelled))
   assert.equal(cancelled, true)
   assert.equal(router.currentRoute.value.path, '/new')
@@ -223,6 +229,7 @@ test('redirect loops, external paths, malformed paths and failed middleware stop
       throw new Error('test failure')
     }),
   ])
+
   await assert.rejects(router.push('/a'), /test failure/)
 })
 
@@ -249,6 +256,7 @@ test('Pinia is explicitly scoped across awaits and cannot escape to parallel tas
   const pages = await scan()
   const code = compile({ packageName: 'main', pages, modules })
   assert.match(code, /UsePolicy\(router.AppFrom\(ctx\).Pinia\)/)
+
   const plugin = vueGoBoundaries()
   plugin.api.registerPages(pages)
   plugin.configResolved({ root, build: { ssr: true } })
@@ -345,6 +353,7 @@ func main() {
   }
 }`,
   )
+
   assert.equal(execFileSync('go', ['run', runner, output], { encoding: 'utf8' }), 'true 0\nfalse 7\nfalse 7\n')
 
   const plugin = vueGoBoundaries()

@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs'
 import type { Plugin } from 'vite'
 
-type License = { name: string; version: string; text?: string }
+type License = {
+  name: string
+  version: string
+  text?: string
+}
 
 const report = '.vite/licenses.json'
 const fileName = 'assets/NOTICES.txt'
@@ -42,6 +46,7 @@ export const licenseNotices = (extra: Record<string, URL>): Plugin => {
           if (!text && Object.hasOwn(extra, name)) continue
           add(`${name}@${version}`, text)
         }
+
         for (const [name, url] of Object.entries(extra)) add(name, readFileSync(url, 'utf8'))
 
         const source = [...groups].map(([text, names]) => names.join('\n') + '\n\n' + text + '\n').join('\n\n')

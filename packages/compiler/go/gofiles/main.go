@@ -31,6 +31,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
 	var req request
 	if err := json.NewDecoder(input).Decode(&req); err != nil {
 		log.Fatal(err)
@@ -55,11 +56,13 @@ func link(req request) (map[string]string, error) {
 	names := slices.Sorted(maps.Keys(req.Sources))
 	files := make(map[string]*ast.File)
 	owners := make(map[string]string)
+
 	for _, name := range names {
 		file, err := parser.ParseFile(fset, name, req.Sources[name], 0)
 		if err != nil {
 			return nil, err
 		}
+
 		files[name] = file
 		for symbol := range file.Scope.Objects {
 			if previous, exists := owners[symbol]; exists {
@@ -73,11 +76,13 @@ func link(req request) (map[string]string, error) {
 	// build. Only declarations referenced across a directory need exporting.
 	exports := make(map[string]string)
 	edges := make(map[string]map[string]bool)
+
 	for _, name := range names {
 		dir := path.Dir(name)
 		if edges[dir] == nil {
 			edges[dir] = make(map[string]bool)
 		}
+
 		for _, id := range files[name].Unresolved {
 			owner, ok := owners[id.Name]
 			if !ok || path.Dir(owner) == dir {
@@ -86,6 +91,7 @@ func link(req request) (map[string]string, error) {
 			if req.ImportPath == "" {
 				return nil, fmt.Errorf("%s requires a Go importPath for nested sources", name)
 			}
+
 			edges[dir][path.Dir(owner)] = true
 			if !id.IsExported() {
 				private := strings.TrimPrefix(id.Name, "_")
@@ -97,6 +103,7 @@ func link(req request) (map[string]string, error) {
 			}
 		}
 	}
+
 	if err := checkCycles(edges); err != nil {
 		return nil, err
 	}
@@ -104,38 +111,46 @@ func link(req request) (map[string]string, error) {
 	for _, name := range names {
 		file := files[name]
 		imports := make(map[string]string)
+
 		// Keep all offsets relative to the original input, including UTF-8 text.
 		type edit struct {
 			end  int
 			text string
 		}
+
 		edits := make(map[int]edit)
 		rename := func(id *ast.Ident, replacement string) {
 			at := fset.Position(id.Pos()).Offset
 			edits[at] = edit{fset.Position(id.End()).Offset, replacement}
 		}
+
 		if len(exports) > 0 {
 			ast.Inspect(file, func(node ast.Node) bool {
-				if id, ok := node.(*ast.Ident); ok && id.Obj != nil && file.Scope.Lookup(id.Name) == id.Obj && exports[id.Name] != "" {
-					rename(id, exports[id.Name])
+				id, ok := node.(*ast.Ident)
+				if !ok || id.Obj == nil || file.Scope.Lookup(id.Name) != id.Obj {
+					return true
+				}
+				if public := exports[id.Name]; public != "" {
+					rename(id, public)
 				}
 				return true
 			})
 		}
+
 		aliases := make(map[string]string)
 		for _, id := range file.Unresolved {
 			if pkg, ok := paths[id.Name]; ok {
 				imports[pkg] = ""
 				continue
 			}
+
 			owner, ok := owners[id.Name]
 			if !ok {
 				continue
 			}
-			target := id.Name
-			if public := exports[target]; public != "" {
-				target = public
-			}
+
+			target := cmp.Or(exports[id.Name], id.Name)
+
 			if dir := path.Dir(owner); dir != path.Dir(name) {
 				if aliases[dir] == "" {
 					aliases[dir] = fmt.Sprintf("view%d", len(aliases)+1)
@@ -143,6 +158,7 @@ func link(req request) (map[string]string, error) {
 				imports[path.Join(req.ImportPath, dir)] = aliases[dir]
 				target = aliases[dir] + "." + target
 			}
+
 			if target != id.Name {
 				rename(id, target)
 			}
@@ -159,18 +175,22 @@ func link(req request) (map[string]string, error) {
 			}
 			out.WriteString(")")
 		}
+
 		for _, at := range slices.Sorted(maps.Keys(edits)) {
 			out.WriteString(src[start:at])
 			out.WriteString(edits[at].text)
 			start = edits[at].end
 		}
+
 		out.WriteString(src[start:])
 		result, err := format.Source([]byte(out.String()))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
+
 		req.Sources[name] = string(result)
 	}
+
 	return req.Sources, nil
 }
 
@@ -181,16 +201,19 @@ func checkCycles(edges map[string]map[string]bool) error {
 		if active[dir] {
 			return fmt.Errorf("Go import cycle at %s: move shared sources into a separate directory", path.Join("dist-go", dir))
 		}
+
 		active[dir] = true
 		for _, child := range slices.Sorted(maps.Keys(edges[dir])) {
 			if err := visit(child); err != nil {
 				return err
 			}
 		}
+
 		delete(active, dir)
 		delete(edges, dir)
 		return nil
 	}
+
 	for _, dir := range slices.Sorted(maps.Keys(edges)) {
 		if err := visit(dir); err != nil {
 			return err

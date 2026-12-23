@@ -10,6 +10,12 @@ export const member = (owner, key, type, code) => {
   return root.fields.get(key)
 }
 
+const presentCode = (type: string, code: string) => {
+  if (isRecord(type)) return code
+  // Parenthesize the slice dereference before a v-for index is appended.
+  return isArray(type) ? `(*${code})` : '*' + code
+}
+
 // Scope maps names to declarations. A branch additionally maps individual
 // declarations to their present form, without modifying its parent's scope.
 export const branch = (scope, present) => {
@@ -17,10 +23,10 @@ export const branch = (scope, present) => {
   const inner = new Map(scope)
   for (const original of present) {
     const type = baseType(original.type)
-    // Parenthesize the slice dereference before a v-for index is appended.
-    const code = isRecord(type) ? original.code : isArray(type) ? `(*${original.code})` : '*' + original.code
+    const code = presentCode(type, original.code)
     inner.set(original, { type, code, original })
   }
+
   return inner
 }
 

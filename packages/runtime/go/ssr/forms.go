@@ -26,6 +26,7 @@ func Scalar[T formScalar](value T) FormModel {
 	case float64:
 		return FormModel{text: NumberString(v), truthy: v != 0 && !math.IsNaN(v)}
 	}
+
 	panic("unsupported form scalar")
 }
 
@@ -58,6 +59,7 @@ func (m FormModel) Matches(value string) bool {
 	if m.choices == nil {
 		return m.text == value
 	}
+
 	for _, item := range m.choices {
 		if item == value {
 			return true
@@ -95,6 +97,7 @@ func (b *Buffer) DynamicModel(kind string, model FormModel, value string, trueVa
 func ModelAttrs(attrs Attrs, model FormModel) Attrs {
 	kind, value := "", "undefined"
 	var trueValue []string
+
 	for _, a := range attrs {
 		if a.Name == "true-value" {
 			text := a.Value
@@ -103,9 +106,11 @@ func ModelAttrs(attrs Attrs, model FormModel) Attrs {
 			}
 			trueValue = []string{text}
 		}
+
 		if a.Omit {
 			continue
 		}
+
 		switch a.Name {
 		case "type":
 			kind = a.Value
@@ -113,6 +118,7 @@ func ModelAttrs(attrs Attrs, model FormModel) Attrs {
 			value = a.Value
 		}
 	}
+
 	switch kind {
 	case "radio":
 		if !model.Matches(value) {
@@ -123,5 +129,6 @@ func ModelAttrs(attrs Attrs, model FormModel) Attrs {
 	default:
 		return MergeAttrs(attrs, Attrs{{Name: "value", Value: model.text, Omit: model.choices != nil}})
 	}
+
 	return MergeAttrs(attrs, Attrs{{Name: "checked"}})
 }

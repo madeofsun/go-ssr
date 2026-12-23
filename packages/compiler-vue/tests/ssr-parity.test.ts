@@ -765,6 +765,7 @@ before(async () => {
         isProd: true,
         compilerOptions: { comments: false },
       })
+
       assert.deepEqual(result.errors, [])
       const file = join(modules, name + '.mjs')
       writeFileSync(file, result.code)
@@ -845,12 +846,14 @@ for (const [index, { name, template }] of templates.entries()) {
           assert.match(message, /Property "ready" was accessed during render but is not defined/)
         }
       }
+
       for (const [key, { template, props, setup, inheritAttrs }] of Object.entries(children)) {
         app.component(key, { template, props, setup, inheritAttrs, ...scopedViews.get(key) })
       }
 
       const context = {}
       const expected = await renderToString(app, context)
+
       assert.deepEqual(captured, template.includes('BoundaryBox') ? ['rejected'] : [])
       assert.deepEqual(
         results[index * states.length + i],

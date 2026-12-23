@@ -20,7 +20,12 @@ export const routing = (root: URL | string, collect?: (pages: Pages) => void): O
   }
 }
 
-export const scanPages = async ({ root, check = false }: { root: URL | string; check?: boolean }): Promise<Pages> => {
+type ScanOptions = {
+  root: URL | string
+  check?: boolean
+}
+
+export const scanPages = async ({ root, check = false }: ScanOptions): Promise<Pages> => {
   let pages: Pages | undefined
   const options = routing(root, result => {
     pages = result

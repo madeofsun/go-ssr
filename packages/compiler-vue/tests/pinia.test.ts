@@ -46,6 +46,7 @@ test('direct access, aliased store refs and getters use the same per-render stat
   `,
     '<button @click="a.increment()">{{ a.label }} {{ quantity }} {{ doubled }} {{ total }}</button>',
   )
+
   assert.match(code, /github\.com\/madeofsun\/go-ssr\/go-forks\/pinia/)
   assert.doesNotMatch(code, /increment|track\.client|record\(/)
   const dir = mkdtempSync(join(tmpdir(), 'vue-pinia-'))
@@ -66,6 +67,7 @@ test('direct access, aliased store refs and getters use the same per-render stat
       fmt.Print(a.String(), b.String())
     }`,
   )
+
   assert.equal(
     execFileSync('go', ['run', file, runner], { encoding: 'utf8' }),
     '<button>&lt;new&gt; 7 14 21</button><button>&lt;start&gt; 2 4 6</button>',
@@ -93,6 +95,7 @@ test('a store can import a record from a later module and narrow a nullable fiel
   `,
     },
   )
+
   assert.match(code, /Names\s+\[\]string/)
   assert.match(code, /state.Book != nil/)
 })
@@ -109,6 +112,7 @@ test('a store can declare a local record type alongside its factory', () => {
       return { book }
     })`,
   )
+
   assert.match(code, /Book\s+\*Book/)
 })
 
@@ -225,8 +229,8 @@ test('an async action stages multiple refs, rejects invalid data, and initialize
   `)
   const dir = mkdtempSync(join(tmpdir(), 'pinia-init-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const file = join(dir, 'store.go'),
-    runner = join(dir, 'main.go')
+  const file = join(dir, 'store.go')
+  const runner = join(dir, 'main.go')
   writeFileSync(file, code)
   writeFileSync(
     runner,
@@ -245,6 +249,7 @@ test('an async action stages multiple refs, rejects invalid data, and initialize
       fmt.Print(out.String())
     }`,
   )
+
   assert.equal(execFileSync('go', ['run', file, runner], { encoding: 'utf8' }), '<p>ready 6 13</p>')
 })
 

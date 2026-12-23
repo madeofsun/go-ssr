@@ -29,6 +29,7 @@ func HTML(ctx context.Context, state core.ReadingList) (string, error) {
 	if decision != nil {
 		return "", errors.New("unexpected benchmark navigation decision")
 	}
+
 	Page(&out, state)
 	return out.String(), out.Err()
 }

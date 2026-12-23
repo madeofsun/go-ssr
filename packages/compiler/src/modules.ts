@@ -39,6 +39,7 @@ const declareQuery = (variable, env) => {
     check(!env.functions.has(symbol) && !env.models.has('*' + symbol), `Duplicate query symbol ${symbol}`)
     env.functions.add(symbol)
   }
+
   for (const pkg of ['context', 'net/url', goPackages.data]) env.imports.add(pkg)
   const pairs = params.map(([key]) => `"${key}": {params.${field(key)}}`)
   env.declarations.push(`const ${name}Path = ${JSON.stringify(route.value)}
@@ -53,6 +54,7 @@ export const compileModule = (filename: string, source: string, common, visit?) 
   const env = { ...common, types: new Map(), scope: new Map() }
   const exports = new Map()
   const nodes = diagnose(filename, source, () => script(source))
+
   for (const node of nodes) {
     diagnose(
       filename,
@@ -95,7 +97,8 @@ export const compileModule = (filename: string, source: string, common, visit?) 
 
         const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node
         check(decl, 'Expected a local declaration')
-        let value, name
+        let value
+        let name
         if (isRecordDeclaration(decl)) {
           name = decl.id.name
           value = readRecord(decl, env, '')
@@ -127,6 +130,7 @@ export const compileModule = (filename: string, source: string, common, visit?) 
             name = decl.id.name
             fn = decl
           }
+
           const code = (fn.async && node !== decl ? '' : 'shared') + field(name)
           check(!env.functions.has(code) && !env.models.has('*' + code), `Duplicate shared function ${name}`)
           env.functions.add(code)

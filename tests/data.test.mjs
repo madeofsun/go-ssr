@@ -14,6 +14,7 @@ test('browser query encodes values and forwards cancellation without caching res
     assert.equal(options.cache, 'no-store')
     return Response.json({ version: ++calls })
   })
+
   assert.deepEqual(await load({ q: 'a & b' }, signal), { version: 1 })
   assert.deepEqual(await load({ q: 'a & b' }, signal), { version: 2 })
 })
@@ -31,6 +32,7 @@ test('browser query rejects invalid paths and unexpected response bodies', async
     Response.json(null),
   ]
   t.mock.method(globalThis, 'fetch', async () => responses.shift())
+
   await assert.rejects(load({}), /^Error: Query failed with HTTP 503$/)
   await assert.rejects(load({}), /Expected JSON response/)
   await assert.rejects(load({}), /Expected a JSON record/)

@@ -43,6 +43,7 @@ test('a root VCard requires opting out of implicit attribute inheritance', () =>
         },
       },
     })
+
   assert.throws(() => card(''), /explicit props/)
   assert.match(card('defineOptions({ inheritAttrs: false })'), /vuetify.VCard\(out, "flat"/)
 })

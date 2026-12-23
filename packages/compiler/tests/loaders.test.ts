@@ -33,6 +33,7 @@ const testLoaderFixture = (t, name, check) => {
   const code = compile({ packageName: 'example', modules: { [name + '.go.ts']: module } })
   check(code)
   assert.doesNotMatch(code, /map\[string\]any|context\.Background/)
+
   writeFileSync(file, code.replaceAll('ssr.FormatUTC(', 'observe(ssr.FormatUTC, '))
   writeFileSync(tests, readFileSync(new URL('../testdata/' + name + '_test.go', import.meta.url)))
   execFileSync('go', ['test', '-timeout=20s', file, tests], { stdio: 'inherit' })

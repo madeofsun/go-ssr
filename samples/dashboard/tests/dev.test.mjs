@@ -24,15 +24,18 @@ test('dashboard dev starts with no configured portfolio service', async t => {
   const { origin, get, issues, browser } = await devServer(t, 'dashboard', serviceFiles)
   const response = await get('')
   const html = await response.text()
+
   assert.equal(response.status, 200, html)
   assert.match(html, /Total balance/)
   assert.equal((await get('api/portfolio/summary?page=Overview')).status, 200)
 
   const ssrPage = await browser.newPage({ javaScriptEnabled: false })
   await ssrPage.goto(origin)
+
   assert.equal(await ssrPage.locator('head link[rel="stylesheet"][href*="vuetify"]').count(), 1)
   assert.equal(await ssrPage.locator('.rail').evaluate(el => getComputedStyle(el).position), 'fixed')
   const search = ssrPage.locator('.v-btn.search')
+
   assert.equal(await search.evaluate(el => getComputedStyle(el).display), 'flex')
   assert.equal(await search.evaluate(el => getComputedStyle(el).getPropertyValue('--v-theme-surface')), '255,255,255')
   assert.deepEqual(issues, [])
@@ -52,13 +55,17 @@ test('dashboard dev SSR hydrates, traces parallel queries and updates Vue and Go
   process.env.PORTFOLIO_SERVICE = 'http://127.0.0.1:' + service.address().port
   t.after(() => {
     service.close()
-    if (previous === undefined) delete process.env.PORTFOLIO_SERVICE
-    else process.env.PORTFOLIO_SERVICE = previous
+    if (previous === undefined) {
+      delete process.env.PORTFOLIO_SERVICE
+    } else {
+      process.env.PORTFOLIO_SERVICE = previous
+    }
   })
 
   const { origin, get, root, logs, page, mounted, issues } = await devServer(t, 'dashboard', serviceFiles)
   const response = await get('')
   const html = await response.text()
+
   assert.equal(response.status, 200, html)
   assert.match(html, /Total balance/)
   assert.deepEqual(calls.sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=6M'])
@@ -75,6 +82,7 @@ test('dashboard dev SSR hydrates, traces parallel queries and updates Vue and Go
   const overview = join(root, 'src/pages/index.go.vue')
   writeFileSync(overview, readFileSync(overview, 'utf8').replace('Total balance', 'Updated balance'))
   await page.getByText('Updated balance').waitFor()
+
   assert.equal(await page.locator('.balance-main h2').innerText(), '••••••')
   assert.match(await (await get('')).text(), /Updated balance/)
 

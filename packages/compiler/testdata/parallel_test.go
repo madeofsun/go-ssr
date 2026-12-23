@@ -24,6 +24,7 @@ func TestSharedSnapshot(t *testing.T) {
 	rows := []Row{{Name: "one"}, {Name: "keep"}}
 	input := &Snapshot{Main: &rows[0], Rows: rows[:1]}
 	var calls sync.WaitGroup
+
 	for range 16 {
 		calls.Go(func() {
 			got, err := Copies(t.Context(), nil, input)
@@ -32,6 +33,7 @@ func TestSharedSnapshot(t *testing.T) {
 			}
 		})
 	}
+
 	calls.Wait()
 	if rows[0].Name != "one" || rows[1].Name != "keep" {
 		t.Fatal("snapshot or spare slice capacity modified", rows)
@@ -51,16 +53,21 @@ func TestParallel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	failure := errors.New("label failed")
 	first := make(chan struct{})
+
 	second := make(chan struct{})
 	blocked := make(chan struct{})
+
 	started := make(chan struct{}, 2)
 	old := http.DefaultTransport
 	defer func() { http.DefaultTransport = old }()
+
 	http.DefaultTransport = transport(func(r *http.Request) (*http.Response, error) {
 		key := r.URL.Query().Get("key")
 		var wait <-chan struct{}
+
 		switch key {
 		case "reverse":
 			close(first)
@@ -80,6 +87,7 @@ func TestParallel(t *testing.T) {
 		case "missing-extra", "fail-label":
 			return nil, failure
 		}
+
 		if wait != nil {
 			select {
 			case <-wait:
@@ -87,12 +95,14 @@ func TestParallel(t *testing.T) {
 				return nil, r.Context().Err()
 			}
 		}
+
 		if key == "slow-label" {
 			return nil, failure
 		}
 		if key == "reverse-label" {
 			close(second)
 		}
+
 		body := `{"name":"` + key + `"}`
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
 			Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -101,6 +111,7 @@ func TestParallel(t *testing.T) {
 	root := t.Context()
 	ctx, cancel := context.WithCancel(root)
 	defer cancel()
+
 	done := make(chan error, 1)
 	go func() {
 		_, err := PairFor(ctx, client, "cancel")
@@ -112,6 +123,7 @@ func TestParallel(t *testing.T) {
 	if err != nil || pair.Primary.Name != "reverse" || pair.Label != "reverse-label" {
 		t.Fatalf("unexpected pair %v, error %v", pair, err)
 	}
+
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) || cleaned.Load() != 1 {
 		t.Fatalf("parent cancellation: %v, cleanups %d", err, cleaned.Load())

@@ -1,11 +1,15 @@
-import { allows, baseType, expect, field, goType, isArray, isLiteral, isRecord } from './types.js'
+import { allows, baseType, expect, field, goType, isArray, isLiteral, isRecord, type TypedValue } from './types.js'
 
 // A JS array of records holds references. Native slices hold immutable
 // record values, so dereference each individual item when inserting it.
 export const arrayValue = (node, evaluate, models, declared) => {
   const hint = declared && baseType(declared)
   let type = isArray(hint ?? '') ? hint : undefined
-  const parts: { spread: boolean; code: string }[] = []
+  const parts: {
+    spread: boolean
+    code: string
+  }[] = []
+
   for (const element of node.elements) {
     if (!element) throw new Error('Sparse arrays are unsupported')
     const spread = element.type === 'SpreadElement'
@@ -68,24 +72,36 @@ export const sourceFile = (records = new Map()) => {
   return { declarations, models, renders: [] as string[] }
 }
 
+type SpreadField = {
+  source: Record<string, string>
+  key?: never
+}
+
+type ExplicitField = {
+  key: string
+  source?: never
+}
+
+type ObjectStep = { value: TypedValue } & (SpreadField | ExplicitField)
+
 export const objectValue = (node, evaluate, models, declared) => {
   const hint = declared && baseType(declared)
   const target = models.get(hint)
   const fields = Object.create(null)
-  const steps: ({ value: { code: string; type: string } } & (
-    | { source: Record<string, string>; key?: never }
-    | { key: string; source?: never }
-  ))[] = []
+  const steps: ObjectStep[] = []
+
   for (const prop of node.properties) {
     if (prop.type === 'SpreadElement') {
       const value = evaluate(prop.argument)
       const source = recordFields(models, value.type)
+
       for (const [key, type] of Object.entries(source)) {
         if (Object.hasOwn(fields, key) && allows(type, 'undefined')) {
           throw new Error(`Optional spread field ${key} may overwrite a previous value. Assign it explicitly`)
         }
         fields[key] = type
       }
+
       steps.push({ value, source })
     } else {
       if (prop.type !== 'ObjectProperty' || prop.computed) throw new Error('Expected static record fields')
@@ -99,9 +115,14 @@ export const objectValue = (node, evaluate, models, declared) => {
     }
   }
 
-  const first = steps[0]
-  const same = first?.source && Object.keys(fields).every(k => Object.hasOwn(first.source, k))
-  const type = target ? hint : same ? first.value.type : models.infer(fields)
+  // Reuse the first spread's type if later properties only override existing fields.
+  let type = hint
+  if (!target) {
+    const first = steps[0]
+    const sameShape = first?.source && Object.keys(fields).every(key => Object.hasOwn(first.source, key))
+    type = sameShape ? first.value.type : models.infer(fields)
+  }
+
   const result: Record<string, string> = models.get(type)
   for (const [key, t] of Object.entries(result)) {
     if (!Object.hasOwn(fields, key) && !allows(t, 'undefined')) throw new Error(`Missing record field ${key}`)
@@ -123,8 +144,10 @@ export const objectValue = (node, evaluate, models, declared) => {
         const part = { type: t, code: 'part.' + field(name) }
         lines.push(`result.${field(name)} = ${expect(part, result[name])}`)
       }
+
       lines.push('}')
     }
   }
+
   return { type, code: `func() ${type} {\n${lines.join('\n')}\nreturn &result\n}()` }
 }

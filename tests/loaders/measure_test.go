@@ -25,6 +25,7 @@ func TestMeasurementWindow(t *testing.T) {
 			latencies = latencies[1:]
 			return &core.Portfolio{Page: q.Page, SelectedRange: q.Range, Trend: &core.Trend{Range: q.Range}}, nil
 		}
+
 		r, err := window(nil, load, 1, 80*time.Millisecond)
 		if err != nil || r.count != 4 || r.rps != 40 || r.p50 != 20*time.Millisecond ||
 			r.p95 != 40*time.Millisecond || r.p99 != 40*time.Millisecond {
@@ -52,6 +53,7 @@ func TestDashboardComparison(t *testing.T) {
 	if err := verify(h); err != nil {
 		t.Fatal(err)
 	}
+
 	for _, load := range []loader{core.LoadDashboardSequential, core.LoadDashboard} {
 		if _, err := measure(h, delays{}, load, 2, 20*time.Millisecond, 50*time.Millisecond); err != nil {
 			t.Fatal(err)
@@ -69,12 +71,14 @@ func TestDashboardComparison(t *testing.T) {
 	if err := verify(failing); err == nil || !strings.Contains(err.Error(), "incomplete") {
 		t.Fatalf("accepted partial dashboard: %v", err)
 	}
+
 	cached := func(_ context.Context, _ *data.Client, q *core.PortfolioQuery) (*core.Portfolio, error) {
 		return &core.Portfolio{Page: q.Page, SelectedRange: q.Range, Trend: &core.Trend{Range: q.Range}}, nil
 	}
 	if _, err := measure(h, delays{}, cached, 1, 0, time.Millisecond); err == nil || !strings.Contains(err.Error(), "0 summaries") {
 		t.Fatalf("accepted missing requests: %v", err)
 	}
+
 	failed := func(context.Context, *data.Client, *core.PortfolioQuery) (*core.Portfolio, error) {
 		return nil, context.DeadlineExceeded
 	}

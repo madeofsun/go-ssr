@@ -21,10 +21,12 @@ func Sleep(ctx context.Context, ms float64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	delay, err := duration(ms)
 	if err != nil || delay == 0 {
 		return err
 	}
+
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
@@ -40,15 +42,18 @@ func WithTimeout(parent context.Context, ms float64, task func(context.Context) 
 	if err := parent.Err(); err != nil {
 		return err
 	}
+
 	delay, err := duration(ms)
 	if err != nil {
 		return err
 	}
+
 	child, cancel := context.WithTimeout(parent, delay)
 	defer cancel()
 	if err := child.Err(); err != nil {
 		return err
 	}
+
 	err = task(child)
 	if reason := child.Err(); reason != nil {
 		return reason

@@ -21,15 +21,18 @@ func TestPrefillAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	expected, err := Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	check := func(h http.Handler, path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		return w
 	}
+
 	for _, url := range []string{
 		"/api/portfolio/summary?page=Holdings", "/api/portfolio?page=Overview&range=1Y",
 		"/api/portfolio/trend?range=1W", "/api/portfolio/trend?range=unknown", "/api/portfolio/summary?page=invalid",
@@ -46,11 +49,13 @@ func TestPrefillAndReopen(t *testing.T) {
 		if err := json.Unmarshal(b.Get([]byte("state")), &state); err != nil {
 			return err
 		}
+
 		for _, period := range state.Ranges {
 			if b.Get([]byte("trend/"+period)) == nil {
 				t.Fatalf("missing %s", period)
 			}
 		}
+
 		state.Cash = 17.25
 		raw, err := json.Marshal(state)
 		if err != nil {
@@ -64,11 +69,13 @@ func TestPrefillAndReopen(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
+
 	again, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer again.Close()
+
 	got, err := again.Summary(core.SummaryQuery{Page: "Watchlist"})
 	if err != nil || got.Cash != 17.25 {
 		t.Fatal("restart overwrote existing state", got, err)
@@ -78,6 +85,7 @@ func TestPrefillAndReopen(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	failure := check(again.Handler(), "/api/portfolio/trend?range=6M")
 	if failure.Code != 500 || strings.TrimSpace(failure.Body.String()) != errStore.Error() {
 		t.Fatal(failure)

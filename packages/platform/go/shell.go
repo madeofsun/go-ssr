@@ -33,9 +33,12 @@ type shell struct {
 type target struct{ selector, before string }
 
 func parseShell(raw string) (*shell, error) {
-	head, rest, state := strings.Cut(raw, "<!--app-state-->")
-	mount, tail, html := strings.Cut(rest, "<!--app-html-->")
-	if !state || !html || strings.Count(raw, "<!--app-state-->") != 1 || strings.Count(raw, "<!--app-html-->") != 1 {
+	const stateMarker = "<!--app-state-->"
+	const htmlMarker = "<!--app-html-->"
+
+	head, rest, hasState := strings.Cut(raw, stateMarker)
+	mount, tail, hasHTML := strings.Cut(rest, htmlMarker)
+	if !hasState || !hasHTML || strings.Count(raw, stateMarker) != 1 || strings.Count(raw, htmlMarker) != 1 {
 		return nil, errors.New("expected <!--app-state--> before <!--app-html--> in Vite shell")
 	}
 
@@ -45,13 +48,16 @@ func parseShell(raw string) (*shell, error) {
 		if !found {
 			break
 		}
+
 		selector, after, ok := strings.Cut(rest, "-->")
 		if !ok || selector == "" || slices.ContainsFunc(s.targets, func(t target) bool { return t.selector == selector }) {
 			return nil, errors.New("invalid Teleport marker in Vite shell")
 		}
+
 		s.targets = append(s.targets, target{selector, before})
 		tail = after
 	}
+
 	s.tail = tail
 	return s, nil
 }

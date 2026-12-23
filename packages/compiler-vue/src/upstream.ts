@@ -12,8 +12,18 @@ const url = `https://github.com/vuejs/core/blob/v${version}/packages/`
 const digest = value => createHash('sha256').update(value).digest('hex')
 const nodeStreamModes = new Set(['renderToNodeStream', 'pipeToNodeWritable'])
 
-type Case = { path: string; hash: string; line: number; title: string }
-type MatrixRow = Case & { status: string; detail: string; link: string }
+type Case = {
+  path: string
+  hash: string
+  line: number
+  title: string
+}
+
+type MatrixRow = Case & {
+  status: string
+  detail: string
+  link: string
+}
 
 export const discover = (root: string) => {
   const cases: Case[] = []
@@ -23,6 +33,7 @@ export const discover = (root: string) => {
       .filter(f => f.endsWith('.spec.ts'))
       .sort()
     assert.ok(specs.length, `No tests under ${dir}`)
+
     for (const spec of specs) {
       const path = `${pkg}/__tests__/${spec}`
       const source = readFileSync(join(dir, spec), 'utf8')
@@ -61,16 +72,20 @@ export const discover = (root: string) => {
           const key = row?.type === 'ArrayExpression' ? row.elements[0] : row
           assert.ok(key, `Review test format in ${path}`)
           let value
-          if (key.type === 'TemplateLiteral') value = title(key)
-          else if (key.type === 'NullLiteral') value = null
-          else if (key.type === 'Identifier' && key.name === 'undefined') value = undefined
-          else {
+          if (key.type === 'TemplateLiteral') {
+            value = title(key)
+          } else if (key.type === 'NullLiteral') {
+            value = null
+          } else if (key.type === 'Identifier' && key.name === 'undefined') {
+            value = undefined
+          } else {
             assert.ok(
               ['StringLiteral', 'NumericLiteral', 'BooleanLiteral'].includes(key.type),
               `Review test format in ${path}`,
             )
             value = key.value
           }
+
           return text.replace(/%[sj]/, mode => (mode === '%s' ? String(value) : String(JSON.stringify(value))))
         })
       }
@@ -86,8 +101,9 @@ export const discover = (root: string) => {
           let each
           if (factory) {
             const method = factory.callee.property?.name
-            if (method === 'each' && factory.arguments.length === 1) each = factory.arguments[0]
-            else {
+            if (method === 'each' && factory.arguments.length === 1) {
+              each = factory.arguments[0]
+            } else {
               assert.ok(
                 name === 'describe' &&
                   method === 'skipIf' &&
@@ -101,8 +117,11 @@ export const discover = (root: string) => {
           registrations.add(call)
           for (const text of labels(label, each)) {
             const parts = [...parents, text]
-            if (name === 'describe') visit(fn.body.body, parts)
-            else cases.push({ path, hash, line: call.loc.start.line, title: parts.join(' › ') })
+            if (name === 'describe') {
+              visit(fn.body.body, parts)
+            } else {
+              cases.push({ path, hash, line: call.loc.start.line, title: parts.join(' › ') })
+            }
           }
         }
       }
@@ -137,16 +156,20 @@ const inventory = cases => digest(JSON.stringify(cases.map(c => [c.path, c.hash,
 const readMatrix = (source: string) => {
   const rows: MatrixRow[] = []
   let hash
+
   for (const line of source.split('\n')) {
     if (line.startsWith('<!-- spec ')) hash = line.match(/^<!-- spec ([a-f0-9]{64}) -->$/)?.[1]
     if (!line.startsWith('| [L')) continue
     const match = line.match(/^\| \[L(\d+)\]\((.+)\) \| `(.+)` \| (\w+) \| (.+) \|$/)
     assert.ok(match, `Invalid row: ${line}`)
+
     const [, number, link, title, status, detail] = match
     const path = link.split('/packages/')[1].split('#')[0]
     assert.ok(hash, 'Missing spec hash')
+
     rows.push({ path, hash, line: Number(number), title, status, detail, link })
   }
+
   return rows
 }
 
@@ -170,6 +193,7 @@ const report = cases => {
     `<!-- inventory ${inventory(cases)} -->`,
   ]
   let last
+
   for (const row of cases) {
     if (row.path !== last) {
       last = row.path
@@ -183,8 +207,10 @@ const report = cases => {
         '| --- | --- | --- | --- |',
       )
     }
+
     lines.push(`| [L${row.line}](${url}${row.path}#L${row.line}) | \`${row.title}\` | ${row.status} | ${row.detail} |`)
   }
+
   return lines.join('\n') + '\n'
 }
 
@@ -193,8 +219,10 @@ export const checkMatrix = (templates, source = readFileSync(file, 'utf8')) => {
   const rows = readMatrix(source)
   const names = new Set(templates.map(t => t.name))
   assert.equal(names.size, templates.length, 'Duplicate template name')
+
   const mapped = new Set()
   const counts = { Passing: 0, Unsupported: 0, Excluded: 0 }
+
   assert.ok(rows.length && rows.every(r => r.hash), 'Missing Vue inventory')
   assert.ok(
     source.includes(`<!-- inventory ${inventory(rows)} -->`),
@@ -206,6 +234,7 @@ export const checkMatrix = (templates, source = readFileSync(file, 'utf8')) => {
     const id = identity(row)
     assert.equal(row.link, `${url}${row.path}#L${row.line}`, id)
     assert.ok(Object.hasOwn(counts, row.status), `Unreviewed case: ${id}`)
+
     counts[row.status]++
     if (row.status === 'Passing') {
       const name = row.detail.match(/^`(\w+)`$/)?.[1]

@@ -60,6 +60,8 @@ func Allow(ok bool) *Decision {
 	return &Decision{Blocked: true}
 }
 
+const maxRedirects = 10
+
 var (
 	ErrRedirect = errors.New("router: invalid internal redirect")
 	ErrLoop     = errors.New("router: redirect loop or too many redirects")
@@ -71,6 +73,7 @@ func queryValues(query string) Values {
 	if query == "" {
 		return nil
 	}
+
 	decode := func(s string) string {
 		s = strings.ReplaceAll(s, "+", " ")
 		if decoded, err := url.PathUnescape(s); err == nil && utf8.ValidString(decoded) {
@@ -78,6 +81,7 @@ func queryValues(query string) Values {
 		}
 		return s
 	}
+
 	values := Values{}
 	for pair := range strings.SplitSeq(query, "&") {
 		key, value, _ := strings.Cut(pair, "=")
@@ -86,6 +90,7 @@ func queryValues(query string) Values {
 			values[key] = decode(value)
 		}
 	}
+
 	return values
 }
 
@@ -94,12 +99,14 @@ func (r *Route) location(query string) *Location {
 	if query != "" {
 		full += "?" + query
 	}
+
 	params := Values(r.Params)
 	if len(r.Lists) != 0 {
 		params = Values{}
 		for k, v := range r.Params {
 			params[k] = v
 		}
+
 		for k, vs := range r.Lists {
 			if len(vs) > 0 {
 				params[k] = vs[0]
@@ -109,6 +116,7 @@ func (r *Route) location(query string) *Location {
 			}
 		}
 	}
+
 	return &Location{Name: r.Name, Path: r.Path, FullPath: full, Params: params, Query: queryValues(query)}
 }
 
@@ -117,6 +125,7 @@ func (r *Route) run(ctx context.Context, to *Location) (*Decision, error) {
 	if app == nil || app.Pinia == nil {
 		return nil, errors.New("router: missing app context")
 	}
+
 	endNavigation := app.Pinia.BeginNavigation()
 	defer endNavigation()
 	if app.Route != r {
@@ -125,10 +134,12 @@ func (r *Route) run(ctx context.Context, to *Location) (*Decision, error) {
 		next.Route = r
 		ctx = WithApp(ctx, &next)
 	}
+
 	for _, fn := range r.current.Middleware {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+
 		decision, err := fn(ctx, app.Client, to, nil)
 		if cancelled := ctx.Err(); cancelled != nil {
 			return nil, cancelled
@@ -137,6 +148,7 @@ func (r *Route) run(ctx context.Context, to *Location) (*Decision, error) {
 			return decision, err
 		}
 	}
+
 	return nil, ctx.Err()
 }
 
@@ -144,18 +156,48 @@ func validTarget(target string) bool {
 	if !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || strings.ContainsAny(target, "\\#") {
 		return false
 	}
+
 	for _, c := range target {
 		if c <= ' ' || c >= 127 {
 			return false
 		}
 	}
+
 	path, _, _ := strings.Cut(target, "?")
 	for part := range strings.SplitSeq(path, "/") {
-		if decoded, err := url.PathUnescape(part); err != nil || !utf8.ValidString(decoded) || decoded == "." || decoded == ".." {
+		decoded, err := url.PathUnescape(part)
+		if err != nil || !utf8.ValidString(decoded) || decoded == "." || decoded == ".." {
 			return false
 		}
 	}
 	return true
+}
+
+func (r *Route) redirectTarget(decision *Decision) (string, error) {
+	if decision.Name == "" {
+		return decision.Path, nil
+	}
+
+	dest := r.table.named[decision.Name]
+	if dest == nil {
+		return "", ErrRedirect
+	}
+
+	for _, part := range dest.parts {
+		if !part.param || part.optional {
+			continue
+		}
+
+		values := decision.Params[part.text]
+		if len(values) == 0 || (len(values) == 1 && values[0] == "") {
+			return "", ErrRedirect
+		}
+	}
+
+	// A redirect has no previous params to inherit from SSR.
+	start := Route{table: r.table, current: r.current}
+	target, _, _ := start.Link(decision.Name, decision.Params)
+	return target, nil
 }
 
 // Navigate checks the entire redirect chain before sending one HTTP response.
@@ -164,42 +206,31 @@ func (r *Route) Navigate(ctx context.Context, query string) (*Decision, error) {
 	seen := map[string]bool{}
 	for {
 		to := r.location(query)
-		if seen[to.FullPath] || len(seen) > 10 {
+		if seen[to.FullPath] || len(seen) > maxRedirects {
 			return nil, ErrLoop
 		}
+
 		seen[to.FullPath] = true
-		d, err := r.run(ctx, to)
+		decision, err := r.run(ctx, to)
 		if err != nil {
 			return nil, err
 		}
-		if d == nil {
+
+		if decision == nil {
 			if len(seen) > 1 {
 				return &Decision{Path: to.FullPath}, nil
 			}
 			return nil, nil
 		}
-		if d.Blocked {
-			return d, nil
+		if decision.Blocked {
+			return decision, nil
 		}
-		target := d.Path
-		if d.Name != "" {
-			dest := r.table.named[d.Name]
-			if dest == nil {
-				return nil, ErrRedirect
-			}
-			for _, part := range dest.parts {
-				values := d.Params[part.text]
-				if part.param && !part.optional && (len(values) == 0 || len(values) == 1 && values[0] == "") {
-					return nil, ErrRedirect
-				}
-			}
-			// A redirect has no previous params to inherit from SSR.
-			start := Route{table: r.table, current: r.current}
-			target, _, _ = start.Link(d.Name, d.Params)
-		}
-		if !validTarget(target) {
+
+		target, err := r.redirectTarget(decision)
+		if err != nil || !validTarget(target) {
 			return nil, ErrRedirect
 		}
+
 		path, raw, _ := strings.Cut(target, "?")
 		r, query = r.table.Match(path), raw
 		if r == nil {

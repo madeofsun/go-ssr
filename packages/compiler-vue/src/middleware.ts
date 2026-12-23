@@ -12,6 +12,7 @@ export const compileMiddleware = (fn, code, env, resolve) => {
     fn,
     'Use defineRouteMiddleware(async (to, from) => { ... }) with inferred parameters and no next callback.',
   )
+
   const scope = new Map(env.scope)
   if (env.routine) scope.set(env.routine, { type: 'routine' })
   env.models.set('*router.Location', {
@@ -21,20 +22,23 @@ export const compileMiddleware = (fn, code, env, resolve) => {
     params: 'router.Values',
     query: 'router.Values',
   })
-  fn.params.forEach((p, index) => {
-    requireNode(!scope.has(p.name), p, 'Use a distinct middleware parameter name')
-    scope.set(
-      p.name,
-      index ? { type: '*router.Location|undefined', code: 'from' } : { type: '*router.Location', code: 'to' },
-    )
+
+  fn.params.forEach((param, index) => {
+    requireNode(!scope.has(param.name), param, 'Use a distinct middleware parameter name')
+    const binding =
+      index === 0 ? { type: '*router.Location', code: 'to' } : { type: '*router.Location|undefined', code: 'from' }
+    scope.set(param.name, binding)
   })
+
   env.imports.add('context')
   env.imports.add(goPackages.data)
   env.imports.add(routerPackage)
   env.edits?.middleware(fn)
+
   let next = 0
   const fresh = () => next++
-  const declare = (item, scope, lines, sequential) => {
+
+  const declareStore = (item, scope, lines, sequential) => {
     const id = item.id.name
     const factory = item.init.type === 'CallExpression' ? scope.get(item.init.callee.name) : undefined
 
@@ -73,10 +77,12 @@ export const compileMiddleware = (fn, code, env, resolve) => {
       call,
       `Expected ${target.params.length} argument(s) to initialize`,
     )
+
     const inputs = call.arguments.map((arg, index) => {
       const type = target.params[index]
       return expect(expression(arg, bindings, env.models, env.imports, false, type), type)
     })
+
     env.edits?.initializeCall(call)
     env.imports.add(goPackages.pinia)
     const args = ['ctx', 'client', 'router.AppFrom(ctx).Pinia', ...inputs]
@@ -119,10 +125,11 @@ export const compileMiddleware = (fn, code, env, resolve) => {
     throw failure(node, 'Return a boolean, an internal path, a named route or nothing from middleware.')
   }
 
-  const { body } = compileBody(fn, scope, { ...env, declareLocal: declare }, resolve, fresh, undefined, {
+  const { body } = compileBody(fn, scope, { ...env, declareLocal: declareStore }, resolve, fresh, undefined, {
     result: '*router.Decision',
     finish: decision,
   })
+
   env.declarations
     .push(`func ${code}(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {
 ${body}

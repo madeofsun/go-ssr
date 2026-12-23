@@ -28,6 +28,7 @@ func defaultService() string {
 	if err != nil {
 		log.Fatal(err)
 	}
+
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		log.Fatal(err)

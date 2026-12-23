@@ -55,30 +55,30 @@ func renderBookRow(out *ssr.Buffer, props *BookRowProps) {
 func RenderBookRowWith(out *ssr.Buffer, props *BookRowProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	out.WriteString("<li")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "data-id", Value: props.Book.ID}}, attrs), scopeIDs)
-	out.WriteString(" data-v-b36fc096><div data-v-b36fc096>")
+	out.WriteString(" data-v-d768a1ec><div data-v-d768a1ec>")
 	if props.Position > float64(0) {
-		out.WriteString("<span class=\"position\" data-v-b36fc096>")
+		out.WriteString("<span class=\"position\" data-v-d768a1ec>")
 		out.Text(ssr.NumberString(props.Position))
 		out.WriteString(". </span>")
 	} else {
 		out.WriteString("<!---->")
 	}
 	var slot0 func(string)
-	out.WriteString("<strong data-v-b36fc096>")
+	out.WriteString("<strong data-v-d768a1ec>")
 	slot0 = func(slotScope string) {
 		out.SlotContent()
 		out.Text(props.Book.Title)
 	}
 	out.RouterLink("book", router.Params{"shelf": {props.Shelf}, "id": {props.Book.ID}}, ssr.Slots{
 		{Name: "default", Render: slot0},
-	}, ssr.Scope{Owner: "data-v-b36fc096"})
+	}, ssr.Scope{Owner: "data-v-d768a1ec"})
 	out.WriteString("</strong><small style=\"")
 	out.Text(ssr.Show(props.ShowAuthors).String())
-	out.WriteString("\" data-v-b36fc096>")
+	out.WriteString("\" data-v-d768a1ec>")
 	out.Text(ssr.Coalesce(props.Book.Author, func() string { return "Anonymous" }))
 	out.WriteString("</small>")
 	if props.Book.Rating != nil {
-		out.WriteString("<small class=\"rating\" data-v-b36fc096>")
+		out.WriteString("<small class=\"rating\" data-v-d768a1ec>")
 		out.Text(view2.SharedFormatRating(*props.Book.Rating))
 		out.WriteString(" / 5 </small>")
 	} else {
@@ -86,7 +86,7 @@ func RenderBookRowWith(out *ssr.Buffer, props *BookRowProps, attrs ssr.Attrs, sl
 	}
 	out.WriteString("</div>")
 	if props.Book.Read {
-		out.WriteString("<span data-v-b36fc096>Read</span>")
+		out.WriteString("<span data-v-d768a1ec>Read</span>")
 	} else {
 		out.WriteString("<!---->")
 	}

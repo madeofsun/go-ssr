@@ -13,6 +13,7 @@ func UnmarshalFresh[T any](data []byte, dst *T) error {
 	if dst == nil {
 		return fmt.Errorf("nil JSON destination")
 	}
+
 	// Only generated containers opt in to validating raw input and committing
 	// atomically. An arbitrary json.Unmarshaler may assume already-valid JSON.
 	if decoder, ok := any(dst).(interface{ UnmarshalFreshJSON([]byte) error }); ok {
@@ -21,10 +22,12 @@ func UnmarshalFresh[T any](data []byte, dst *T) error {
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return fmt.Errorf("expected a record, got null")
 	}
+
 	var next T
 	if err := json.Unmarshal(data, &next); err != nil {
 		return err
 	}
+
 	*dst = next
 	return nil
 }
@@ -37,6 +40,7 @@ func (a *ArrayInput[T]) UnmarshalJSON(data []byte) error {
 	if string(data) == "null" {
 		return fmt.Errorf("expected an array, got null")
 	}
+
 	// encoding/json silently turns a null element into a zero-valued struct
 	// or scalar. Only split out elements if null could follow a [ or comma.
 	// Nested null properties and quoted text must remain valid.
@@ -45,12 +49,14 @@ func (a *ArrayInput[T]) UnmarshalJSON(data []byte) error {
 		if i < 0 {
 			break
 		}
+
 		before := bytes.TrimRight(rest[:i], " \t\r\n")
 		if n := len(before); n > 0 && (before[n-1] == '[' || before[n-1] == ',') {
 			var items []json.RawMessage
 			if err := json.Unmarshal(data, &items); err != nil {
 				return err
 			}
+
 			for j, raw := range items {
 				if string(raw) == "null" {
 					return fmt.Errorf("array element %d cannot be null", j)
@@ -58,12 +64,15 @@ func (a *ArrayInput[T]) UnmarshalJSON(data []byte) error {
 			}
 			break
 		}
+
 		rest = rest[i+4:]
 	}
+
 	var next []T
 	if err := json.Unmarshal(data, &next); err != nil {
 		return err
 	}
+
 	*a = next
 	return nil
 }

@@ -31,6 +31,7 @@ func (c Client) load(mux *http.ServeMux) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	bundles, err := assets.New(client)
 	if err != nil {
 		return nil, err
@@ -47,6 +48,7 @@ func New(client Client, handle func(http.ResponseWriter, *http.Request, *Page)) 
 	if err != nil {
 		return nil, err
 	}
+
 	shell, err := parseShell(string(html))
 	if err != nil {
 		return nil, err
@@ -62,6 +64,7 @@ func New(client Client, handle func(http.ResponseWriter, *http.Request, *Page)) 
 
 		handle(w, r, &Page{shell: shell, w: w, r: r, access: access, Status: http.StatusOK})
 	})
+
 	return mux, nil
 }
 

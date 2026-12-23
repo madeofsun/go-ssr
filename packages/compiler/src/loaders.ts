@@ -24,8 +24,9 @@ export const requireNode: (ok: unknown, node, message: string, hint?: string) =>
 const contextRead = (node, scope, env) => {
   if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return false
   const { object, property, computed } = node.callee
-  if (object.type !== 'Identifier' || scope.get(object.name)?.type !== 'routine' || property.name !== 'CTX')
+  if (object.type !== 'Identifier' || scope.get(object.name)?.type !== 'routine' || property.name !== 'CTX') {
     return false
+  }
   requireNode(!computed && !node.arguments.length && !node.typeParameters, node, 'Use Routine.CTX() without arguments')
   env.edits?.context(node)
   return true
@@ -51,9 +52,12 @@ const routineMethod = (call, scope) => {
     !fn.computed &&
     fn.object.type === 'Identifier' &&
     scope.get(fn.object.name)?.type === 'routine'
-  )
+  ) {
     return fn.property.name
+  }
 }
+
+const maxTimerMs = 2 ** 31 - 1
 
 const milliseconds = (node, bindings, env) => {
   let literal
@@ -62,16 +66,16 @@ const milliseconds = (node, bindings, env) => {
     literal = -node.argument.value
   }
   requireNode(
-    literal === undefined || (Number.isInteger(literal) && literal >= 0 && literal <= 2147483647),
+    literal === undefined || (Number.isInteger(literal) && literal >= 0 && literal <= maxTimerMs),
     node,
-    'Expected integer milliseconds from 0 to 2147483647',
+    `Expected integer milliseconds from 0 to ${maxTimerMs}`,
   )
   const value = expression(node, bindings, env.models, env.imports, false, 'float64')
   requireNode(
     value.type === 'int' || value.type === 'float64',
     node,
     'Expected a number of milliseconds',
-    'Pass a whole number from 0 to 2147483647.',
+    `Pass a whole number from 0 to ${maxTimerMs}.`,
   )
   return expect(value, 'float64')
 }
@@ -82,6 +86,7 @@ export const compileLoader = (decl, fn, name, code, env, resolve) => {
   if (env.routine) scope.set(env.routine, { type: 'routine' })
   const params: string[] = []
   const args = ['ctx context.Context', 'client *data.Client']
+
   for (const param of fn.params) {
     requireNode(
       param.type === 'Identifier' && !param.optional && param.typeAnnotation,
@@ -111,9 +116,9 @@ export const compileLoader = (decl, fn, name, code, env, resolve) => {
 export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => {
   const lines: (string | (() => string))[] = []
   const declared = control?.result ?? resultType(fn, resolve) ?? slot?.type
-  let result = declared,
-    current = fn,
-    hasTry = false
+  let result = declared
+  let current = fn
+  let hasTry = false
 
   // A protected block can fall through, return from the loader or propagate
   // an error. The extra boolean distinguishes fallthrough from returning a
@@ -203,6 +208,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
     const shape = Object.create(null)
     const names = new Set()
     const callbacks: string[] = []
+
     for (const prop of tasks.properties) {
       requireNode(
         prop.type === 'ObjectProperty' && !prop.computed,
@@ -310,6 +316,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
       } catch (error) {
         throw located(error, location)
       }
+
       return success(inner, code)
     })
   }
@@ -323,9 +330,9 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
   const attempt = (stmt, bindings, inner, cleanup) => {
     hasTry = true
     const index = fresh()
-    const value = 'result' + index,
-      done = 'returned' + index,
-      error = 'failure' + index
+    const value = 'result' + index
+    const done = 'returned' + index
+    const error = 'failure' + index
     let exits
     const assign = (block, locals, op) => {
       lines.push(() => {
@@ -353,6 +360,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
         )
         caught.set(param.name, { type: 'caught', code: error })
       }
+
       lines.push(`if ${error} != nil {`)
       const handled = assign(body, caught, '=')
       exits = alwaysReturns && handled
@@ -376,6 +384,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
     let scope = new Map(outer) as Map<string, Binding> & Map<typeof contextAccess, (node: object) => boolean>
     scope.set(contextAccess, node => contextRead(node, scope, env))
     let exits = false
+
     for (const stmt of body) {
       requireNode(!exits, stmt, 'Unreachable statement after return or throw')
       current = stmt
@@ -413,6 +422,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
           )
           const value = evaluate(item.init, undefined, scope, inner)
           const fields = env.models.get(value.type)
+
           for (const prop of item.id.properties) {
             requireNode(
               prop.type === 'ObjectProperty' && !prop.computed && prop.value.type === 'Identifier',
@@ -446,7 +456,11 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
         const awaited = item.init.type === 'AwaitExpression' && type === value.type
         const local = { used: false, type, code: awaited ? rhs : 'local' + fresh(), yes: value.yes, no: value.no }
         scope.set(id, local)
-        lines.push(() => (local.used ? (awaited ? '' : `${local.code} := ${rhs}`) : `_ = ${rhs}`))
+        // An awaited result already has a Go binding. Decide whether to discard it after scanning all uses.
+        lines.push(() => {
+          if (!local.used) return `_ = ${rhs}`
+          return awaited ? '' : `${local.code} := ${rhs}`
+        })
       } else if (stmt.type === 'ExpressionStatement' && stmt.expression.type === 'AwaitExpression') {
         const value = evaluate(stmt.expression, undefined, scope, inner, true)
         if (value.type !== 'void') lines.push(`_ = ${value.code}`)
@@ -470,10 +484,14 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
           lines.push('} else {')
           no = arm(stmt.alternate, test.no)
         }
+
         lines.push('}')
         exits = yes && no
-        if (yes) scope = branch(scope, test.no)
-        else if (no) scope = branch(scope, test.yes)
+        if (yes) {
+          scope = branch(scope, test.no)
+        } else if (no) {
+          scope = branch(scope, test.yes)
+        }
       } else if (stmt.type === 'TryStatement') {
         exits = attempt(stmt, scope, inner, cleanup)
       } else if (stmt.type === 'ReturnStatement') {
@@ -488,6 +506,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
         requireNode(false, stmt, 'Use const, await, if, try, throw or return in a shared loader')
       }
     }
+
     return exits
   }
 
@@ -498,6 +517,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
       scope.set(contextAccess, node => contextRead(node, scope, env))
       finish(fn.body, scope, false)
     }
+
     requireNode(result && !isLiteral(result), fn, 'Declare the loader result with Promise<T>')
   } catch (error) {
     throw located(error, current)

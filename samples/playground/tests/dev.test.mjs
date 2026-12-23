@@ -9,10 +9,12 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
     'tests/fixtures',
   ])
   const redirect = await get('library')
+
   assert.equal(redirect.status, 302, await redirect.text())
   assert.equal(redirect.headers.get('location'), '/reading')
   assert.equal((await get('reading/progress?requireGoal=1')).status, 403)
   assert.equal((await get('reading/not/a/page')).status, 404)
+
   const html = await (await get('reading')).text()
   assert.match(html, /\/@vite\/client/)
   assert.match(html, /Log 2 minutes/)
@@ -20,12 +22,14 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
 
   const ssrPage = await browser.newPage({ javaScriptEnabled: false })
   await ssrPage.goto(origin + 'reading')
+
   assert.equal(await ssrPage.locator('body').evaluate(el => getComputedStyle(el).margin), '0px')
   assert.equal(await ssrPage.locator('main ul').evaluate(el => getComputedStyle(el).borderTopWidth), '2px')
 
   await page.goto(origin + 'reading')
   await mounted()
   assert.equal(await page.locator('main ul').evaluate(el => getComputedStyle(el).borderTopWidth), '2px')
+
   await page.getByText('Log 2 minutes').click()
 
   const widget = join(root, 'src/components/PrintList.vue')
@@ -38,6 +42,7 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
   const updated = original.replace('Log 2 minutes', 'Log a sprint')
   writeFileSync(counter, updated)
   await page.getByText('Log a sprint').waitFor()
+
   assert.match(await (await get('reading')).text(), /Log a sprint/)
   assert.match(await page.locator('output').textContent(), /1 sprint · 2 min/)
 
@@ -48,6 +53,7 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
   const list = join(root, 'src/pages/[shelf]/index.go.vue')
   writeFileSync(list, readFileSync(list, 'utf8').replace('Reading sprints</h2>', 'Time spent reading</h2>'))
   await page.getByText('Time spent reading').waitFor()
+
   assert.match(await (await get('reading')).text(), /Time spent reading/)
   assert.match(await page.locator('output').textContent(), /1 sprint/)
 
@@ -60,6 +66,7 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
 
   const store = join(root, 'src/stores/counter.go.ts')
   await changeAndReload(store, readFileSync(store, 'utf8').replace('ref(0)', 'ref(3)'))
+
   assert.match(await page.locator('output').textContent(), /3 sprints · 6 min/)
   assert.match(await (await get('reading')).text(), /3 sprints · 6 min/)
 
@@ -68,6 +75,7 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
     .locator('vite-error-overlay')
     .getByText(/Unsupported directive v-cloak/)
     .waitFor()
+
   assert.equal((await get('reading')).status, 500)
   await changeAndReload(counter, original)
   await page.getByText('Log 2 minutes').waitFor()
@@ -109,6 +117,7 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
   await page.goto(origin + 'reading/extra')
   await mounted()
   await page.getByText('New reading page').waitFor()
+
   assert.match(await (await get('reading/extra')).text(), /New reading page/)
 
   assert.match(logs.join('\n'), /^.+ \[vite\] \(server\) SSR ready$/m)

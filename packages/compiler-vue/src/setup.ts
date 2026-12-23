@@ -43,8 +43,8 @@ import { setupEffects, watchParts } from './safety.js'
 
 const sharedModule = (filename, source, common) => {
   const middleware = filename.startsWith('src/middleware/')
-  let defineMiddleware: string | undefined,
-    compiled = false
+  let defineMiddleware: string | undefined
+  let compiled = false
 
   const result = compileModule(filename, source, common, (node, env, exports) => {
     if (middleware && node.type === 'ImportDeclaration' && node.source.value === routerModule) {
@@ -90,22 +90,27 @@ const sharedModule = (filename, source, common) => {
       const file = target.endsWith('.ts') ? target : target + '.ts'
       const module = env.modules.get(file) ?? env.dependency?.(file)
       check(node.specifiers.length, 'Use named imports', node)
+
       for (const spec of node.specifiers) {
         check(spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier', 'Use named imports', spec)
         const value = module?.get(spec.imported.name)
         const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
-        if (typeOnly && typeof value === 'string') env.types.set(spec.local.name, value)
-        else if (!typeOnly && value?.type === 'async') env.scope.set(spec.local.name, value)
-        else if (middleware && !typeOnly && ['storeFactory', 'function'].includes(value?.type))
+        const middlewareHelper = middleware && ['storeFactory', 'function'].includes(value?.type)
+
+        if (typeOnly && typeof value === 'string') {
+          env.types.set(spec.local.name, value)
+        } else if (!typeOnly && (value?.type === 'async' || middlewareHelper)) {
           env.scope.set(spec.local.name, value)
-        else
+        } else {
           throw failure(
             spec,
             middleware
               ? 'Import a registered store, shared loader or presentation helper.'
               : 'Import a record with import type or a shared loader for initialize().',
           )
+        }
       }
+
       return true
     }
 
@@ -114,6 +119,7 @@ const sharedModule = (filename, source, common) => {
       exports.set(env.store.name, compileStore(env.store, env, typeOf, functionResult))
       return true
     }
+
     return false
   })
 
@@ -166,6 +172,7 @@ const readImport = (node, env) => {
 
   const filename = path.join(path.dirname(env.filename), source)
   check(node.specifiers.length, 'Side-effect imports are unsupported')
+
   for (const spec of node.specifiers) {
     const name = spec.local.name
     const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
@@ -224,8 +231,9 @@ const readImport = (node, env) => {
     const module = env.modules.get(filename.endsWith('.ts') ? filename : filename + '.ts')
     const value = module?.get(symbol)
     check(source.startsWith('.') && value, `Unsupported import: ${symbol} from ${source}`)
-    if (typeof value === 'string') env.types.set(name, value)
-    else {
+    if (typeof value === 'string') {
+      env.types.set(name, value)
+    } else {
       check(!typeOnly, 'Cannot call a type-only import')
       env.scope.set(name, value)
       if (value.type !== 'async') env.members.set(name, value)
@@ -318,8 +326,9 @@ export const transformSetup = (filename: string, source: string, output = source
       )
     }
   }
-  if (js.hasChanged())
+  if (js.hasChanged()) {
     return { code: js.toString(), map: js.generateMap({ source: filename, hires: true, includeContent: true }) }
+  }
 }
 
 const awaitSetup = (init, id, code, env) => {
@@ -363,51 +372,69 @@ const awaitSetup = (init, id, code, env) => {
   env.members.set(id.name, binding)
 }
 
+const defineOptions = (init, name, env) => {
+  const options = init.arguments[0]
+  const option = options?.properties?.[0]
+  check(
+    !name &&
+      env.inheritAttrs === undefined &&
+      init.arguments.length === 1 &&
+      options?.properties?.length === 1 &&
+      option.type === 'ObjectProperty' &&
+      !option.computed &&
+      option.key.name === 'inheritAttrs' &&
+      option.value.type === 'BooleanLiteral',
+    'Only defineOptions({ inheritAttrs: true | false }) is supported',
+  )
+  env.inheritAttrs = option.value.value
+}
+
+const setupBinding = node => {
+  if (node.type === 'FunctionDeclaration') return { id: node.id, init: node }
+  if (node.type === 'VariableDeclaration' && node.kind === 'const' && node.declarations.length === 1) {
+    return node.declarations[0]
+  }
+  return { id: null, init: node.expression }
+}
+
+const setupValue = (expr, api, env, declared) => {
+  if (!expr) return { type: 'undefined' }
+  if (api === 'computed') return functionResult(expr, env, new Map(env.scope), declared)
+  return initializer(expr, declared, env, env.scope)
+}
+
 const setupDeclaration = (node, env) => {
-  const named = node.type === 'FunctionDeclaration'
-  const variable = node.type === 'VariableDeclaration' && node.kind === 'const' && node.declarations.length === 1
-  const id = named ? node.id : variable ? node.declarations[0].id : null
-  const init = named ? node : variable ? node.declarations[0].init : node.expression
+  const { id, init } = setupBinding(node)
   check(init, `Unsupported setup statement: ${node.type}`)
+
   const name = id?.name
   const callee = init.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name
-  if (env.apis.get(callee) === 'storeToRefs') return storeRefs(id, init, env)
-  if (env.scope.get(callee)?.type === 'storeFactory') return bindStore(env.scope.get(callee), id, init, env)
+  const api = env.apis.get(callee)
+  const factory = env.scope.get(callee)
+
+  if (api === 'storeToRefs') return storeRefs(id, init, env)
+  if (factory?.type === 'storeFactory') return bindStore(factory, id, init, env)
   check(!id || id.type === 'Identifier', 'Destructuring is unsupported')
-  if (env.apis.get(callee) === 'onErrorCaptured') {
+
+  if (api === 'onErrorCaptured') {
     check(!name && env.capture?.call === init, 'Register onErrorCaptured directly in setup', init)
     return
   }
-  if (env.apis.get(callee) === 'watch') {
+  if (api === 'watch') {
     check(!name, 'Watch handles are unsupported')
     return immediateWatch(init, env)
   }
 
   if (callee === 'defineProps') return defineProps(init, name, env)
-  if (callee === 'defineOptions') {
-    const options = init.arguments[0]
-    const option = options?.properties?.[0]
-    check(
-      !name &&
-        env.inheritAttrs === undefined &&
-        init.arguments.length === 1 &&
-        options?.properties?.length === 1 &&
-        option.type === 'ObjectProperty' &&
-        !option.computed &&
-        option.key.name === 'inheritAttrs' &&
-        option.value.type === 'BooleanLiteral',
-      'Only defineOptions({ inheritAttrs: true | false }) is supported',
-    )
-    env.inheritAttrs = option.value.value
-    return
-  }
+  if (callee === 'defineOptions') return defineOptions(init, name, env)
 
   check(name, 'Only const declarations and defineProps are allowed in setup')
   const code = 'v' + field(name)
   if (init.type === 'AwaitExpression') return awaitSetup(init, id, code, env)
-  const api = env.apis.get(callee)
-  let binding, rhs
-  if (named || init.type === 'ArrowFunctionExpression') {
+
+  let binding
+  let rhs
+  if (node.type === 'FunctionDeclaration' || init.type === 'ArrowFunctionExpression') {
     binding = pureFunction(init, env, code)
     rhs = 'func' + binding.signature
   } else {
@@ -446,11 +473,7 @@ const setupDeclaration = (node, env) => {
     const annotation = api ? init.typeParameters?.params[0] : id.typeAnnotation?.typeAnnotation
     const annotated = annotation && typeOf(annotation, env.types)
     const declared = expr ? annotated : union([annotated, 'undefined'])
-    const value = !expr
-      ? { type: 'undefined' }
-      : api === 'computed'
-        ? functionResult(expr, env, new Map(env.scope), declared)
-        : initializer(expr, declared, env, env.scope)
+    const value = setupValue(expr, api, env, declared)
     check(value.type !== 'function', 'Function aliases are unsupported')
     const type = declared ?? value.type
     check(!isLiteral(type), 'Declare a base type for a null or undefined initializer')
@@ -467,7 +490,10 @@ const setupDeclaration = (node, env) => {
   if (name === env.capture?.name) {
     check(api === 'ref' && binding.type === 'bool', 'Expected a boolean capture flag', id)
     env.capture.code = code
-  } else env.locals.push({ binding, code, rhs })
+  } else {
+    env.locals.push({ binding, code, rhs })
+  }
+
   env.scope.set(name, api ? { ref: binding } : binding)
   // Vue unwraps top-level refs for template expressions only.
   env.members.set(name, binding)
@@ -490,10 +516,16 @@ export const prepareScripts = (
     unit.declarations.push(routeTable(routes, components))
   }
 
-  type ModuleSource = { file: string; source: string; unit: ReturnType<typeof sourceFile> }
-  const stores: (ModuleSource & { store: object })[] = [],
-    middleware: ModuleSource[] = [],
-    graph = boundaryGraph()
+  type ModuleSource = {
+    file: string
+    source: string
+    unit: ReturnType<typeof sourceFile>
+  }
+
+  const stores: (ModuleSource & { store: object })[] = []
+  const middleware: ModuleSource[] = []
+  const graph = boundaryGraph()
+
   for (const [file, original] of Object.entries(modules)) {
     const { source, store, routes: records } = checkSource(file, original, 'ts', graph)
     const unit = sourceFile(models)
@@ -503,9 +535,13 @@ export const prepareScripts = (
       routes = records
       imports.add(routerPackage)
       unit.declarations.push(routeTable(routes, components))
-    } else if (store) stores.push({ file, source, store, unit })
-    else if (file.startsWith('src/middleware/')) middleware.push({ file, source, unit })
-    else shared.set(file, sharedModule(file, source, { ...common, ...unit }))
+    } else if (store) {
+      stores.push({ file, source, store, unit })
+    } else if (file.startsWith('src/middleware/')) {
+      middleware.push({ file, source, unit })
+    } else {
+      shared.set(file, sharedModule(file, source, { ...common, ...unit }))
+    }
   }
 
   for (const { file, source, store, unit } of stores) {
@@ -540,8 +576,10 @@ export const prepareScripts = (
         stmt.expression.type === 'CallExpression' &&
         stmt.expression.callee.type === 'Identifier' &&
         stmt.expression.callee.name === 'definePage'
-      )
+      ) {
         return false
+      }
+
       return stmt.type !== 'ImportDeclaration' || !spec.macro.has(stmt.specifiers[0]?.local.name)
     })
     const env = {
@@ -567,14 +605,19 @@ export const prepareScripts = (
       selectors: new Map(),
       locals: [],
     }
+
     for (const node of statements) {
       diagnose(
         spec.filename,
         spec.original ?? spec.source,
         () => {
-          if (node.type === 'ImportDeclaration') readImport(node, env)
-          else if (isRecordDeclaration(node)) readRecord(node, env, name)
-          else setupDeclaration(node, env)
+          if (node.type === 'ImportDeclaration') {
+            readImport(node, env)
+          } else if (isRecordDeclaration(node)) {
+            readRecord(node, env, name)
+          } else {
+            setupDeclaration(node, env)
+          }
         },
         node,
       )

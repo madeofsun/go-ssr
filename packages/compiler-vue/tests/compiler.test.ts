@@ -30,6 +30,7 @@ test('only selected component entry points are exported from the Go package', ()
       Child: { filename: 'Child.go.vue', source: '<template><p>Child</p></template>' },
     },
   })
+
   assert.match(go, /^package vueApp$/m)
   assert.match(go, /func RenderApp\(/)
   assert.match(go, /func renderChild\(/)

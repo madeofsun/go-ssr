@@ -17,16 +17,27 @@ type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func jsonResponse(body string) *http.Response {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+}
+
 func TestLoader(t *testing.T) {
 	client, err := data.NewClient("https://example.test", time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	type requestKey struct{}
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), requestKey{}, "request"))
 	defer cancel()
+
 	old := http.DefaultTransport
 	defer func() { http.DefaultTransport = old }()
+
 	var calls []string
 	var backupFails bool
 	failed := errors.New("stop")
@@ -34,6 +45,7 @@ func TestLoader(t *testing.T) {
 		if r.Context().Value(requestKey{}) != "request" {
 			t.Fatal("lost request context")
 		}
+
 		key := r.URL.Query().Get("key")
 		calls = append(calls, key)
 		if key == "fail" {
@@ -51,10 +63,11 @@ func TestLoader(t *testing.T) {
 		if key == "cancel" {
 			cancel()
 		}
-		body := "{\"name\":\"" + key + "+\"}"
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
-			Body: io.NopCloser(strings.NewReader(body))}, nil
+
+		body := `{"name":"` + key + `+"}`
+		return jsonResponse(body), nil
 	})
+
 	if value, err := ResolveName(ctx, client, "a"); err != nil || value != "a+:a++" {
 		t.Fatal(value, err)
 	}
@@ -67,12 +80,14 @@ func TestLoader(t *testing.T) {
 	if got := strings.Join(calls, ","); got != "a,a+,warm,fail" {
 		t.Fatal(got)
 	}
+
 	if got, err := Optional(ctx, client, "fail"); got != nil || err != nil {
 		t.Fatal(got, err)
 	}
 	if got, err := Optional(ctx, client, "x"); err != nil || got.Name != "x+" {
 		t.Fatal(got, err)
 	}
+
 	if got, err := Recover(ctx, client, "timeout"); err != nil || got != "late" {
 		t.Fatal(got, err)
 	}
@@ -82,13 +97,16 @@ func TestLoader(t *testing.T) {
 	if _, err := Recover(ctx, client, "fail"); !errors.Is(err, failed) {
 		t.Fatal(err)
 	}
+
 	if got, err := Retry(ctx, client, "fail"); err != nil || got != "backup+:backup++" {
 		t.Fatal(got, err)
 	}
+
 	backupFails = true
 	if _, err := Retry(ctx, client, "fail"); !errors.Is(err, failed) {
 		t.Fatal(err)
 	}
+
 	calls = nil
 	if got, err := Resume(ctx, client, "zero"); err != nil || got != 0 {
 		t.Fatal(got, err)
@@ -102,6 +120,7 @@ func TestLoader(t *testing.T) {
 	if err := RecoverVoid(ctx, client, "ok"); err != nil {
 		t.Fatal(err)
 	}
+
 	if got, err := Recover(ctx, client, "cancel"); got != "" || !errors.Is(err, context.Canceled) {
 		t.Fatal(got, err)
 	}
@@ -125,14 +144,18 @@ func TestCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
 	old := http.DefaultTransport
 	defer func() { http.DefaultTransport = old }()
+
 	failed := errors.New("original")
 	http.DefaultTransport = transport(func(r *http.Request) (*http.Response, error) {
 		key := r.URL.Query().Get("key")
 		trace = append(trace, key)
+
 		switch key {
 		case "fail":
 			return nil, failed
@@ -141,10 +164,11 @@ func TestCleanup(t *testing.T) {
 		case "cancel":
 			cancel()
 		}
+
 		body := `{"value":"` + key + `"}`
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
-			Body: io.NopCloser(strings.NewReader(body))}, nil
+		return jsonResponse(body), nil
 	})
+
 	for _, row := range []struct {
 		key, result, want string
 		err               error
@@ -162,6 +186,7 @@ func TestCleanup(t *testing.T) {
 			t.Errorf("%s returned %q with error %v and trace %v", row.key, value, err, trace)
 		}
 	}
+
 	trace = nil
 	for _, key := range []string{"early", "ok", "fail"} {
 		err := CleanupVoid(context.Background(), client, key)

@@ -20,7 +20,9 @@ type BoundaryAPI = {
 // Enforce the resolved graph too. This covers extensionless paths, aliases,
 // dynamic chunks, and raw imports even if a transform creates the edge.
 export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } => {
-  let root: string, target: 'client' | 'server', pageRoutes: Pages['routes'] | undefined
+  let root: string
+  let target: 'client' | 'server'
+  let pageRoutes: Pages['routes'] | undefined
   const clientImports = new Map()
   const originals = new Map<string, string>()
   const widgets = new Set()
@@ -126,6 +128,7 @@ export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } =>
         checkEdge(file, dep, '1:1', { resolved: true, browser, widget })
         if (plainVue(dep)) widgets.add(dep)
       }
+
       return resolved
     },
     generateBundle(_, bundle) {

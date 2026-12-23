@@ -8,7 +8,6 @@ import {
   display,
   expect,
   expression,
-  failure,
   field,
   goPackages,
   isArray,
@@ -18,17 +17,13 @@ import {
   recordFields,
   validateSourcePath,
 } from '@go-ssr/compiler/core'
-import { hash } from 'node:crypto'
-import { SourceMapConsumer } from 'source-map-js'
-import { babelParse, compileTemplate, parse } from 'vue/compiler-sfc'
-import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
 import { isBooleanAttr, isSVGTag, camelize } from '@vue/shared'
 import { attributes, attrName, properties } from './attributes.js'
 import { forms } from './forms.js'
-import type { ComponentSource, Pages } from './router.js'
 import { prepareScripts } from './setup.js'
-import { linkProps, pagePart, paramType, routerPackage, viewCases } from './router.js'
+import { linkProps, pagePart, paramType, routerPackage, viewCases, type ComponentSource, type Pages } from './router.js'
 import { slotBindings, slotContract } from './slots.js'
+import { ssrBody } from './template.js'
 import { vuetifyProps } from './vuetify.js'
 
 export { fileRoutes } from './router.js'
@@ -46,162 +41,27 @@ export type CompileOptions = {
   pages?: Pages
 }
 
-type SpreadBinding = { binding: { code: string; used?: boolean }; rhs: string }
+type SpreadBinding = {
+  binding: {
+    code: string
+    used?: boolean
+  }
+  rhs: string
+}
 
 const quote = JSON.stringify
 const identifier = (node, name) => node?.type === 'Identifier' && node.name === name
 const calls = (node, name) => node?.type === 'CallExpression' && identifier(node.callee, name)
 
-// Check directives before Vue drops browser-only operations such as :key.
-const checkTemplate = node => {
-  for (const prop of node.props ?? []) {
-    if (prop.type !== NodeTypes.DIRECTIVE) continue
-    const fail = message => {
-      throw failure(prop, message)
-    }
-
-    if (
-      !['if', 'else-if', 'else', 'for', 'bind', 'on', 'slot', 'model', 'show', 'text', 'html', 'once', 'memo'].includes(
-        prop.name,
-      )
-    ) {
-      fail(`Unsupported directive v-${prop.name}`)
-    }
-
-    if (prop.name === 'text' && (node.tagType !== ElementTypes.ELEMENT || prop.arg || prop.modifiers.length)) {
-      fail('Use plain v-text on a native element')
-    }
-
-    if (prop.name === 'html') {
-      if (node.tagType !== ElementTypes.ELEMENT || prop.arg || prop.modifiers.length || !prop.exp?.content) {
-        fail('Use plain v-html with a trusted HTML string on a native element')
-      }
-      if (
-        node.children.length ||
-        node.props.some(p => p.type === NodeTypes.DIRECTIVE && ['text', 'model'].includes(p.name))
-      ) {
-        fail('v-html must be the only source of element content')
-      }
-    }
-
-    // Vue strips these cache hints from SSR. Keep the browser dependency list
-    // side-effect free even though the generated server code never reads it.
-    if (prop.name === 'once' && (prop.exp || prop.arg || prop.modifiers.length)) fail('Expected plain v-once')
-    if (prop.name === 'memo') {
-      const deps = prop.exp?.ast
-      if (
-        prop.arg ||
-        prop.modifiers.length ||
-        deps?.type !== 'ArrayExpression' ||
-        !deps.elements.every(item => item?.type === 'Identifier')
-      ) {
-        fail('Expected v-memo with an array of binding names')
-      }
-    }
-
-    if (prop.name === 'model') {
-      if (!['input', 'textarea', 'select'].includes(node.tag) || prop.arg) {
-        fail('v-model requires a native input, textarea or select')
-      }
-      if (prop.modifiers.some(m => !['trim', 'lazy', 'number'].includes(m.content)))
-        fail('Unsupported v-model modifier')
-      if (!/^[\w$]+(\.[\w$]+)*$/.test(prop.exp?.content ?? '')) fail('Expected a simple v-model field path')
-    }
-
-    if (prop.name === 'show' && (prop.arg || prop.modifiers.length)) fail('Expected plain v-show')
-
-    if (prop.name === 'bind') {
-      if (['TransitionGroup', 'transition-group'].includes(node.tag) && prop.arg?.content === 'tag') {
-        fail('Use a static TransitionGroup tag')
-      }
-      if (!prop.arg && prop.exp && !prop.modifiers.length) continue
-      if (!prop.arg?.isStatic || prop.modifiers.length) fail('Expected a static attribute name')
-      if (prop.arg.content === 'key' && !/^[a-zA-Z]\w*(\.\w+)*$/.test(prop.exp?.content ?? '')) {
-        fail('Expected a simple :key field path')
-      }
-    }
-  }
-
-  for (const child of node.children ?? []) checkTemplate(child)
-}
-
-// Use Vue's own SSR transforms for whitespace, static escaping, comments and
-// fragment placement. Parse the compiler output as data. Never execute it.
-const ssrBody = ({ source, filename, original = source }, development: boolean) => {
-  const { descriptor, errors } = parse(source, { filename })
-  if (errors.length) throw errors[0]
-  const { template, styles } = descriptor
-  if (!template || template.src || template.lang) throw new Error('Expected an inline HTML template')
-
-  // Vite keeps IDs stable through HMR and adds the source hash in production.
-  const scoped = styles.some(style => style.scoped)
-  const id = hash('sha256', filename.replaceAll('\\', '/') + (development ? '' : original), 'hex').slice(0, 8)
-  checkTemplate(template.ast)
-  const result = compileTemplate({
-    filename,
-    source: template.content,
-    id,
-    scoped,
-    slotted: descriptor.slotted,
-    ssr: true,
-    isProd: true,
-    ssrCssVars: [],
-    compilerOptions: { comments: false },
-  })
-  if (result.errors.length) throw result.errors[0]
-  // Preserve assertions as AST nodes so the native expression checker can
-  // reject them at the template source location.
-  const { program } = babelParse(result.code, { sourceType: 'module', plugins: ['typescript'] })
-  const body = program.body.filter(node => node.type !== 'ImportDeclaration')
-  if (
-    body.length !== 1 ||
-    body[0].type !== 'ExportNamedDeclaration' ||
-    body[0].declaration?.type !== 'FunctionDeclaration' ||
-    !identifier(body[0].declaration.id, 'ssrRender')
-  ) {
-    throw new Error('Unsupported Vue SSR module shape')
-  }
-
-  // Vue's generated SSR code can map a call to just the first token of
-  // the original expression. Recover its full span from the SFC on error.
-  const expressionAt = (node, offset) => {
-    if (node.type !== NodeTypes.ROOT && (offset < node.loc.start.offset || offset >= node.loc.end.offset)) return
-    if (node.type === NodeTypes.INTERPOLATION) return node.content.loc
-    for (const prop of node.props ?? []) {
-      if (prop.exp && offset >= prop.exp.loc.start.offset && offset < prop.exp.loc.end.offset) return prop.exp.loc
-    }
-    for (const child of node.children ?? []) {
-      const loc = expressionAt(child, offset)
-      if (loc) return loc
-    }
-  }
-
-  const location = pos => {
-    const start = template.loc.start
-    if (!pos || !result.map) return { start }
-    const map = new SourceMapConsumer(result.map)
-    const next = map.originalPositionFor({ ...pos, bias: SourceMapConsumer.LEAST_UPPER_BOUND })
-    const source = next.line ? next : map.originalPositionFor(pos)
-    if (!source.line) return { start }
-    const offset = template.content
-      .split('\n', source.line - 1)
-      .reduce((offset, line) => offset + line.length + 1, start.offset + source.column)
-    return (
-      expressionAt(template.ast, offset) ?? {
-        start: {
-          line: start.line + source.line - 1,
-          column: source.column + (source.line === 1 ? start.column - 1 : 0),
-        },
-      }
-    )
-  }
-
-  return { body: body[0].declaration.body.body, scopeID: scoped ? 'data-v-' + id : '', location }
-}
-
 // Vue casts absent Boolean props to false. An explicitly bound undefined
 // stays undefined. Nested record fields never undergo prop casting.
 const booleanDefault = type => allows(type, 'undefined') && baseType(type) === 'bool'
+
+const renderParameters = (name, setup) => {
+  if (!setup) return { input: ', ctx ' + name + 'Bindings', pass: ', ctx' }
+  if (setup.props) return { input: ', props ' + setup.props, pass: ', props' }
+  return { input: '', pass: '' }
+}
 
 const component = (name, spec, components, models, imports, resolve, development: boolean) => {
   const lines: string[] = []
@@ -220,16 +80,19 @@ const component = (name, spec, components, models, imports, resolve, development
       ) {
         throw new Error(`Unknown binding type ${type}`)
       }
+
       lines.push(`${field(key)} ${type}`)
     }
+
     lines.push('}')
   }
 
-  const input = setup ? (setup.props ? ', props ' + setup.props : '') : ', ctx ' + name + 'Bindings'
-  const pass = input ? (setup ? ', props' : ', ctx') : ''
+  const { input, pass } = renderParameters(name, setup)
+
   // Only explicitly selected entry points need to cross the Go package boundary.
   const entry = spec.exported ? 'Render' : 'render'
   lines.push(`func ${entry}${name}(out *ssr.Buffer${input}) {`)
+
   const boolProps = Object.keys(spec.bindings).filter(key => booleanDefault(spec.bindings[key]))
   if (setup && boolProps.length) {
     lines.push('defaults := *props')
@@ -240,8 +103,7 @@ const component = (name, spec, components, models, imports, resolve, development
   }
 
   // The slot parameter type is known once every outlet has been checked.
-  const signature = lines.length
-  const setupStart = lines.length
+  const bodyStart = lines.length
   const children = new Map()
   const temps = new Set()
   const textareas = new Set()
@@ -281,6 +143,7 @@ const component = (name, spec, components, models, imports, resolve, development
     if (group.type !== 'ObjectExpression') return record(group)
     if (!group.properties.some(p => p.type === 'SpreadElement')) return properties(group)
     const pairs = new Map()
+
     for (const prop of group.properties) {
       const entries =
         prop.type === 'SpreadElement'
@@ -291,6 +154,7 @@ const component = (name, spec, components, models, imports, resolve, development
         pairs.set(key, expr)
       }
     }
+
     return pairs
   }
 
@@ -304,13 +168,17 @@ const component = (name, spec, components, models, imports, resolve, development
     let inherited = 'nil'
     let trailingScope = false
     const groups = calls(node, '_mergeProps') ? node.arguments : [node]
+
     for (const group of groups) {
       if (group.type === 'NullLiteral') continue
       let part
       if (identifier(group, '_attrs')) {
         part = setup?.inheritAttrs === false ? 'nil' : 'attrs'
-        if (direct && group === groups.at(-1)) trailingScope = true
-        else part = `scopeIDs.Apply(${part})`
+        if (direct && group === groups.at(-1)) {
+          trailingScope = true
+        } else {
+          part = `scopeIDs.Apply(${part})`
+        }
       } else if (
         group.type === 'MemberExpression' &&
         identifier(group.object, '_ctx') &&
@@ -444,6 +312,7 @@ const component = (name, spec, components, models, imports, resolve, development
       } else {
         emit(`out.Attr(${key}, ${display(v, imports)})`)
       }
+
       return
     }
 
@@ -472,6 +341,7 @@ const component = (name, spec, components, models, imports, resolve, development
         const attrs = form.merged(arg, temps, n => inputs(n, scope).inherited)
         return emit(`out.Attrs(${attrs})`)
       }
+
       const textarea = second?.value === 'textarea'
       const { inherited: raw, trailingScope } = inputs(arg, scope, null, !textarea)
       const inherited = svg ? `ssr.SVGAttrs(${raw})` : raw
@@ -513,8 +383,9 @@ const component = (name, spec, components, models, imports, resolve, development
       const callback = calls(fn, '_withCtx') && fn.arguments[0]
       const branch = callback?.body?.body?.[0]
       // Vue emits both SSR and VNode implementations. Only lower the push branch.
-      if (branch?.type !== 'IfStatement' || !identifier(branch.test, '_push') || callback.params.length !== 4)
+      if (branch?.type !== 'IfStatement' || !identifier(branch.test, '_push') || callback.params.length !== 4) {
         throw new Error('Expected an SSR slot with one props parameter')
+      }
       const type = propType(key)
       const code = (named ? container : 'slot' + slotIndex) + 'Props'
       const bindings = slotBindings(inner, callback.params[0], type, code, models)
@@ -526,6 +397,7 @@ const component = (name, spec, components, models, imports, resolve, development
         if (!table.has(key)) table.set(key, 'slot' + slotIndex++)
         assignment = table.get(key) + ' = '
       }
+
       emit(`${assignment}func(slotScope string${type ? ', ' + code + ' ' + type : ''}) {`)
       slotDepth++
       statements(branch.consequent.body, bindings)
@@ -544,6 +416,7 @@ const component = (name, spec, components, models, imports, resolve, development
           emit('} else {')
           conditional(entry.alternate, branch(inner, guard.no))
         }
+
         emit('}')
         return
       }
@@ -590,17 +463,21 @@ const component = (name, spec, components, models, imports, resolve, development
     let forwarded = '""'
     if (id && id.type !== 'NullLiteral') {
       const local = quote(scopeID + '-s')
-      if (scopeID && id.value === scopeID + '-s') forwarded = local
-      else if (slotDepth && identifier(id, '_scopeId')) forwarded = 'slotScope'
-      else if (
+      if (scopeID && id.value === scopeID + '-s') {
+        forwarded = local
+      } else if (slotDepth && identifier(id, '_scopeId')) {
+        forwarded = 'slotScope'
+      } else if (
         slotDepth &&
         scopeID &&
         id.operator === '+' &&
         id.left.value === scopeID + '-s' &&
         identifier(id.right, '_scopeId')
-      )
+      ) {
         forwarded = local + ' + slotScope'
-      else throw new Error('Unsupported slot scope')
+      } else {
+        throw new Error('Unsupported slot scope')
+      }
     }
 
     const local = new Map(scope)
@@ -634,6 +511,7 @@ const component = (name, spec, components, models, imports, resolve, development
           emit(`case ${group.names.map(quote).join(', ')}:`)
           child(node, scope, group.component, group.params)
         }
+
         emit('default: out.WriteString("<!---->")')
         return emit('}')
       }
@@ -739,6 +617,7 @@ const component = (name, spec, components, models, imports, resolve, development
         const provided = slotTable(slots, local, slotContract(tag, models))
         emit(`out.ElementSlot((${provided}).Get("default"))`)
       }
+
       pending += `</${tag}>`
     }
 
@@ -761,6 +640,7 @@ const component = (name, spec, components, models, imports, resolve, development
     } else if (checking) {
       emit('out.SlotContent()')
     }
+
     for (const [i, part] of parts.entries()) {
       pending += part
       if (arg.expressions[i]) binding(arg.expressions[i], scope)
@@ -775,7 +655,11 @@ const component = (name, spec, components, models, imports, resolve, development
     const inner = new Map(scope)
     const n = loop++
     const index = 'i' + n
-    const aliases: { code: string; type: string; used?: boolean }[] = []
+    const aliases: {
+      code: string
+      type: string
+      used?: boolean
+    }[] = []
 
     const bind = (param, type, code) => {
       if (param.type !== 'Identifier') throw new Error('Expected a simple v-for alias')
@@ -801,8 +685,10 @@ const component = (name, spec, components, models, imports, resolve, development
         !keys.length ||
         keys.some(k => !/^[a-zA-Z_]\w*$/.test(k) || k === '__proto__') ||
         new Set(keys).size !== keys.length
-      )
+      ) {
         throw new Error('Expected unique named v-for keys')
+      }
+
       const values = pairs.map(([, expr]) => expression(expr, scope, models, imports))
       const type = values[0].type === 'int' ? 'float64' : values[0].type
       if (!['float64', 'bool', 'string'].includes(type)) throw new Error('Expected scalar v-for values')
@@ -822,6 +708,7 @@ const component = (name, spec, components, models, imports, resolve, development
         const items = isOptional(v.type) ? `ssr.Coalesce(${v.code}, func() ${array} { return nil })` : v.code
         emit(`${list} := ${items}`)
       }
+
       const element = array.slice(2)
       const fields = models.get('*' + element)
       const at = `${list}[${index}]`
@@ -877,6 +764,7 @@ const component = (name, spec, components, models, imports, resolve, development
           emit('} else {')
           statements(node.alternate.body ?? [node.alternate], branch(scope, guard.no), checking)
         }
+
         emit('}')
       } else if (calls(node.expression, '_ssrRenderList')) {
         renderList(node.expression.arguments, scope, checking)
@@ -906,8 +794,12 @@ const component = (name, spec, components, models, imports, resolve, development
           child(arg, scope)
         } else if (arg.type === 'TemplateLiteral') {
           checking = pushTemplate(arg, scope, checking)
-        } else throw new Error('Unsupported raw HTML output')
-      } else throw new Error(`Unsupported SSR statement: ${node.expression?.callee?.name ?? node.type}`)
+        } else {
+          throw new Error('Unsupported raw HTML output')
+        }
+      } else {
+        throw new Error(`Unsupported SSR statement: ${node.expression?.callee?.name ?? node.type}`)
+      }
     }
   }
 
@@ -916,8 +808,9 @@ const component = (name, spec, components, models, imports, resolve, development
 
   try {
     statements(body, scope)
-    if (needsSuspense && spec.exported)
+    if (needsSuspense && spec.exported) {
       throw new Error('Wrap async setup in a <Suspense> ancestor before exporting the render root')
+    }
   } catch (error) {
     if (!(error instanceof Error)) throw error
     const diagnostic = error as Error & { sourceLoc?: { start?: object } }
@@ -932,11 +825,11 @@ const component = (name, spec, components, models, imports, resolve, development
       ({ binding, code, rhs, statement }) => statement ?? (binding.used ? `${code} := ${rhs}` : `_ = ${rhs}`),
     )
     if (setup.capture) locals.unshift(`out.Capture(${quote(spec.filename)}, func(${setup.capture} bool) {`)
-    lines.splice(setupStart, 0, ...locals)
+    lines.splice(bodyStart, 0, ...locals)
   }
 
   lines.splice(
-    signature,
+    bodyStart,
     0,
     `render${name}With(out${pass}, nil, ${contract.provide([])}, ssr.Scope{})`,
     '}',
@@ -963,6 +856,7 @@ const lower = ({
     components = { ...components, ...pages.components }
     modules = { ...modules, ...pages.modules }
   }
+
   const imports = new Set<string>()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))
   const { files, prepared } = prepareScripts(components, modules, models, imports, pages?.routes)
