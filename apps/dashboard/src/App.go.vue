@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
+import { RouterView } from 'vue-router'
+import { VAvatar, VBtn } from 'vuetify/components'
 import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
-import Dashboard from './pages/Dashboard.go.vue'
 import DashboardDialog from './components/DashboardDialog.vue'
 import { usePortfolioStore } from './stores/portfolio.go'
 import type { Order } from './core/portfolio.client'
@@ -10,13 +12,14 @@ import { useNavigation } from './composables/useNavigation.client'
 import { useChartTooltip } from './composables/useChartTooltip.client'
 import { download } from './utils/dashboard.client'
 
-const props = defineProps<{ syncURL?: boolean }>()
 const portfolio = usePortfolioStore()
+const { model } = storeToRefs(portfolio)
+const pages = ['Overview', 'Holdings', 'Watchlist', 'Transactions']
 const status = ref('')
 const dialog = ref('')
 
 const account = usePortfolio(status)
-const nav = useNavigation(props.syncURL, account.reload)
+const nav = useNavigation(account.reload)
 const hover = useChartTooltip()
 const ticker = ref(portfolio.model.positions[0]!.symbol)
 
@@ -37,8 +40,8 @@ const trade = $clientOnly((order: Order) => {
   return nav.visit('Transactions')
 })
 
-const exportHoldings = $clientOnly(() => {
-  void nav.visit('Holdings')
+const exportHoldings = $clientOnly(async () => {
+  await nav.visit('Holdings')
   download(portfolio)
 })
 
@@ -50,14 +53,9 @@ const keys = $clientOnly((event: KeyboardEvent) => {
   if (event.key === 'Escape') portfolio.model.drawer = false
 })
 
-const restore = $clientOnly(() => {
-  dialog.value = ''
-  nav.restore()
-})
-
 onMounted(() => {
   window.addEventListener('keydown', keys)
-  if (props.syncURL) window.addEventListener('popstate', restore)
+  watch(nav.route, () => { dialog.value = '' })
   watch(() => portfolio.model.positions, positions => {
     if (positions.some(p => p.symbol === ticker.value)) return
     ticker.value = positions[0]!.symbol
@@ -66,24 +64,100 @@ onMounted(() => {
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', keys)
-  window.removeEventListener('popstate', restore)
 })
 </script>
 
 <template>
   <div :data-refresh="status !== '' ? status : undefined" @pointermove="hover">
-    <Dashboard
-      @menu="portfolio.model.drawer = !portfolio.model.drawer"
-      @navigate="nav.visit"
-      @open="open"
-      @asset="openAsset"
-      @range="nav.selectRange"
-      @privacy="nav.togglePrivacy"
-      @compare="nav.compare"
-      @clear-comparison="nav.clearComparison"
-      @retry-chart="account.retryChart"
-      @export="download(portfolio)"
-    />
+    <div :class="['dashboard', { 'drawer-open': model.drawer, private: model.hidden }]">
+      <button
+        v-if="model.drawer"
+        class="scrim"
+        aria-label="Close navigation"
+        @click="model.drawer = !model.drawer"
+      ></button>
+      <aside class="rail">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+            <path d="M1 6h9l9 18-4 8z" fill="#52c69d" />
+            <path d="M13 6h8l3 6-4 8z" fill="#a2e8a4" />
+            <path d="M26 6h9L22 32h-9z" fill="#c6f796" /></svg
+          >Verdant
+        </div>
+        <nav aria-label="Portfolio">
+          <button
+            v-for="name in pages"
+            :key="name"
+            :class="['nav-item', { current: model.page === name }]"
+            :aria-current="model.page === name ? 'page' : 'false'"
+            @click="nav.visit(name)"
+          >
+            <i :class="['ico', name]"></i>{{ name }}
+          </button>
+        </nav>
+        <div class="markets">
+          <h3>Markets</h3>
+          <div class="index"><span>S&amp;P 500</span><strong>6,204.95</strong><small>+0.52%</small></div>
+          <div class="index"><span>Nasdaq</span><strong>20,369.73</strong><small>+0.47%</small></div>
+          <div class="index">
+            <span>Dow Jones</span><strong>44,094.77</strong><small class="red">−0.18%</small>
+          </div>
+        </div>
+        <div class="contours"></div>
+        <button class="profile" @click="open('profile')">
+          <VAvatar class="person">JD</VAvatar>
+          <span><b>Jamie Davis</b><small>Personal account</small></span
+          ><i class="ico settings"></i>
+        </button>
+      </aside>
+      <main>
+        <header class="top">
+          <VBtn
+            variant="text"
+            class="mobile-menu square"
+            aria-label="Open navigation"
+            @click="model.drawer = !model.drawer"
+            ><i class="ico menu"></i
+          ></VBtn>
+          <div>
+            <h1>{{ model.page }}</h1>
+            <p>June 30, 2025</p>
+          </div>
+          <div class="actions">
+            <VBtn variant="text" class="search" aria-label="Search assets" @click="open('search')"
+              ><i class="ico magnify"></i><span>Search assets</span><kbd>⌘ K</kbd></VBtn
+            >
+            <VBtn
+              variant="text"
+              class="square bell"
+              aria-label="Notifications"
+              @click="open('notifications')"
+            >
+              <i class="ico notify"></i><b v-if="model.unread"></b>
+            </VBtn>
+            <VBtn
+              variant="flat"
+              class="primary-btn"
+              aria-label="Add transaction"
+              @click="open('trade')"
+              ><i class="ico plus"></i><span>Add transaction</span></VBtn
+            >
+          </div>
+        </header>
+        <RouterView
+          @navigate="nav.visit"
+          @open="open"
+          @asset="openAsset"
+          @range="nav.selectRange"
+          @privacy="nav.togglePrivacy"
+          @compare="nav.compare"
+          @clear-comparison="nav.clearComparison"
+          @retry-chart="account.retryChart"
+          @export="download(portfolio)"
+        />
+        <footer>Verdant demo · Illustrative data, in USD</footer>
+      </main>
+    </div>
     <div v-if="status !== ''" class="data-status" role="status">
       <template v-if="status === 'failed'">
         Refresh failed. Showing previous data. <button @click="nav.reload">Retry</button>

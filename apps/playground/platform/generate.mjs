@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { compileFiles, runGenerator, writeGenerated } from '@vue-go/compiler-vue'
-import { scanPages } from './routing.mjs'
+import { scanPages } from '@vue-go/compiler-vue/routing'
 
 const root = new URL('../', import.meta.url)
 const read = (filename) => readFileSync(new URL(filename, root), 'utf8')
@@ -10,7 +10,7 @@ function component(filename) {
 }
 
 const check = process.argv.includes('--check')
-const pages = await scanPages({ check })
+const pages = await scanPages({ root, check })
 if (!process.argv.includes('--types')) runGenerator(generate)
 
 function generate() {

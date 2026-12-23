@@ -225,8 +225,10 @@ function compileInitializer(store, env, name, state, fields, typeOf) {
     throw failure(call, 'Await an imported typed shared loader returning data in initialize().')
   }
   let scope = new Map()
+  const types = []
   const params = fn.params.map(p => {
     const type = typeOf(p.typeAnnotation.typeAnnotation, env.types)
+    types.push(type)
     const code = 'arg' + field(p.name)
     scope.set(p.name, { type, code })
     return `${code} ${goType(type)}`
@@ -255,6 +257,7 @@ function compileInitializer(store, env, name, state, fields, typeOf) {
       return draft, nil
     })
   }`)
+  return { code: 'Initialize' + name, params: types }
 }
 
 export function compileStore(store, env, typeOf, functionResult) {
@@ -315,8 +318,8 @@ func ${code}(root *pinia.Root) *${name} {
     return store
   })
 }`)
-  if (store.initialize) compileInitializer(store, env, name, state, fields, typeOf)
-  return { type: 'storeFactory', code, storeFields: members }
+  const initialize = store.initialize && compileInitializer(store, env, name, state, fields, typeOf)
+  return { type: 'storeFactory', code, storeFields: members, initialize }
 }
 
 export function bindStore(factory, id, init, env) {

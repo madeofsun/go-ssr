@@ -1,25 +1,25 @@
 import { createApp, createSSRApp } from 'vue'
 import { createPinia } from 'pinia'
+import { createMemoryHistory, createWebHistory } from 'vue-router'
 import { createVuetify } from 'vuetify'
 import 'vuetify/styles'
 import '../src/style.css'
 import App from '../src/App.go.vue'
 import { provideSetup } from '@vue-go/runtime/setup'
-import { usePortfolioStore } from '../src/stores/portfolio.go'
+import { createDashboardRouter } from './router'
 
 async function start() {
   const payload = document.getElementById('pinia-state')
   const pinia = createPinia()
-  if (payload) {
-    pinia.state.value = JSON.parse(payload.textContent!)
-  } else {
-    const portfolio = usePortfolioStore(pinia)
-    if (!await portfolio.initialize({ page: 'Overview', range: '6M' })) {
-      throw new Error('Unexpected portfolio response')
-    }
-  }
+  if (payload) pinia.state.value = JSON.parse(payload.textContent!)
+
+  // Keep the standalone demo at /client while navigating the same pages.
+  const standalone = location.pathname === '/client'
+  const router = createDashboardRouter(standalone ? createMemoryHistory() : createWebHistory(), pinia)
+  if (standalone && await router.push({ name: 'Overview' })) throw new Error('Navigation blocked')
   const mount = payload ? createSSRApp : createApp
-  const app = mount(App, { syncURL: !!payload }).use(pinia)
+  const app = mount(App).use(pinia).use(router)
+  await router.isReady()
   const setup = document.getElementById('setup-data')
   provideSetup(app, setup ? JSON.parse(setup.textContent!) : {})
   app.use(createVuetify({ ssr: !!payload })).mount('#app')

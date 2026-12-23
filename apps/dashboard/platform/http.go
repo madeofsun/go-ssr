@@ -8,36 +8,29 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
 	assets "vue-go-ssr/apps/dashboard"
+	"vue-go-ssr/apps/dashboard/dist-go"
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
 	stores "vue-go-ssr/apps/dashboard/dist-go/stores"
 	"vue-go-ssr/apps/dashboard/platform/render"
 	static "vue-go-ssr/go/assets"
 	"vue-go-ssr/go/data"
-	"vue-go-ssr/go/pinia"
 	"vue-go-ssr/go/ssr"
 )
 
 type loader func(context.Context, core.PortfolioQuery) (*core.Portfolio, error)
 
+// The benchmark and fixture tests provide an already loaded snapshot.
+// Live requests initialize Pinia exclusively in shared route middleware.
 func dashboard(load loader) (*http.ServeMux, error) {
-	return dashboardWithClient(func(ctx context.Context, _ *data.Client, root *pinia.Root, q *core.PortfolioQuery) (*stores.PortfolioStoreState, error) {
-		model, err := load(ctx, *q)
-		if err != nil || model == nil {
-			return nil, err
-		}
-		state := &stores.PortfolioStoreState{Model: model}
-		stores.SeedPortfolioStore(root, state)
-		return state, nil
-	}, nil)
+	return dashboardWithClient(load, nil)
 }
 
-type initializer func(context.Context, *data.Client, *pinia.Root, *core.PortfolioQuery) (*stores.PortfolioStoreState, error)
-
-func dashboardWithClient(initialize initializer, upstream *data.Client) (*http.ServeMux, error) {
+func dashboardWithClient(fixture loader, upstream *data.Client) (*http.ServeMux, error) {
 	client, err := fs.Sub(assets.Files, "dist/client")
 	if err != nil {
 		return nil, err
@@ -70,28 +63,43 @@ func dashboardWithClient(initialize initializer, upstream *data.Client) (*http.S
 			w.Write(shell)
 			return
 		}
-		page, ok := pages[r.URL.Path]
-		if !ok {
+		route := vueApp.MatchRoute(r.URL.EscapedPath())
+		if route == nil {
 			http.NotFound(w, r)
 			return
 		}
-		query := r.URL.Query()
+		query, parseErr := url.ParseQuery(r.URL.RawQuery)
 		period, filter, ok := viewOptions(query)
-		if !ok {
+		if parseErr != nil || !ok {
 			http.Error(w, "unknown chart range or filter", http.StatusBadRequest)
 			return
 		}
-		var out ssr.Buffer
-		initial, err := initialize(r.Context(), upstream, &out.Pinia, &core.PortfolioQuery{Page: page, Range: period})
+		out := ssr.Buffer{Route: route}
+		if fixture != nil {
+			model, err := fixture(r.Context(), core.PortfolioQuery{Page: route.Name, Range: period})
+			if err != nil || model == nil || len(model.Positions) == 0 {
+				unavailable(w, err)
+				return
+			}
+			stores.SeedPortfolioStore(&out.Pinia, &stores.PortfolioStoreState{Model: model})
+		}
+		ctx := out.SetRequest(r.Context(), upstream)
+		decision, err := route.Navigate(ctx, r.URL.RawQuery)
 		if r.Context().Err() != nil {
 			return
 		}
-		if err != nil || initial == nil || initial.Model == nil {
+		if err != nil || (decision != nil && decision.Blocked) {
+			// A rejected portfolio snapshot is an upstream failure.
 			unavailable(w, err)
 			return
 		}
-		state := initial.Model
-		if state.Page != page || state.SelectedRange != period ||
+		if decision != nil {
+			w.Header().Set("Location", decision.Path)
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		state := stores.UsePortfolioStore(&out.Pinia).State.Model
+		if state.Page != route.Name || state.SelectedRange != period ||
 			len(state.Positions) == 0 || len(state.Assets) != len(state.Positions) {
 			unavailable(w, err)
 			return
@@ -114,7 +122,7 @@ func dashboardWithClient(initialize initializer, upstream *data.Client) (*http.S
 			}
 			state.Compared = symbols
 		}
-		doc, err := render.Page(r.Context(), upstream, &out)
+		doc, err := render.Page(&out)
 		if r.Context().Err() != nil {
 			return
 		}

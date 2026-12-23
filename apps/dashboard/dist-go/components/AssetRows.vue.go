@@ -51,35 +51,35 @@ func (v AssetRowsProps) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(v))
 }
 
-type Spread16 struct {
+type _spread17 struct {
 	Asset    *view1.Asset
 	Selected bool
 }
 
 func renderAssetRows(out *ssr.Buffer, props *AssetRowsProps) {
-	RenderAssetRowsWith(out, props, nil, SlotsAssetRows{}, ssr.Scope{})
+	renderAssetRowsWith(out, props, nil, slotsAssetRows{}, ssr.Scope{})
 }
 
-type SlotsAssetRows struct {
+type slotsAssetRows struct {
 	ssr.Slots
-	Render0 func(string, *Spread16)
+	Render0 func(string, *_spread17)
 }
 
-func (s SlotsAssetRows) Has(key string) bool {
+func (s slotsAssetRows) Has(key string) bool {
 	switch key {
 	case "default":
 		return s.Render0 != nil
 	}
 	return s.Slots.Has(key)
 }
-func RenderAssetRowsWith(out *ssr.Buffer, props *AssetRowsProps, attrs ssr.Attrs, slots SlotsAssetRows, scopeIDs ssr.Scope) {
+func renderAssetRowsWith(out *ssr.Buffer, props *AssetRowsProps, attrs ssr.Attrs, slots slotsAssetRows, scopeIDs ssr.Scope) {
 	vPortfolio := view2.UsePortfolioStore(&out.Pinia)
 	out.WriteString("<tbody")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "name", Value: "asset-row"}}, attrs), scopeIDs)
 	out.WriteString(">")
 	for i0 := range props.Items {
 		out.WriteString("<tr>")
-		out.Slot(ssr.BindSlot(slots.Render0, &Spread16{Asset: &props.Items[i0], Selected: slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol)}), "", nil)
+		out.Slot(ssr.BindSlot(slots.Render0, &_spread17{Asset: &props.Items[i0], Selected: slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol)}), "", nil)
 		out.WriteString("<td><button type=\"button\" class=\"compare-toggle\"")
 		out.Attr("aria-label", ("Compare " + props.Items[i0].Symbol))
 		out.Attr("aria-pressed", strconv.FormatBool(slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol)))

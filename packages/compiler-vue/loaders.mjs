@@ -30,7 +30,12 @@ export function loaderEdits(source, filename) {
       js.appendLeft(call.end - 1, ctx + '.app.pinia')
     },
     initialize(fn) {
-      js.appendLeft(fn.body.start + 1, `\nconst ${ctx} = ${routine}.createContext()\n`)
+      const args = [...fn.params.map(p => p.name), `${ctx} = ${routine}.createContext()`]
+      js.overwrite(fn.start, fn.body.start, `async function initialize(${args.join(', ')}) `)
+    },
+    initializeCall(call) {
+      const comma = call.extra?.trailingComma
+      js.appendLeft(comma ?? call.end - 1, (call.arguments.length ? ', ' : '') + ctx)
     },
     call(node) {
       const fn = node.callee
@@ -290,8 +295,36 @@ function compileBody(fn, scope, env, resolve, fresh, slot, middleware = false) {
     return { type, code: local }
   }
 
+  // Publication invalidates getter caches and narrowing based on the old
+  // state. End the guard here so no old binding can be read after success.
+  function initialize(call, store, bindings, inner) {
+    const target = store.initialize
+    requireNode(target && !inner && !call.callee.computed && !call.typeParameters, call,
+      'Return await store.initialize(...) directly from middleware outside try/catch.')
+    requireNode(target.params.length === call.arguments.length, call,
+      `Expected ${target.params.length} argument(s) to initialize`)
+    const inputs = call.arguments.map((arg, index) => {
+      const type = target.params[index]
+      return expect(expression(arg, bindings, env.models, env.imports, false, type), type)
+    })
+    env.edits?.initializeCall(call)
+    env.imports.add('vue-go-ssr/go/pinia')
+    const args = ['ctx', 'client', 'router.AppFrom(ctx).Pinia', ...inputs]
+    lines.push(`if _, err := ${target.code}(${args.join(', ')}); err != nil {
+      if err == pinia.ErrRejected { return router.Allow(false), nil }
+      return nil, err
+    }`)
+    return 'nil'
+  }
+
   function decision(node, bindings, inner) {
     if (!node) return 'nil'
+    const call = node.type === 'AwaitExpression' && node.argument
+    if (call?.type === 'CallExpression' && call.callee.type === 'MemberExpression' &&
+        call.callee.object.type === 'Identifier' && call.callee.property.name === 'initialize') {
+      const store = bindings.get(call.callee.object.name)
+      if (store?.store) return initialize(call, store, bindings, inner)
+    }
     if (node.type === 'ObjectExpression') {
       requireNode(env.routes, node, 'Register scanned pages with vueGoBoundaries to validate named redirects.')
       const [name, params] = destination(node, env.routes, null, (item, type) =>
@@ -420,7 +453,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot, middleware = false) {
           requireNode(middleware && !item.id.typeAnnotation && !item.init.arguments.length && !item.init.typeParameters,
             item.init, 'Use const store = useStore() in sequential middleware. Pass data to concurrent tasks.')
           const code = 'store' + fresh()
-          const binding = { type: 'store', store: factory.storeFields, code }
+          const binding = { type: 'store', store: factory.storeFields, initialize: factory.initialize, code }
           scope.set(id, binding)
           env.edits?.store(item.init)
           lines.push(() => `${binding.used ? code + ' :=' : '_ ='} ${factory.code}(router.AppFrom(ctx).Pinia)`)

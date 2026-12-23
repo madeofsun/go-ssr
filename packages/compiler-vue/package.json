@@ -2,7 +2,10 @@
   "name": "@vue-go/compiler-vue",
   "private": true,
   "type": "module",
-  "exports": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./routing": "./routing.mjs"
+  },
   "dependencies": {
     "@vue/compiler-dom": "3.5.48",
     "@vue/shared": "3.5.48",

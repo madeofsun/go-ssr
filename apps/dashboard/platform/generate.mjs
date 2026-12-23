@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { compileFiles, runGenerator, writeGenerated } from '@vue-go/compiler-vue'
+import { scanPages } from '@vue-go/compiler-vue/routing'
 
 const root = new URL('../', import.meta.url)
 const read = (filename) => readFileSync(new URL(filename, root), 'utf8')
@@ -8,17 +9,22 @@ function component(filename) {
   return { filename, source: read(filename) }
 }
 
-runGenerator(() => {
+const check = process.argv.includes('--check')
+const pages = await scanPages({ root, check })
+if (!process.argv.includes('--types')) runGenerator(generate)
+
+function generate() {
   const files = compileFiles({
     packageName: 'vueApp',
     importPath: 'vue-go-ssr/apps/dashboard/dist-go',
+    pages,
     modules: {
       'src/stores/portfolio.go.ts': read('src/stores/portfolio.go.ts'),
       'src/core/portfolio.go.ts': read('src/core/portfolio.go.ts'),
     },
     components: {
       App: { ...component('src/App.go.vue'), exported: true },
-      Dashboard: component('src/pages/Dashboard.go.vue'),
+      AssetLedger: component('src/components/AssetLedger.go.vue'),
       AssetRows: component('src/components/AssetRows.go.vue'),
       Comparison: component('src/components/Comparison.go.vue'),
       WeeklyNote: component('src/components/WeeklyNote.go.vue'),
@@ -26,5 +32,5 @@ runGenerator(() => {
       ScenarioNote: component('src/components/ScenarioNote.go.vue'),
     },
   })
-  writeGenerated(new URL('dist-go/', root), files, { check: process.argv.includes('--check') })
-})
+  writeGenerated(new URL('dist-go/', root), files, { check })
+}

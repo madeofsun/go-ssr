@@ -34,18 +34,8 @@ export const usePortfolioStore = defineStore('portfolio', () => {
     model.value = { ...data, page, filter, hidden, drawer, unread, compared }
   })
 
-  const visit = $clientOnly((page: string, filter: string) => {
-    Object.assign(model.value, { page, filter, drawer: false })
-  })
-
-  const togglePrivacy = $clientOnly(() => {
-    model.value.hidden = !model.value.hidden
-  })
-
-  const compare = $clientOnly((symbol: string) => {
-    const { compared } = model.value
-    if (compared.includes(symbol)) model.value.compared = compared.filter(s => s !== symbol)
-    else if (compared.length < 3) model.value.compared = [...compared, symbol]
+  const visit = $clientOnly((page: string, filter: string, compared: string[], hidden: boolean) => {
+    Object.assign(model.value, { page, filter, compared, hidden, drawer: false })
   })
 
   const pruneComparisons = $clientOnly(() => {
@@ -58,6 +48,6 @@ export const usePortfolioStore = defineStore('portfolio', () => {
 
   return {
     model, heldCount, comparison, visible, initialize,
-    applySnapshot, visit, togglePrivacy, compare, pruneComparisons,
+    applySnapshot, visit, pruneComparisons,
   }
 })

@@ -516,7 +516,11 @@ function component(name, spec, components, models, imports, resolve) {
     }
     if (setup?.vuetify.has(target)) {
       if (scopeID) throw new Error('Native Vuetify components require unscoped styles')
-      const { variant, attrs } = vuetifyProps(target, props, slots, attributes(scope, models, imports))
+      // Vue emits _mergeProps(props, _attrs) even when the component
+      // opted out of fallthrough. Only discard that implicit empty input.
+      const explicit = setup.inheritAttrs === false && calls(props, '_mergeProps') &&
+        props.arguments.length === 2 && identifier(props.arguments[1], '_attrs') ? props.arguments[0] : props
+      const { variant, attrs } = vuetifyProps(target, explicit, slots, attributes(scope, models, imports))
       const provided = slotTable(slots, scope, slotContract(target, models))
       imports.add('vue-go-ssr/go/vuetify')
       return emit(`vuetify.${target}(out, ${quote(variant)}, ${attrs}, ${provided})`)

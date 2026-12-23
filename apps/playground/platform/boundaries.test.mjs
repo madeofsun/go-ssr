@@ -635,3 +635,47 @@ for (const side of ['server', 'client']) {
     assert.equal(create().count, 1)
   })
 }
+
+test('a cancelled navigation never publishes a late Pinia initializer result in the browser', async t => {
+  const code = await bundle(t, 'client', {
+    'entry-client.ts': `import { createPinia } from 'pinia'
+      import { Routine } from '@vue-go/runtime/async'
+      import rule from './middleware/load.go'
+      import { useCounter } from './stores/count.go'
+      const pinia = createPinia()
+      const ctx = Routine.createContext({ app: { pinia } })
+      export const store = useCounter(pinia)
+      export const start = () => Routine.run(ctx, rule)
+      export const cancel = ctx.cancel`,
+    'middleware/load.go.ts': `import { defineRouteMiddleware } from '@vue-go/runtime/router'
+      import { useCounter } from '../stores/count.go'
+      export default defineRouteMiddleware(async () => {
+        const counter = useCounter()
+        return await counter.initialize()
+      })`,
+    'core/load.go.ts': `import { Routine } from '@vue-go/runtime/async'
+      export async function load() {
+        await Routine.sleep(10)
+        return 42
+      }`,
+    'stores/count.go.ts': `import { defineStore } from 'pinia'
+      import { ref } from 'vue'
+      import { load } from '../core/load.go'
+      export const useCounter = defineStore('counter', () => {
+        const count = ref(0)
+        async function initialize() { count.value = await load() }
+        return { count, initialize }
+      })`,
+  })
+  const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
+  t.after(() => rmSync(dir, { force: true, recursive: true }))
+  const file = join(dir, 'middleware.mjs')
+  writeFileSync(file, code)
+  const { start, cancel, store } = await import(pathToFileURL(file))
+  const pending = start()
+  cancel()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal(store.count, 0)
+  await store.initialize()
+  assert.equal(store.count, 42)
+})

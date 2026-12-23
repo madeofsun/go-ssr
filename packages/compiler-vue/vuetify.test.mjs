@@ -28,3 +28,14 @@ for (const [name, markup, failure] of [
     assert.throws(() => component(name, markup), failure)
   })
 }
+
+test('a root VCard requires opting out of implicit attribute inheritance', () => {
+  const card = options => compile({ packageName: 'main', components: {
+    Demo: { filename: 'Demo.go.vue', source: `<script setup lang="ts">
+      import { VCard } from 'vuetify/components'
+      ${options}
+    </script><template><VCard variant="flat" class="ledger">Card</VCard></template>` },
+  } })
+  assert.throws(() => card(''), /explicit props/)
+  assert.match(card('defineOptions({ inheritAttrs: false })'), /vuetify.VCard\(out, "flat"/)
+})

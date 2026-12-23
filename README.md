@@ -28,7 +28,7 @@ at the project root so tools can discover it automatically.
 Both frontends start their shared component tree at `src/App.go.vue`.
 The [playground app](apps/playground/src/App.go.vue) passes its books to the
 active [route](#playground-routing). The [dashboard app](apps/dashboard/src/App.go.vue) hosts the
-dashboard page, refresh status and browser dialogs. Both the browser and
+active dashboard page, navigation, refresh status and browser dialogs. Both the browser and
 server use that same root component. Use `.go.vue` for shared components
 and plain `.vue` for [browser-only components](#client-only-components) inside
 `<ClientOnly>`.
@@ -36,17 +36,18 @@ and plain `.vue` for [browser-only components](#client-only-components) inside
 | Location | Responsibility | Example |
 | --- | --- | --- |
 | `pages/` | Compose a complete screen | [index.go.vue](apps/playground/src/pages/%5Bshelf%5D/index.go.vue) |
+| `middleware/` | Run shared navigation rules before mounting | [portfolio.global.go.ts](apps/dashboard/src/middleware/portfolio.global.go.ts) |
 | `components/` | Render parts of a screen, including client-only widgets | [AssetRows.go.vue](apps/dashboard/src/components/AssetRows.go.vue) |
 | `stores/` | Share Pinia state across components | [counter.go.ts](apps/playground/src/stores/counter.go.ts), [portfolio.go.ts](apps/dashboard/src/stores/portfolio.go.ts) |
 | `composables/` | Keep Vue composables that use reactivity or lifecycle hooks | [useNavigation.client.ts](apps/dashboard/src/composables/useNavigation.client.ts), [useChartTooltip.client.ts](apps/dashboard/src/composables/useChartTooltip.client.ts) |
 | `core/` | Define domain models, queries and loaders | [portfolio.go.ts](apps/dashboard/src/core/portfolio.go.ts) |
 | `utils/` | Format values and build display data | [format.go.ts](apps/playground/src/utils/format.go.ts), [portfolioView.ts](apps/dashboard/src/utils/portfolioView.ts) |
 
-The playground discovers all `src/pages/**/*.go.vue` files automatically.
+Both apps discover `src/pages/**/*.go.vue` and `src/middleware/*.go.ts` automatically.
 Register other native inputs in each project's `platform/generate.mjs`. The
 [dashboard](apps/dashboard/dist-go) and [playground](apps/playground/dist-go)
-mirror registered sources in `dist-go/`. For example, `src/pages/Dashboard.go.vue`
-produces [dist-go/pages/Dashboard.vue.go](apps/dashboard/dist-go/pages/Dashboard.vue.go).
+mirror registered sources in `dist-go/`. For example, `src/pages/holdings.go.vue`
+produces [dist-go/pages/holdings.vue.go](apps/dashboard/dist-go/pages/holdings.vue.go).
 Browser-only declarations, ordinary TypeScript, CSS and assets stay out of Go.
 
 Both platform renderers call `vueApp.RenderApp` from `dist-go/App.vue.go`.
@@ -148,7 +149,7 @@ inherit required params and optional parent params. An explicit `null` in
 the destination clears an optional param. The shelf index link stays active
 on descendant pages. Only an exact match gets `aria-current="page"`.
 
-- [Routing configuration](apps/playground/platform/routing.mjs) drives both
+- [Routing configuration](packages/compiler-vue/routing.mjs) drives both
   Vite's `vue-router/auto-routes` and the standalone Go generator. Builds and
   `npm run typecheck` generate route types in `dist/typed-router.d.ts`.
   `npm run check:generated` checks for stale Go files without writing output.
@@ -167,12 +168,12 @@ on descendant pages. Only an exact match gets `aria-current="page"`.
   custom regular expressions, lazy pages, query-driven rendering, custom
   link slots and dynamic registration are outside the current native subset.
 
-The dashboard keeps its own navigation and has no Vue Router dependency.
+The [dashboard](#vuetify-dashboard) uses the same scanner and middleware with four flat pages.
 
 ### Navigation middleware
 
-The playground uses one Vue Router `beforeEach` guard and the same ordered
-rules in [native Go](go/router/middleware.go). The server checks navigation
+Each app uses one Vue Router `beforeEach` guard and the same ordered
+rules in [native Go](go/router/middleware.go). The playground checks navigation
 before loading the shelf or rendering the page. A different section of the
 same page, a query change or a Back navigation runs the rules again.
 
@@ -245,8 +246,9 @@ Expect the destination's rules to run again when the browser requests it.
   redirect requests the destination's own data before mounting.
 - The [request context](go/ssr/setup.go) shares one Pinia root with rendering.
   Read a store using `const counter = useCounterStore()`, even after an await.
-  Store writes and actions are unavailable in shared middleware. Read values
-  before starting concurrent tasks. The compiler rejects captured stores.
+  To load the initial data, end the guard with `return await store.initialize(...)`.
+  [Store initialization](#loading-a-store-before-rendering) is the only supported
+  write. Read values before starting concurrent tasks. The compiler rejects captured stores.
 - Use ordinary shared async loaders and `Routine` operations. An HTTP
   disconnect cancels request work. A newer browser guard cancels the previous
   routine. A superseded result cannot redirect the new navigation.
@@ -313,10 +315,15 @@ or [watchlist](http://127.0.0.1:4181/watchlist). With JavaScript enabled, Vue
 hydrates the page. Search, CSV export, watchlist edits and simulated trades
 run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 
-[App.go.vue](apps/dashboard/src/App.go.vue) connects the shared
-[dashboard page](apps/dashboard/src/pages/Dashboard.go.vue) to browser
-handlers through named Vue events. The page, rows, dialogs and composables
-read the same [Pinia store](apps/dashboard/src/stores/portfolio.go.ts).
+[App.go.vue](apps/dashboard/src/App.go.vue) keeps the navigation rail and dialogs
+mounted while `RouterView` switches among the [four pages](apps/dashboard/src/pages).
+Their `definePage` names are the page values accepted by the portfolio service.
+The [Go matcher](apps/dashboard/dist-go/router.go) and [Vue Router](apps/dashboard/platform/router.ts)
+use the same files. The browser uses web history for deep links. The standalone
+demo uses memory history so its address stays at `/client`.
+
+The pages, rows, dialogs and composables read the same
+[Pinia store](apps/dashboard/src/stores/portfolio.go.ts).
 It owns the latest portfolio, page, filter, privacy setting and selected
 symbols. The table and CSV export share its `visible` getter. See
 [Pinia stores](#pinia-stores) for how Go supplies the initial data.
@@ -342,8 +349,8 @@ hydration, use the **Price change** slider to model a move between −20% and
 - [Comparison.go.vue](apps/dashboard/src/components/Comparison.go.vue) uses a numeric
   range model, a computed factor and a typed presentation function. Both
   targets start at +5%. The slider stays local to the mounted component.
-- [useNavigation](apps/dashboard/src/composables/useNavigation.client.ts) manages
-  browser history. [Portfolio edits](apps/dashboard/src/core/portfolio.client.ts)
+- [useNavigation](apps/dashboard/src/composables/useNavigation.client.ts) pushes
+  named routes and applies the committed route to Pinia on navigation, Back and Forward. [Portfolio edits](apps/dashboard/src/core/portfolio.client.ts)
   reapply simulated trades and watchlist changes to each new service snapshot.
   On Holdings, opening the comparison also loads the
   weekly portfolio change. Filters, masking and moving the slider stay local.
@@ -406,18 +413,12 @@ The `snapshot` helper checks the page, positions and assets, then combines
 the summary, `selectedRange` and nullable chart into a `Portfolio`.
 The [compiler](packages/compiler-vue/setup.mjs) generates a typed Go query,
 a path constant and a [native loader](apps/dashboard/dist-go/core/portfolio.ts.go).
-The [HTTP handler](apps/dashboard/platform/http.go) loads once before rendering
-with the incoming request context.
+The [HTTP handler](apps/dashboard/platform/http.go) validates the URL and runs the
+[compiled middleware](apps/dashboard/dist-go/middleware/portfolio.global.ts.go)
+with the incoming request context before rendering. Only the page name and
+chart range go to the loader.
 
-```go
-var out ssr.Buffer
-initial, err := stores.InitializePortfolioStore(r.Context(), client, &out.Pinia, &core.PortfolioQuery{
-    Page: "Overview", Range: "6M",
-})
-```
-
-After a successful load, `initial.Model` holds the portfolio shared by the page
-and its child components. The [Go client](go/data/client.go) sends only declared parameters. It decodes
+The [Go client](go/data/client.go) sends only declared parameters. It decodes
 the response into fresh generated structs, with a 2 MiB limit, no redirects and
 a three-second transport timeout. The shorter loader deadlines apply to
 each query. The SSR server applies the URL filter and
@@ -898,7 +899,7 @@ export const useCounterStore = defineStore('counter', () => {
   Browser events can mutate refs.
 - Bind the store in component setup. Pinia unwraps refs on the store.
   To destructure reactively, use `const { model, visible } = storeToRefs(portfolio)`
-  as in [Dashboard.go.vue](apps/dashboard/src/pages/Dashboard.go.vue).
+  as in [AssetLedger.go.vue](apps/dashboard/src/components/AssetLedger.go.vue).
   Read `model.value.page` in script and `model.page` in the template.
 
 ```vue
@@ -940,13 +941,38 @@ recovery in that loader. Assign the result directly with
 result or its fields to one or more refs. Write each ref at most once.
 An optional rejection guard must precede all writes.
 
-The [Go handler](apps/dashboard/platform/http.go) calls the generated
+The [dashboard middleware](apps/dashboard/src/middleware/portfolio.global.go.ts)
+checks for an existing snapshot before starting the loader. Even a partial
+snapshot with a missing chart contains positions.
+
+```ts
+import { defineRouteMiddleware } from '@vue-go/runtime/router'
+import { usePortfolioStore } from '../stores/portfolio.go'
+
+export default defineRouteMiddleware(async (to, from) => {
+  // Later navigations refresh in place, preserving local trades and selections.
+  if (from !== undefined) return true
+  const portfolio = usePortfolioStore()
+  if (portfolio.model.positions.length > 0) return true
+
+  const range = to.query.range ?? '6M'
+  return await portfolio.initialize({ page: to.name, range: range === '' ? '6M' : range })
+})
+```
+
+Return the awaited initializer directly from the middleware, outside
+`try/catch`. This prevents later reads in the same guard from relying on
+values checked before initialization. Put recovery logic in the loader.
+Vite passes the navigation's Routine context. Go calls the generated
 [InitializePortfolioStore](apps/dashboard/dist-go/stores/portfolio.ts.go)
-with the request context. A rejected result returns `pinia.ErrRejected`.
-Rejection, loader errors and cancellation leave the root unchanged so the
-caller can retry. Each store can be initialized once successfully. The first
-store read closes initialization for the entire root. Components cannot
-invoke `initialize` or mutate state during SSR.
+on the request's Pinia root. A rejected result blocks navigation. The
+dashboard treats an invalid service snapshot as HTTP 502. Errors or cancellation
+leave the previous state intact.
+
+A guard can inspect defaults before initialization. Success replaces those
+defaults and their cached getters for subsequent guards and components.
+Each native store accepts one successful initialization. Once rendering starts,
+components can only read the store.
 
 After a successful render, `out.Pinia.State()` contains the public state
 of the stores actually used. Go serializes it once with `encoding/json`
@@ -954,9 +980,8 @@ into the `pinia-state` script. Exclude secrets from the state types.
 [Browser startup](apps/dashboard/platform/entry-client.ts) restores
 `pinia.state.value` before component setup, following
 [Pinia's SSR hydration guidance](https://pinia.vuejs.org/ssr/#state-hydration).
-Hydration skips the loader. On the client-only route the browser awaits
-`portfolio.initialize(query)` before mounting. Vite supplies the loader's
-routine context. Pinia plugins and subscriptions are outside the shared subset.
+The same guard runs on hydration and skips the loader. On the client-only
+route it loads the initial portfolio before mounting. Pinia plugins and subscriptions are outside the shared subset.
 
 ### Browser handlers in shared components
 

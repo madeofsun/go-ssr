@@ -1,84 +1,87 @@
 import { storeToRefs } from 'pinia'
 import { watch } from 'vue'
+import { useRouter, type LocationQuery, type RouteRecordName } from 'vue-router'
 import { usePortfolioStore } from '../stores/portfolio.go'
-import type { PortfolioQuery } from '../core/portfolio.go'
+import type { Portfolio, PortfolioQuery } from '../core/portfolio.go'
 
-export function useNavigation(syncURL: boolean, load: (query: PortfolioQuery) => Promise<void>) {
+type View = Partial<PortfolioQuery & Pick<Portfolio, 'filter' | 'hidden' | 'compared'>>
+
+// Match the first-value semantics of Go and shared middleware.
+function first(value: LocationQuery[string] | undefined) {
+  return Array.isArray(value) ? value[0] : value
+}
+
+function range(query: LocationQuery) {
+  return first(query.range) || '6M'
+}
+
+export function useNavigation(load: (query: PortfolioQuery) => Promise<void>) {
+  const router = useRouter()
+  const route = router.currentRoute
   const portfolio = usePortfolioStore()
   const { model } = storeToRefs(portfolio)
-  // While a range is loading, keep displaying the last successful chart.
-  let range = model.value.selectedRange
 
   function reload() {
-    return load({ page: model.value.page, range })
+    return load({ page: model.value.page, range: range(route.value.query) })
   }
 
-  function writeURL(replace = false) {
-    if (!syncURL) return
-    const { page, filter, compared, hidden } = model.value
-    const url = new URL(page === 'Overview' ? '/' : '/' + page.toLowerCase(), location.origin)
-    if (range !== '6M') url.searchParams.set('range', range)
-    if (filter !== 'All') url.searchParams.set('filter', filter)
-    if (compared.length) url.searchParams.set('compare', compared.join(','))
-    if (hidden) url.searchParams.set('hidden', '1')
-    if (url.href === location.href) return
-    if (replace) history.replaceState(null, '', url)
-    else history.pushState(null, '', url)
+  // Write only public view options. The route watcher below also handles
+  // Back and Forward, so a cancelled navigation never changes the store.
+  function navigate(options: View, replace = false) {
+    const { page = model.value.page, filter = model.value.filter, hidden = model.value.hidden,
+      compared = model.value.compared } = options
+    const period = options.range ?? range(route.value.query)
+    return router.push({
+      name: page as RouteRecordName, replace,
+      query: {
+        range: period === '6M' ? undefined : period,
+        filter: filter === 'All' ? undefined : filter,
+        compare: compared.length ? compared.join(',') : undefined,
+        hidden: hidden ? '1' : undefined,
+      },
+    })
   }
 
   function visit(page: string, filter = 'All') {
-    portfolio.visit(page, filter)
-    writeURL()
-    return reload()
+    model.value.drawer = false
+    return navigate({ page, filter })
   }
 
-  function selectRange(next: string) {
-    range = next
-    writeURL()
-    return reload()
+  function selectRange(range: string) {
+    return navigate({ range })
   }
 
-  function filterBy(group: string) {
-    model.value.filter = group
-    writeURL()
+  function filterBy(filter: string) {
+    return navigate({ filter })
   }
 
   function togglePrivacy() {
-    portfolio.togglePrivacy()
-    writeURL()
+    return navigate({ hidden: !model.value.hidden })
   }
 
   function compare(symbol: string) {
-    portfolio.compare(symbol)
-    writeURL()
+    const { compared } = model.value
+    if (compared.includes(symbol)) void navigate({ compared: compared.filter(s => s !== symbol) })
+    else if (compared.length < 3) void navigate({ compared: [...compared, symbol] })
   }
 
   function clearComparison() {
-    model.value.compared = []
-    writeURL()
+    return navigate({ compared: [] })
   }
 
   // A new summary or a history entry can refer to a retired symbol.
   function pruneComparisons() {
-    if (portfolio.pruneComparisons()) writeURL(true)
+    if (portfolio.pruneComparisons()) void navigate({}, true)
   }
   watch(() => model.value.positions, pruneComparisons)
 
-  function restore() {
-    const { pathname, searchParams } = new URL(location.href)
-    const page = pathname === '/' ? 'Overview' : pathname.charAt(1).toUpperCase() + pathname.slice(2)
-    const next = searchParams.get('range') ?? '6M'
-    const reloadData = page !== model.value.page || next !== range
-    range = model.value.ranges.includes(next) ? next : '6M'
-    Object.assign(model.value, {
-      page, drawer: false,
-      compared: searchParams.get('compare')?.split(',') ?? [],
-      filter: searchParams.get('filter') ?? 'All',
-      hidden: searchParams.get('hidden') === '1',
-    })
+  watch(route, (to, from) => {
+    const { filter, hidden, compare } = to.query
+    portfolio.visit(String(to.name), first(filter) || 'All', first(compare)?.split(',') ?? [], first(hidden) === '1')
     pruneComparisons()
-    if (reloadData) void reload()
-  }
+    // Keep the previous successful snapshot visible while a request is pending.
+    if (from && (from.name !== to.name || range(from.query) !== range(to.query))) void reload()
+  }, { flush: 'sync', immediate: true })
 
-  return { visit, selectRange, filterBy, togglePrivacy, compare, clearComparison, restore, reload }
+  return { route, visit, selectRange, filterBy, togglePrivacy, compare, clearComparison, reload }
 }

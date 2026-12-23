@@ -117,6 +117,8 @@ func (r *Route) run(ctx context.Context, to *Location) (*Decision, error) {
 	if app == nil || app.Pinia == nil {
 		return nil, errors.New("router: missing app context")
 	}
+	endNavigation := app.Pinia.BeginNavigation()
+	defer endNavigation()
 	if app.Route != r {
 		// Follow redirects without changing the original request's route.
 		next := *app

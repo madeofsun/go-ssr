@@ -177,6 +177,44 @@ test('standalone client and native responses before JS', async (t) => {
   assert.equal((await fetch(origin + '/missing')).status, 404)
 })
 
+test('page history restores the selected view and refreshes once per navigation', async t => {
+  const { page, button, requests, errors, settled } = await openPortfolio(t, '/?range=1M&filter=Stocks&hidden=1')
+  const rail = await page.locator('.rail').elementHandle()
+  await button('Watchlist').click()
+  await page.getByRole('heading', { level: 1, name: 'Watchlist' }).waitFor()
+  await settled()
+  assert.equal(page.url(), origin + '/watchlist?range=1M&hidden=1')
+  assert.deepEqual(requests, ['/api/portfolio/summary?page=Watchlist'])
+
+  await page.goBack()
+  await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor()
+  await settled()
+  assert.equal(await button('1M').getAttribute('aria-pressed'), 'true')
+  assert.equal(await button('Overview').getAttribute('aria-current'), 'page')
+  assert.ok(await button('Stocks').isVisible())
+  assert.ok(await button('Show balances').isVisible())
+  assert.deepEqual(requests.slice(1).sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=1M'])
+
+  await page.goForward()
+  await page.getByRole('heading', { level: 1, name: 'Watchlist' }).waitFor()
+  await settled()
+  assert.deepEqual(requests.slice(3), ['/api/portfolio/summary?page=Watchlist'])
+  assert.ok(await rail.evaluate(node => node === document.querySelector('.rail')))
+  assert.deepEqual(errors, [])
+})
+
+test('inconsistent middleware data stops SSR before a store is serialized', async t => {
+  const { url, requests } = await controlledDashboard(t, (req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ page: 'Watchlist', positions: [{}], assets: [{}] }))
+    return true
+  })
+  const response = await fetch(url + '/holdings')
+  assert.equal(response.status, 502)
+  assert.doesNotMatch(await response.text(), /pinia-state|Watchlist|<script/)
+  assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings'])
+})
+
 test('partial SSR hydrates without refetch and retries only the missing chart', async t => {
   let unavailable = true
   const { url, page, requests, errors, button } = await controlledDashboard(t, (req, res) => {

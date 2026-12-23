@@ -11,14 +11,11 @@ import (
 	"slices"
 
 	core "vue-go-ssr/apps/dashboard/dist-go/core"
-	stores "vue-go-ssr/apps/dashboard/dist-go/stores"
 	"vue-go-ssr/go/data"
 )
 
-var pages = map[string]string{"/": "Overview", "/holdings": "Holdings", "/watchlist": "Watchlist", "/transactions": "Transactions"}
-
 func liveDashboard(client *data.Client) (http.Handler, error) {
-	mux, err := dashboardWithClient(stores.InitializePortfolioStore, client)
+	mux, err := dashboardWithClient(nil, client)
 	if err != nil {
 		return nil, err
 	}
@@ -32,12 +29,8 @@ func liveDashboard(client *data.Client) (http.Handler, error) {
 }
 
 func validPage(page string) bool {
-	for _, name := range pages {
-		if name == page {
-			return true
-		}
-	}
-	return false
+	// Only send supported portfolio queries to the service.
+	return slices.Contains([]string{"Overview", "Holdings", "Watchlist", "Transactions"}, page)
 }
 
 func validRange(period string) bool {

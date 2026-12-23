@@ -1,11 +1,10 @@
 import { fileURLToPath } from 'node:url'
 import { createRoutesContext, resolveOptions } from 'vue-router/unplugin'
-import { fileRoutes } from '@vue-go/compiler-vue'
-
-const appRoot = fileURLToPath(new URL('../', import.meta.url))
+import { fileRoutes } from './router.mjs'
 
 // Vite and the standalone Go generator use the same Vue Router scanner.
-export function routing(root = appRoot, collect) {
+export function routing(root, collect) {
+  if (root instanceof URL) root = fileURLToPath(root)
   return {
     root,
     routesFolder: 'src/pages',
@@ -21,7 +20,7 @@ export function routing(root = appRoot, collect) {
   }
 }
 
-export async function scanPages({ root = appRoot, check = false } = {}) {
+export async function scanPages({ root, check = false }) {
   let pages
   const options = routing(root, result => { pages = result })
   if (check) options.dts = false
