@@ -7,8 +7,8 @@ import test from 'node:test'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { compile, compileFiles, writeGenerated } from '@vue-go/compiler-vue'
-import { scanPages } from '@vue-go/compiler-vue/routing'
+import { compile, compileFiles, writeGenerated } from '@go-ssr/compiler-vue'
+import { scanPages } from '@go-ssr/compiler-vue/routing'
 
 function project(t) {
   const root = mkdtempSync(join(tmpdir(), 'vue-pages-'))

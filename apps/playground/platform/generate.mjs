@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { compileFiles, runGenerator, writeGenerated } from '@vue-go/compiler-vue'
-import { scanPages } from '@vue-go/compiler-vue/routing'
+import { compileFiles, runGenerator, writeGenerated } from '@go-ssr/compiler-vue'
+import { scanPages } from '@go-ssr/compiler-vue/routing'
 
 const root = new URL('../', import.meta.url)
 const read = filename => readFileSync(new URL(filename, root), 'utf8')

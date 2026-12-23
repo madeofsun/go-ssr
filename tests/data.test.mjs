@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { defineQuery } from '../packages/runtime/data.mjs'
+import { defineQuery } from '@go-ssr/runtime/data'
 
 test('browser query encodes values and forwards cancellation without caching responses', async t => {
   const load = defineQuery('/api/view')

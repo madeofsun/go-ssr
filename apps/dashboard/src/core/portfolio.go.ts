@@ -1,5 +1,5 @@
-import { defineQuery } from '@vue-go/runtime/data'
-import { Routine } from '@vue-go/runtime/async'
+import { defineQuery } from '@go-ssr/runtime/data'
+import { Routine } from '@go-ssr/runtime/async'
 
 export type Position = {
   symbol: string

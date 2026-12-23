@@ -1,10 +1,16 @@
 {
-  "name": "@vue-go/compiler-vue",
+  "name": "@go-ssr/compiler-vue",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./index.mjs",
-    "./routing": "./routing.mjs"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./routing": {
+      "types": "./dist/routing.d.ts",
+      "default": "./dist/routing.js"
+    }
   },
   "dependencies": {
     "@vue/compiler-dom": "3.5.48",
@@ -14,6 +20,13 @@
     "vue-router": "5.7.6"
   },
   "devDependencies": {
-    "typescript": "6.0.3"
+    "@types/node": "^26.6.12",
+    "@go-ssr/runtime": "workspace:*",
+    "typescript": "6.0.3",
+    "vite": "8.4.5"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "tsc -b --watch"
   }
 }

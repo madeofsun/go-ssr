@@ -5,7 +5,7 @@ import { createVuetify } from 'vuetify'
 import 'vuetify/styles'
 import '../src/style.css'
 import App from '../src/App.go.vue'
-import { provideSetup } from '@vue-go/runtime/setup'
+import { provideSetup } from '@go-ssr/runtime/setup'
 import { createDashboardRouter } from './router'
 
 async function start() {

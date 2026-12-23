@@ -1,6 +1,6 @@
-import { defineQuery } from '@vue-go/runtime/data'
-import { Routine } from '@vue-go/runtime/async'
-import { formatUTC as mark } from '@vue-go/runtime/format'
+import { defineQuery } from '@go-ssr/runtime/data'
+import { Routine } from '@go-ssr/runtime/async'
+import { formatUTC as mark } from '@go-ssr/runtime/format'
 
 export type Request = {
   key: string

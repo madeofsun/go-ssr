@@ -4,7 +4,7 @@ import { createMemoryHistory, type RouteRecordName } from 'vue-router'
 import { createDashboardRouter } from './router'
 import { createVuetify } from 'vuetify'
 import { renderToString, type SSRContext } from 'vue/server-renderer'
-import { provideSetup } from '@vue-go/runtime/setup'
+import { provideSetup } from '@go-ssr/runtime/setup'
 import App from '../src/App.go.vue'
 import type { Portfolio } from '../src/core/portfolio.go'
 

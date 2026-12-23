@@ -1,4 +1,4 @@
-import { defineRouteMiddleware } from '@vue-go/runtime/router'
+import { defineRouteMiddleware } from '@go-ssr/runtime/router'
 import { useCounterStore } from '../stores/counter.go'
 
 export default defineRouteMiddleware(async to => {

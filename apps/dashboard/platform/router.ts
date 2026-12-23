@@ -1,7 +1,7 @@
 import { createRouter, START_LOCATION, type RouteLocationRaw, type RouterHistory } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
 import type { Pinia } from 'pinia'
-import { createNavigationGuard, type Middleware } from '@vue-go/runtime/router'
+import { createNavigationGuard, type Middleware } from '@go-ssr/runtime/router'
 
 declare module 'vue-router' {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- Merge with Vue Router's RouteMeta.

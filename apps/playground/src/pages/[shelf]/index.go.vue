@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useCounterStore } from '../../stores/counter.go'
-import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
+import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
 import PrintList from '../../components/PrintList.vue'
 import BookRow from '../../components/BookRow.go.vue'
 import Counter from '../../components/Counter.go.vue'

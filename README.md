@@ -62,10 +62,15 @@ Each project's `embed.go` declares which files to include in its Go binary.
 The workspace `dist/` holds executables, and the shared runtime and compiler
 remain in the workspace `go/` and `packages/`.
 
+The [compiler](packages/compiler-vue/src) and [runtime](packages/runtime/src)
+keep their TypeScript sources in `src/`. Each package exports compiled ESM
+and generated declarations from its own `dist/`. Vite reads the
+[ClientOnly component](packages/runtime/src/ClientOnly.go.vue) directly from source.
+
 ## Run
 
 The module requires Go 1.26.0 or later and selects Go 1.27.5 as the
-preferred toolchain. `.nvmrc` selects Node 26.15.1. Both apps use Vue 3.5.48,
+preferred toolchain. Use Node 26 (`.nvmrc` selects 26.15.1). Both apps use Vue 3.5.48,
 Pinia 4.1.1, Vite 8.4.5 and TypeScript 6.0.3. Keep the compiler and runtime
 on the same Vue and TypeScript versions so pnpm resolves one Vue build.
 With nvm installed, run `nvm use` in the workspace root before
@@ -75,6 +80,13 @@ running npm scripts. Check the active versions with `go version` and
 ```sh
 npx pnpm@10.18.3 install --frozen-lockfile
 ```
+
+Installation builds both libraries. Run `npm run build:packages` to rebuild
+them once or `npm run dev:packages` to watch both with `tsc`. JavaScript source
+maps point stack traces back to TypeScript when Node runs with
+`--enable-source-maps`. Declaration maps let editors navigate from an app
+to the library source. Node 26 runs the [TypeScript tests](packages/compiler-vue/tests)
+directly against the compiled libraries.
 
 Run Oxlint and Oxfmt from the workspace root to check the apps, packages,
 scripts and tests. Append a path to target one project, for example
@@ -170,11 +182,11 @@ inherit required params and optional parent params. An explicit `null` in
 the destination clears an optional param. The shelf index link stays active
 on descendant pages. Only an exact match gets `aria-current="page"`.
 
-- [Routing configuration](packages/compiler-vue/routing.mjs) drives both
+- [Routing configuration](packages/compiler-vue/src/routing.ts) drives both
   Vite's `vue-router/auto-routes` and the standalone Go generator. Builds and
   `npm run typecheck` generate route types in `dist/typed-router.d.ts`.
   `npm run check:generated` checks for stale Go files without writing output.
-- The [compiler](packages/compiler-vue/router.mjs) uses Vue Router's matcher
+- The [compiler](packages/compiler-vue/src/router.ts) uses Vue Router's matcher
   at build time for route ranking and path expressions. The [generated Go table](apps/playground/dist-go/router.go)
   compiles these expressions once at startup. Requests run entirely in Go.
   Matching is case-sensitive and strict about trailing slashes.
@@ -204,7 +216,7 @@ parameters. This example redirects unrecognized progress sections.
 
 ```ts
 // src/middleware/validateProgress.go.ts
-import { defineRouteMiddleware } from '@vue-go/runtime/router'
+import { defineRouteMiddleware } from '@go-ssr/runtime/router'
 
 export default defineRouteMiddleware(async (to) => {
   const shelf = to.params.shelf
@@ -396,8 +408,8 @@ navigation or failed sibling cancels the enclosing task, so the catch block
 rethrows in that case.
 
 ```ts
-import { defineQuery } from '@vue-go/runtime/data'
-import { Routine } from '@vue-go/runtime/async'
+import { defineQuery } from '@go-ssr/runtime/data'
+import { Routine } from '@go-ssr/runtime/async'
 
 export const loadSummary = defineQuery<SummaryQuery, PortfolioSummary>('/api/portfolio/summary')
 export const loadTrend = defineQuery<TrendQuery, Trend>('/api/portfolio/trend')
@@ -432,7 +444,7 @@ export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio |
 
 The `snapshot` helper checks the page, positions and assets, then combines
 the summary, `selectedRange` and nullable chart into a `Portfolio`.
-The [compiler](packages/compiler-vue/setup.mjs) generates a typed Go query,
+The [compiler](packages/compiler-vue/src/setup.ts) generates a typed Go query,
 a path constant and a [native loader](apps/dashboard/dist-go/core/portfolio.ts.go).
 The [HTTP handler](apps/dashboard/platform/http.go) validates the URL and runs the
 [compiled middleware](apps/dashboard/dist-go/middleware/portfolio.global.ts.go)
@@ -450,10 +462,10 @@ Keep secrets out of the response type.
 state even when the chart is missing. Hydration issues no queries. The
 client-only route runs the loader on startup. On page or range changes, including
 through browser history, [usePortfolio](apps/dashboard/src/composables/usePortfolio.client.ts) calls the
-[JS client](packages/runtime/data.mjs) and aborts superseded requests.
+[TypeScript client](packages/runtime/src/data.ts) and aborts superseded requests.
 
 ```ts
-import { Routine } from '@vue-go/runtime/async'
+import { Routine } from '@go-ssr/runtime/async'
 
 const root = Routine.createContext()
 const state = await Routine.run(root, loadDashboard, { page: 'Watchlist', range: '1M' })
@@ -508,7 +520,7 @@ loader. A setup result cannot be `undefined` or an unnamed object spread.
   `encoding/json` in a separate JSON script. See the [render wrapper](apps/dashboard/platform/render/render.go)
   and [HTTP handler](apps/dashboard/platform/http.go).
 - In [browser startup](apps/dashboard/platform/entry-client.ts), use
-  `provideSetup(app, initial)` from `@vue-go/runtime/setup` before mounting.
+  `provideSetup(app, initial)` from `@go-ssr/runtime/setup` before mounting.
   An async instance claims its own values once. A later mount runs the JS
   loader. Unmounting cancels its request automatically. The runtime handles
   this cancellation without triggering a fallback or reporting an app error.
@@ -564,7 +576,7 @@ module. Each call receives the active context automatically. The following
 example performs two dependent GETs in order.
 
 ```ts
-import { defineQuery } from '@vue-go/runtime/data'
+import { defineQuery } from '@go-ssr/runtime/data'
 
 export type Input = { key: string }
 export type Item = { name: string }
@@ -582,7 +594,7 @@ export async function resolveName(key: string): Promise<string> {
 - Start a loader from browser code with `Routine.run(root, loader, ...args)`.
   Call `root.cancel()` on navigation or unmount. To inherit an existing abort
   signal, use `Routine.createContext({ signal })`. Each root owns its cancellation.
-  The [Vite plugin](packages/compiler-vue/vite.mjs) rewrites both browser and
+  The [Vite plugin](packages/compiler-vue/src/vite.ts) rewrites both browser and
   Node builds. Direct calls to compiled loaders and passing an untransformed
   function to `Routine.run` fail. Plain browser queries still accept an explicit
   `AbortSignal` as their second argument.
@@ -603,7 +615,7 @@ export async function resolveName(key: string): Promise<string> {
   inside loaders.
 
 The [shared fixture](tests/fixtures/sequential.go.ts) runs in
-[generated Go](packages/compiler-vue/loaders.test.mjs) and
+[generated Go](packages/compiler-vue/tests/loaders.test.ts) and
 [both Vite builds](apps/playground/platform/boundaries.test.mjs).
 
 ### Parallel loaders
@@ -613,7 +625,7 @@ Use `await Routine.parallel(...)` when operations are independent. Using
 The loader needs the primary item. It can still render if the related lookup fails.
 
 ```ts
-import { Routine } from '@vue-go/runtime/async'
+import { Routine } from '@go-ssr/runtime/async'
 
 export type Details = { primary: Item, related: Item | null }
 
@@ -640,7 +652,7 @@ A task that ignores cancellation can hold the group open indefinitely.
 
 The [Go runtime](go/routine/parallel.go) uses `errgroup.WithContext`. Each
 generated callback writes one field of a typed Go struct. The
-[JS runtime](packages/runtime/async.mjs) uses a child abort signal and returns
+[JS runtime](packages/runtime/src/async.ts) uses a child abort signal and returns
 the keys in declaration order. Both close the child scope on success or
 failure. A group failure leaves its parent available for recovery. Cancelling
 the parent cancels nested groups and prevents a successful fallback.
@@ -666,7 +678,7 @@ deadline. This example retries a timed-out lookup once. Cancelling the parent
 during the delay prevents the retry.
 
 ```ts
-import { Routine } from '@vue-go/runtime/async'
+import { Routine } from '@go-ssr/runtime/async'
 
 export async function readWithRetry(key: string): Promise<Item> {
   try {
@@ -694,7 +706,7 @@ export async function readWithRetry(key: string): Promise<Item> {
   lets siblings continue.
 - Cancellation is cooperative. Blocking code can delay the timer or cleanup.
   [Go](go/routine/time.go) uses `context.WithTimeout` in the current goroutine.
-  [JS](packages/runtime/async.mjs) aborts the child signal with `TimeoutError`.
+  [JS](packages/runtime/src/async.ts) aborts the child signal with `TimeoutError`.
   Both runtimes release timers when the operation exits.
 
 The [timer fixture](tests/fixtures/timers.go.ts) exercises the same loaders
@@ -707,7 +719,7 @@ Tasks can read the same records and arrays. Shared code cannot write to
 them, even through a local alias, helper parameter, or nested reference
 retained by a spread. This rule also applies to sequential code because
 the same helper can run in multiple tasks. TypeScript `readonly` is optional.
-The [source checks](packages/compiler-vue/safety.mjs) inspect every shared
+The [source checks](packages/compiler-vue/src/safety.ts) inspect every shared
 helper before code generation, including helpers unused by the current page.
 The compiler then checks calls against supported signatures.
 
@@ -754,7 +766,7 @@ await another loader or rethrow the original error. For example, an optional
 lookup can recover from a timeout and propagate other failures.
 
 ```ts
-import { Routine } from '@vue-go/runtime/async'
+import { Routine } from '@go-ssr/runtime/async'
 
 export async function optionalItem(key: string): Promise<Item | null> {
   try {
@@ -796,7 +808,7 @@ trace the order in generated Go and both Vite targets.
 ### Native Vuetify subset
 
 Use explicit named imports from `vuetify/components` in an unscoped `.go.vue`
-file. The [compiler](packages/compiler-vue/vuetify.mjs) selects the matching
+file. The [compiler](packages/compiler-vue/src/vuetify.ts) selects the matching
 [Go renderer](go/vuetify/render.go) for the default light, left-to-right
 theme of [Vuetify 4.4.1](https://github.com/vuetifyjs/vuetify/tree/v4.4.1/packages/vuetify/src/components).
 Use a default slot, optional `class` and an HTML wrapper for inherited attributes.
@@ -825,12 +837,12 @@ DASHBOARD_BROWSER=webkit npm run test:dashboard
 ## Compiling setup and templates
 
 1. [generate.mjs](apps/playground/platform/generate.mjs) registers `*.go.vue` components and
-   `*.go.ts` modules. The [setup pass](packages/compiler-vue/setup.mjs) reads type
+   `*.go.ts` modules. The [setup pass](packages/compiler-vue/src/setup.ts) reads type
    declarations, imports and pure functions. It generates Go structs with JSON tags
    and per-render locals. [render.go](apps/playground/platform/render/render.go) allocates
    the output buffer and passes the request data to the generated root component.
 2. At build time Vue compiles each template to its SSR render function. The
-   [generator](packages/compiler-vue/index.mjs) parses that function as an AST,
+   [generator](packages/compiler-vue/src/index.ts) parses that function as an AST,
    translates supported operations into Go and [links and formats each file](packages/compiler-vue/gofiles/main.go). Vue controls whitespace,
    escaping of static text, fragment markers and conditional comments. Keep Vue's
    compiler and runtime pinned together because the generator depends on the
@@ -879,7 +891,7 @@ Regular TypeScript files and browser handlers can use JavaScript APIs and Vite t
   `await`, follow the [async setup rules](#async-component-setup).
   An immediate watcher may initialize an empty ref as described below.
   Run `npm run typecheck` for Vue's full type checks and `npm run test:compiler`
-  for [executable setup tests and rejection cases](packages/compiler-vue/setup.test.mjs).
+  for [executable setup tests and rejection cases](packages/compiler-vue/tests/setup.test.ts).
 
 ### Pinia stores
 
@@ -936,7 +948,7 @@ const counter = useCounterStore()
 </template>
 ```
 
-The [compiler](packages/compiler-vue/pinia.mjs) generates a typed
+The [compiler](packages/compiler-vue/src/pinia.ts) generates a typed
 [Go store](apps/playground/dist-go/stores/counter.ts.go) with a call to the
 [Pinia runtime](go/pinia/pinia.go). The render buffer owns one root. Multiple
 components share a store within that render. Concurrent requests have
@@ -968,7 +980,7 @@ checks for an existing snapshot before starting the loader. Even a partial
 snapshot with a missing chart contains positions.
 
 ```ts
-import { defineRouteMiddleware } from '@vue-go/runtime/router'
+import { defineRouteMiddleware } from '@go-ssr/runtime/router'
 import { usePortfolioStore } from '../stores/portfolio.go'
 
 export default defineRouteMiddleware(async (to, from) => {
@@ -1012,8 +1024,8 @@ in `*.go.ts` or `<script setup>` in `*.go.vue`. This compile-time macro needs
 no import. Vite unwraps the callback without running it. The function keeps
 its parameter and return types. Go and the Node reference build omit the
 entire declaration and its exclusive imports.
-Both apps include [the macro declaration](packages/runtime/macros.d.ts)
-through `@vue-go/runtime/macros` in `tsconfig.json`.
+Both apps include [the macro declaration](packages/runtime/src/macros.ts)
+through `@go-ssr/runtime/macros` in `tsconfig.json`.
 
 ```vue
 <script setup lang="ts">
@@ -1047,7 +1059,7 @@ const increment = $clientOnly(() => {
   expression to `$clientOnly`. Async callbacks work too. Use a separate
   top-level `const` for each handler, or declare it inside a
   [Pinia Setup Store](#pinia-stores). Unwrapped functions follow the shared
-  rules. The [compiler](packages/compiler-vue/browser.mjs) rejects shared
+  rules. The [compiler](packages/compiler-vue/src/browser.ts) rejects shared
   access such as `template → total → increment`. It also rejects trailing
   `$` names and standalone `$clientOnly()` calls.
 - **Events use plain names.** In shared and client-only Vue components,
@@ -1223,9 +1235,9 @@ guard `category.name`, or use `category?.name` inside a hidden element.
 
 ### Deterministic formatting
 
-Import named helpers from `@vue-go/runtime/format` in setup or a registered
-shared module. These [JavaScript functions](packages/runtime/format.mjs) have
-[native Go implementations](go/ssr/format.go) and [cross-runtime tests](packages/compiler-vue/format.test.mjs).
+Import named helpers from `@go-ssr/runtime/format` in setup or a registered
+shared module. These [JavaScript functions](packages/runtime/src/format.ts) have
+[native Go implementations](go/ssr/format.go) and [cross-runtime tests](packages/compiler-vue/tests/format.test.ts).
 
 | Call | Contract |
 | --- | --- |
@@ -1257,7 +1269,7 @@ Register each SSR input in [generate.mjs](apps/playground/platform/generate.mjs)
 Use plain TypeScript for platform code such as [app.ts](apps/playground/platform/app.ts).
 
 Both the native compiler and the
-[Vite plugin](packages/compiler-vue/boundaries.mjs) check imports. Re-exports,
+[Vite plugin](packages/compiler-vue/src/boundaries.ts) check imports. Re-exports,
 side effects, type-only imports and literal dynamic imports follow the same
 rules. Move common types into a shared file. Native sources require literal
 module paths and reject `import.meta.glob`. For ordinary files, dynamically
@@ -1274,7 +1286,7 @@ that only runs after mount, write ordinary Vue in a plain `.vue` file. The
 
 ```vue
 <script setup lang="ts">
-import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
+import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
 import PrintList from '../../components/PrintList.vue'
 
 defineProps<{ listTitle: string }>()
@@ -1291,13 +1303,13 @@ defineProps<{ listTitle: string }>()
 ```
 
 - In a shared `.go.vue` file, use a relative default import and render the
-  plain component as a tag in the default slot of the [runtime wrapper](packages/runtime/ClientOnly.go.vue).
+  plain component as a tag in the default slot of the [runtime wrapper](packages/runtime/src/ClientOnly.go.vue).
   A plain component can have its own plain Vue children, browser libraries and
   reactive state. Use the same [emitter binding](#browser-handlers-in-shared-components)
   as in shared components. Plain components need no registration in `generate.mjs`.
-- The [compiler](packages/compiler-vue/browser.mjs) rejects references to that
+- The [compiler](packages/compiler-vue/src/browser.ts) rejects references to that
   component in shared markup, `#fallback`, scripts and event expressions.
-  The [Vite plugin](packages/compiler-vue/vite.mjs) also checks the resolved
+  The [Vite plugin](packages/compiler-vue/src/vite.ts) also checks the resolved
   imports, including platform entry points.
 - Both server builds remove the default slot and its exclusive imports.
   The servers render the fallback or an empty fragment. Vue hydrates that
@@ -1382,7 +1394,7 @@ or `v-model`. A missing optional string renders empty content.
   a declared slot with a string expression in `:name`.
 - Pass data from a child with `<slot name="row" :asset="asset" :index="i"/>`.
   The parent can read `#row="props"` or destructure `#row="{ asset: item, index }"`.
-  The [compiler](packages/compiler-vue/slots.mjs) infers a typed Go callback
+  The [compiler](packages/compiler-vue/src/slots.ts) infers a typed Go callback
   per scoped slot. `<slot v-bind="record" />` also works for a known record.
   `<template v-for="item in items" #[item.symbol]="{ amount }">` can provide
   a callback for each symbol to `<slot :name="item.symbol" :amount="amount" />`.
@@ -1412,10 +1424,10 @@ or `v-model`. A missing optional string renders empty content.
 - [index.go.vue](apps/playground/src/pages/%5Bshelf%5D/index.go.vue) uses typed props, a computed list,
   a nested component, conditional content and a client-side filter. The Go version
   renders the initial unfiltered state. Vue takes over interactivity in the browser.
-- [Compiler tests](packages/compiler-vue/compiler.test.mjs) build and run a separate
+- [Compiler tests](packages/compiler-vue/tests/compiler.test.ts) build and run a separate
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
-- [SSR parity tests](packages/compiler-vue/ssr-parity.test.mjs) compare generated
+- [SSR parity tests](packages/compiler-vue/tests/ssr-parity.test.ts) compare generated
   Go HTML and Teleport targets with Vue 3.5.48 for 359 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](ROADMAP.md#maintaining-the-matrix) to verify

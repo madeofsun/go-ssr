@@ -5,7 +5,7 @@ import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { build } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { compile, vueGoBoundaries } from '@vue-go/compiler-vue'
+import { compile, vueGoBoundaries } from '@go-ssr/compiler-vue'
 
 async function bundle(t, side, files) {
   // Keep the temporary Vite app under the playground so its Vue runtime resolves.
@@ -54,7 +54,7 @@ test('Vite includes shared code and only the matching side of the graph', async 
 
 test('SSR drops the local widget before resolving its import and keeps the fallback', async t => {
   const page = `<script setup lang="ts">
-    import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
+    import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
     import Editor from './Missing.go.vue'
   </script>
   <template><ClientOnly>
@@ -86,7 +86,7 @@ test('plain Vue components and their nested dependencies stay in the ClientOnly 
     'entry-server.ts': "export { default } from './Page.go.vue'",
     'entry-client.ts': "export { default } from './Page.go.vue'",
     'Page.go.vue': `<script setup lang="ts">
-      import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'
+      import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
       import TextEditor from './Editor.vue'
     </script><template><ClientOnly>
       <template #default><div><text-editor/></div></template>
@@ -283,7 +283,7 @@ const timers = readFileSync(new URL('../../../tests/fixtures/timers.go.ts', impo
 
 test('a mutable helper parameter can alias a readonly property accepted by TypeScript', async t => {
   const { default: ts } = await import('typescript')
-  const source = `import { Routine } from '@vue-go/runtime/async'
+  const source = `import { Routine } from '@go-ssr/runtime/async'
 type Row = { readonly title: string }
 type MutableRow = { title: string }
 type Data = { readonly row: Row }
@@ -330,7 +330,7 @@ export async function inspect(data: Data) {
 
 async function buildLoaders(t, side, module = sequential) {
   const source = await bundle(t, side, {
-    [`entry-${side}.ts`]: `export { Routine } from '@vue-go/runtime/async'
+    [`entry-${side}.ts`]: `export { Routine } from '@go-ssr/runtime/async'
       export * from './load.go'`,
     'load.go.ts': module,
   })
@@ -353,7 +353,7 @@ test('$clientOnly preserves parameter and return types and never runs a handler 
   const file = join(dir, 'handlers.go.ts')
   writeFileSync(
     file,
-    '/// <reference types="@vue-go/runtime/macros" />\n' +
+    '/// <reference types="@go-ssr/runtime/macros" />\n' +
       handlers +
       `
     const total: number = increment(2).total
@@ -720,7 +720,7 @@ for (const side of ['server', 'client']) {
       [`entry-${side}.ts`]: `import { createPinia } from 'pinia'
         import { useCounterStore } from './stores/count.go'
         export function create() { return useCounterStore(createPinia()) }`,
-      'core/load.go.ts': `import { Routine } from '@vue-go/runtime/async'
+      'core/load.go.ts': `import { Routine } from '@go-ssr/runtime/async'
         export async function twice(n: number): Promise<number> {
           await Routine.sleep(1)
           return n * 2
@@ -757,7 +757,7 @@ for (const side of ['server', 'client']) {
 test('a cancelled navigation never publishes a late Pinia initializer result in the browser', async t => {
   const code = await bundle(t, 'client', {
     'entry-client.ts': `import { createPinia } from 'pinia'
-      import { Routine } from '@vue-go/runtime/async'
+      import { Routine } from '@go-ssr/runtime/async'
       import rule from './middleware/load.go'
       import { useCounter } from './stores/count.go'
       const pinia = createPinia()
@@ -765,13 +765,13 @@ test('a cancelled navigation never publishes a late Pinia initializer result in 
       export const store = useCounter(pinia)
       export const start = () => Routine.run(ctx, rule)
       export const cancel = ctx.cancel`,
-    'middleware/load.go.ts': `import { defineRouteMiddleware } from '@vue-go/runtime/router'
+    'middleware/load.go.ts': `import { defineRouteMiddleware } from '@go-ssr/runtime/router'
       import { useCounter } from '../stores/count.go'
       export default defineRouteMiddleware(async () => {
         const counter = useCounter()
         return await counter.initialize()
       })`,
-    'core/load.go.ts': `import { Routine } from '@vue-go/runtime/async'
+    'core/load.go.ts': `import { Routine } from '@go-ssr/runtime/async'
       export async function load() {
         await Routine.sleep(10)
         return 42

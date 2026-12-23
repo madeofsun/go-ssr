@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import VueRouter from 'vue-router/vite'
-import { routing } from '@vue-go/compiler-vue/routing'
-import { vueGoBoundaries } from '@vue-go/compiler-vue'
+import { routing } from '@go-ssr/compiler-vue/routing'
+import { vueGoBoundaries } from '@go-ssr/compiler-vue'
 
 const boundaries = vueGoBoundaries()
 

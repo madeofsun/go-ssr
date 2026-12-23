@@ -3,24 +3,27 @@
   "private": true,
   "packageManager": "pnpm@10.18.3",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=26"
   },
   "scripts": {
+    "build:packages": "tsc -b packages",
+    "dev:packages": "tsc -b packages --watch",
+    "prepare": "tsc -b packages",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt --write",
     "fmt:check": "oxfmt --check",
-    "generate": "node apps/playground/platform/generate.mjs",
-    "check:generated": "node apps/playground/platform/generate.mjs --check",
+    "generate": "tsc -b packages && node --enable-source-maps apps/playground/platform/generate.mjs",
+    "check:generated": "tsc -b packages && node --enable-source-maps apps/playground/platform/generate.mjs --check",
     "build": "npm --prefix apps/playground run build",
     "typecheck": "npm --prefix apps/playground run typecheck",
     "preview": "node apps/playground/platform/preview.mjs",
     "build:go": "npm run generate && npm --prefix apps/playground run build:client && go build -tags playground -o dist/playground ./apps/playground/platform",
     "preview:go": "./dist/playground",
     "test:go": "go test ./...",
-    "test:compiler": "node --test packages/compiler-vue/*.test.mjs apps/playground/platform/*.test.mjs",
-    "test:parity": "node --test packages/compiler-vue/ssr-parity.test.mjs",
-    "check:upstream": "node packages/compiler-vue/upstream.mjs",
+    "test:compiler": "tsc -b packages && node --enable-source-maps --test packages/compiler-vue/tests/*.test.ts apps/playground/platform/*.test.mjs",
+    "test:parity": "tsc -b packages && node --enable-source-maps --test packages/compiler-vue/tests/ssr-parity.test.ts",
+    "check:upstream": "tsc -b packages && node --enable-source-maps packages/compiler-vue/dist/upstream.js",
     "test": "npm run typecheck && npm run test:compiler && npm run check:generated && npm run test:go && npm run build:go && npm --prefix apps/playground run build:server && node --test tests/*.test.mjs && npm run test:dashboard",
     "bench": "npm run generate && npm run build && go test -run ^$ -bench BenchmarkRender ./apps/playground/platform/render && NODE_ENV=production node tests/bench.mjs",
     "bench:rps": "npm run generate && npm run build && go build -o dist/rps ./tests/rps && NODE_ENV=production node tests/rps/bench.mjs",
@@ -35,8 +38,10 @@
     "preview:portfolio": "./dist/portfolio-service"
   },
   "devDependencies": {
+    "@go-ssr/runtime": "workspace:*",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
-    "playwright": "^1.56.1"
+    "playwright": "^1.56.1",
+    "typescript": "6.0.3"
   }
 }

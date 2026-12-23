@@ -1,6 +1,6 @@
-import { Routine as Task } from '@vue-go/runtime/async'
-import { defineQuery } from '@vue-go/runtime/data'
-import { formatUTC as mark } from '@vue-go/runtime/format'
+import { Routine as Task } from '@go-ssr/runtime/async'
+import { defineQuery } from '@go-ssr/runtime/data'
+import { formatUTC as mark } from '@go-ssr/runtime/format'
 
 export type TimerKey = {
   key: string

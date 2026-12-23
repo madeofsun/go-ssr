@@ -1,4 +1,4 @@
-import { defineRouteMiddleware } from '@vue-go/runtime/router'
+import { defineRouteMiddleware } from '@go-ssr/runtime/router'
 import { usePortfolioStore } from '../stores/portfolio.go'
 
 export default defineRouteMiddleware(async (to, from) => {

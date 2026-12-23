@@ -9,7 +9,7 @@
   },
   "overrides": [
     {
-      "files": ["packages/compiler-vue/**/*.mjs"],
+      "files": ["packages/compiler-vue/**/*.ts"],
       "rules": {
         "vue/prefer-import-from-vue": "off"
       }

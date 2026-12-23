@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { formatFixed } from '@vue-go/runtime/format'
+import { formatFixed } from '@go-ssr/runtime/format'
 import { VAvatar } from 'vuetify/components'
 import WeeklyNote from './WeeklyNote.go.vue'
 import ScenarioNote from './ScenarioNote.go.vue'

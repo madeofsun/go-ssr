@@ -1,5 +1,5 @@
-import { defineQuery } from '@vue-go/runtime/data'
-import { Routine as Task } from '@vue-go/runtime/async'
+import { defineQuery } from '@go-ssr/runtime/data'
+import { Routine as Task } from '@go-ssr/runtime/async'
 
 export type Input = {
   key: string

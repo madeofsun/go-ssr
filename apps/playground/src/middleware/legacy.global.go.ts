@@ -1,4 +1,4 @@
-import { defineRouteMiddleware } from '@vue-go/runtime/router'
+import { defineRouteMiddleware } from '@go-ssr/runtime/router'
 
 export default defineRouteMiddleware(async to => {
   if (to.path === '/library') return '/reading'

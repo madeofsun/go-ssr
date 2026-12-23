@@ -1,5 +1,5 @@
 import { onScopeDispose, type Ref } from 'vue'
-import { Routine, type RoutineController } from '@vue-go/runtime/async'
+import { Routine, type RoutineController } from '@go-ssr/runtime/async'
 import {
   loadDashboard,
   loadPerformance,

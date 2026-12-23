@@ -1,0 +1,722 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { compile } from '@go-ssr/compiler-vue'
+
+function generate(script, template = '<div/>', modules = {}) {
+  const source = `<script setup lang="ts">\n${script}\n</script><template>${template}</template>`
+  return compile({ packageName: 'main', modules, components: { List: { filename: 'List.go.vue', source } } })
+}
+
+function render(t, go, calls, extraImports = '') {
+  const dir = mkdtempSync(join(tmpdir(), 'vue-setup-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'main.go')
+  const generated = join(dir, 'list.go')
+  writeFileSync(generated, go)
+  writeFileSync(
+    file,
+    `package main
+    import "fmt"
+    import "vue-go-ssr/go/ssr"
+    ${extraImports}
+    func main() {
+      var out ssr.Buffer
+      ${calls}
+      fmt.Print(out.String())
+    }`,
+  )
+  return execFileSync('go', ['run', file, generated], { encoding: 'utf8' })
+}
+
+test('setup values are per render, refs unwrap in templates and computed values can depend on each other', t => {
+  const go = generate(
+    `
+    import { ref, computed } from 'vue'
+    type Props = { readonly heading: string; readonly amount: number }
+    const input = defineProps<Props>()
+    const multiplier = ref<number>(2)
+    const total = computed(() => input.amount * multiplier.value)
+    const format = (amount: number) => \`Total: \${amount}\`
+    const label = computed(() => format(total.value))
+    function title(prefix: string): string { return prefix + input.heading }
+  `,
+    '<p>{{ title("List ") }} / {{ label }} / {{ multiplier }}</p>',
+  )
+  assert.equal(
+    render(
+      t,
+      go,
+      `
+    renderList(&out, &ListProps{Heading: "<one>", Amount: 1.25})
+    renderList(&out, &ListProps{Heading: "two", Amount: 0})
+  `,
+    ),
+    '<p>List &lt;one&gt; / Total: 2.5 / 2</p><p>List two / Total: 0 / 2</p>',
+  )
+})
+
+test('typed ref arrays initialize checkbox groups and multi-selects', t => {
+  const go = generate(
+    `
+    import { ref } from 'vue'
+    const empty = ref<string[]>([])
+    const selected = ref([1, 3])
+  `,
+    `<div><input type="checkbox" v-model="empty" value="other"><select multiple v-model="selected"><option value="1"/><option value="2"/></select></div>`,
+  )
+  assert.equal(
+    render(t, go, 'renderList(&out)'),
+    '<div><input type="checkbox" value="other"><select multiple><option value="1" selected></option><option value="2"></option></select></div>',
+  )
+})
+
+test('imported helper filters only when enabled and leaves the input unchanged', t => {
+  const go = generate(
+    `
+    import { ref as makeRef, computed } from 'vue'
+    import { select as visible, type Data } from './items.go'
+    const props = defineProps<Data>()
+    const active = makeRef(props.onlyActive)
+    const rows = computed(() => visible(props.entries, active.value))
+  `,
+    '<ul><li v-for="row in rows">{{ row.title }}</li></ul>',
+    {
+      'items.go.ts': `
+      export type Entry = { readonly title: string; readonly active: boolean }
+      export type Data = { readonly entries: readonly Entry[]; readonly onlyActive: boolean }
+      export const select = (items: readonly Entry[], enabled: boolean): readonly Entry[] => {
+        if (!enabled) return items
+        return items.filter(item => item.active)
+      }`,
+    },
+  )
+  assert.equal(
+    render(
+      t,
+      go,
+      `
+    items := []Entry{{"a", false}, {"b", true}}
+    renderList(&out, &Data{items, true})
+    renderList(&out, &Data{items, false})
+  `,
+    ),
+    '<ul><!--[--><li>b</li><!--]--></ul><ul><!--[--><li>a</li><li>b</li><!--]--></ul>',
+  )
+})
+
+test('shared early returns and inferred const guards narrow only the tested value', t => {
+  const go = generate(
+    `
+    import { score, type Book } from './books.go'
+    import { computed } from 'vue'
+    const props = defineProps<{ readonly book: Book }>()
+    const present = props.book.rating !== undefined
+    const missing = !present
+    const next = missing ? -1 : props.book.rating + 1
+    const author = computed(() => {
+      const name = props.book.author
+      if (name === undefined) return "unknown"
+      return name + "!"
+    })
+  `,
+    '<p>{{ score(book) }} / {{ next }} / {{ author }}</p>',
+    {
+      'books.go.ts': `
+      export type Book = { readonly rating?: number; readonly author?: string }
+      export function score(book: Book): number {
+        const hasRating = book.rating !== undefined
+        if (!hasRating) return -1
+        return book.rating * 2
+      }`,
+    },
+  )
+  assert.doesNotMatch(go, /ssr\.Coalesce/)
+  assert.equal(
+    render(
+      t,
+      go,
+      `
+    renderList(&out, &ListProps{Book: &Book{}})
+    renderList(&out, &ListProps{Book: &Book{Rating: ssr.Some(0.0), Author: ssr.Some("")}})
+  `,
+    ),
+    '<p>-1 / -1 / unknown</p><p>0 / 1 / !</p>',
+  )
+})
+
+test('a stable local can guard a call result, including nested fields and false values', t => {
+  const go = generate(
+    `
+    type Item = { readonly label?: string; readonly active?: boolean }
+    const props = defineProps<{ current: Item | null }>()
+    function currentItem(): Item | null { return props.current }
+    function show(): string {
+      const item = currentItem()
+      if (!item || item.label === undefined || item.active === undefined) return "missing"
+      return item.active ? item.label : item.label + " (off)"
+    }
+  `,
+    '<p>{{ show() }}</p>',
+  )
+  assert.equal(
+    render(
+      t,
+      go,
+      `
+    renderList(&out, &ListProps{})
+    renderList(&out, &ListProps{Current: &ListItem{}})
+    renderList(&out, &ListProps{Current: &ListItem{Label: ssr.Some("x"), Active: ssr.Some(false)}})
+  `,
+    ),
+    '<p>missing</p><p>missing</p><p>x (off)</p>',
+  )
+})
+
+test('narrowing follows loop bindings and filter parameters, including nested optional fields', t => {
+  const go = generate(
+    `
+    type Item = { name?: string }
+    const props = defineProps<{ items: Item[] }>()
+    const named = props.items.filter(item => item.name !== undefined && item.name.length > 0)
+  `,
+    '<div><template v-for="item in named"><b v-if="item.name !== undefined">{{ item.name.length }}</b></template></div>',
+  )
+  assert.equal(
+    render(
+      t,
+      go,
+      `
+    renderList(&out, &ListProps{Items: []ListItem{{}, {Name: ssr.Some("")}, {Name: ssr.Some("🌍")}}})
+  `,
+    ),
+    '<div><!--[--><!--[--><b>2</b><!--]--><!--]--></div>',
+  )
+})
+
+const guardSetup = `
+  type Item = { name: string; label?: string }
+  const props = defineProps<{ item?: Item; items: Item[]; score?: number; enabled: boolean }>()
+  function getItem(): Item | undefined { return props.item }
+`
+
+for (const [template, failure] of [
+  ['<p v-show="item !== undefined">{{ item.name }}</p>', /Unknown field/],
+  ['<p v-if="!item">{{ item.name }}</p>', /Unknown field/],
+  ['<p v-if="item"/><p>{{ item.name }}</p>', /Unknown field/],
+  ['<p v-if="item || enabled">{{ item.name }}</p>', /Unknown field/],
+  ['<p v-if="!item && enabled"/><p v-else>{{ item.name }}</p>', /Unknown field/],
+  ['<p v-if="getItem()">{{ getItem().name }}</p>', /Unknown field/],
+  ['<p>{{ item!.name }}</p>', /non-null assertion/],
+  ['<p v-if="score">{{ score }}</p>', /Expected bool/],
+  ['<p>{{ item && item.name.length > 0 }}</p>', /Expected bool/],
+  [
+    '<p v-if="item && item.label !== undefined"><b v-for="item in items">{{ item.label.length }}</b></p>',
+    /Unknown field/,
+  ],
+]) {
+  test(`reject unsafe guard: ${template}`, () => {
+    assert.throws(() => generate(guardSetup, template), failure)
+  })
+}
+
+test('reject assertions, mutation and conditions on a different binding', () => {
+  assert.throws(() => generate(guardSetup + 'const name = props.item!.name'), /non-null assertion/)
+  assert.throws(
+    () => generate(guardSetup + 'function change(item: Item) { item.label = ""; return item.name }'),
+    /Shared data is read-only/,
+  )
+  assert.throws(
+    () =>
+      generate(
+        guardSetup +
+          `
+    const item = props.item
+    const hasItem = item !== undefined
+    function name(item: Item | undefined) { return hasItem ? item.name : "" }
+  `,
+      ),
+    /Unknown field/,
+  )
+})
+
+test('computed getters skip unused branches and cache per render across setup and template reads', t => {
+  const go = generate(
+    `
+    import { computed } from 'vue'
+    const props = defineProps<{ enabled: boolean; count: number }>()
+    function calculate() { return props.count }
+    const amount = computed(() => calculate())
+    const double = computed(() => amount.value + amount.value)
+  `,
+    '<p v-if="enabled">{{ amount }} / {{ double }} / {{ amount }}</p>',
+  )
+  // Instrument the generated helper because shared TS has no side effects.
+  const measured = go.replace('vCalculate := func() float64 {', 'vCalculate := func() float64 { calls++;')
+  assert.notEqual(measured, go)
+  assert.equal(
+    render(
+      t,
+      measured + '\nvar calls int\n',
+      `
+    renderList(&out, &ListProps{})
+    if calls != 0 { panic("hidden computation ran") }
+    renderList(&out, &ListProps{Enabled:true, Count:0})
+    renderList(&out, &ListProps{Enabled:true, Count:2})
+    if calls != 2 { panic("expected one calculation per visible render") }
+  `,
+    ),
+    '<!----><p>0 / 0 / 0</p><p>2 / 4 / 2</p>',
+  )
+})
+
+test('immediate watchers initialize typed empty refs in setup order', t => {
+  const go = generate(
+    `
+    import { computed, watch as observe, ref } from 'vue'
+    const props = defineProps<{ label: string }>()
+    const name = ref<string>()
+    observe(() => props.label, value => { name.value = value + "!" }, { immediate: true })
+    const label = computed(() => name.value ?? "fallback")
+    const size = ref<number | undefined>(undefined)
+    observe(label, v => size.value = v.length, { immediate: true })
+    const copy = ref<number>()
+    observe(size, v => { copy.value = v }, { immediate: true })
+  `,
+    '<p>{{ name }} {{ label }} {{ copy }}</p>',
+  )
+  assert.equal(
+    render(
+      t,
+      go,
+      `
+    renderList(&out, &ListProps{Label:"Hi"})
+    renderList(&out, &ListProps{Label:""})
+  `,
+    ),
+    '<p>Hi! Hi! 3</p><p>! ! 1</p>',
+  )
+})
+
+test('object and list spread construct independent values, including component props and shared helpers', t => {
+  const go = generate(
+    `
+    import { insert, type Book } from './books.go'
+    const props = defineProps<{ book: Book; list: Book[] }>()
+    const copy = { ...props.book, title: "New" }
+    const more = { ...copy, count: props.list.length }
+    const rows = insert(props.list, copy)
+  `,
+    '<p>{{ book.title }} {{ more.title }} {{ more.count }}</p><i v-for="row in rows">{{ row.title }}</i>',
+    {
+      'books.go.ts': `
+      export type Book = { title: string; author?: string }
+      export function insert(books: Book[], book: Book): Book[] {
+        return [...books, book, { ...book, title: "Last" }]
+      }`,
+    },
+  )
+  assert.equal(
+    render(
+      t,
+      go,
+      `
+    input := []Book{{Title:"Old"},{Title:"untouched"},{Title:"untouched"}}
+    renderList(&out, &ListProps{Book:&input[0], List:input[:1]})
+    copied := sharedInsert(input[:1], &input[0])
+    copied[0].Title = "changed"
+    if input[0].Title != "Old" || input[1].Title != "untouched" { panic("aliased backing storage") }
+  `,
+    ),
+    '<!--[--><p>Old New 1</p><!--[--><i>Old</i><i>New</i><i>Last</i><!--]--><!--]-->',
+  )
+})
+
+test('record type aliases emit the same Go as existing interface inputs', () => {
+  const props = 'defineProps<Props>()'
+  const fields = '{ readonly title: string; count?: number }'
+  assert.equal(generate(`type Props = ${fields}\n${props}`), generate(`interface Props ${fields}\n${props}`))
+})
+
+test('native record aliases require a non-generic object literal', () => {
+  assert.throws(() => generate('type Row<T> = { value: T }'), /generics are unsupported/)
+  assert.throws(
+    () => generate('', '<div/>', { 'model.go.ts': 'export type Row = string' }),
+    /model\.go\.ts:1:8: Use an object type literal/,
+  )
+})
+
+test('reject index signatures even when v-bind could expand some named fields', () => {
+  assert.throws(
+    () =>
+      generate(
+        `type Options = {
+    title: string
+    [key: string]: unknown
+  }
+  defineProps<{ options: Options }>()`,
+        '<p v-bind="options"/>',
+      ),
+    /List\.go\.vue:4:5: Dynamic index signatures are unsupported/,
+  )
+})
+
+test('reject index signatures in shared modules and inline props at the signature location', () => {
+  assert.throws(
+    () =>
+      generate('', '<div/>', {
+        'options.go.ts': 'export type Options = {\n  [key: string]: unknown\n}',
+      }),
+    /options\.go\.ts:2:3: Dynamic index signatures are unsupported/,
+  )
+  assert.throws(
+    () => generate('defineProps<{\n  [index: number]: string\n}>()'),
+    /List\.go\.vue:3:3: Dynamic index signatures are unsupported/,
+  )
+})
+
+for (const [source, failure] of [
+  ['type A = { x?: number }; const p = defineProps<A>(); const v = { x: 1, ...p }', /Optional spread field x/],
+  ['const p = defineProps<{ rows?: string[] }>(); const v = [...p.rows]', /present array/],
+  ['const p = defineProps<{ title: string }>(); const v = [...p.title]', /present array/],
+  ['const v = [...[1], "x"]', /Expected float64/],
+  ['const v = { ["title"]: 1 }', /static record fields/],
+  ['const v = [1,,2]', /Sparse arrays/],
+  ['const v = { ...[1] }', /present record/],
+]) {
+  test('reject unsafe spread: ' + source, () => assert.throws(() => generate(source), failure))
+}
+
+for (const [body, failure] of [
+  ['watch(source, v => target.value = v)', /immediate/],
+  ['watch(source, async v => target.value = v, { immediate:true })', /synchronous/],
+  ['watch(source, v => { target.value = v; target.value = 2 }, { immediate:true })', /assign one ref/],
+  ['watch(source, v => target.value = target.value ?? v, { immediate:true })', /own target/],
+  ['const stale = target.value; watch(source, v => target.value = v, { immediate:true })', /unread/],
+  ['watch(source, v => source.value = v, { immediate:true })', /unread/],
+]) {
+  test('reject unsafe watcher: ' + body, () =>
+    assert.throws(
+      () =>
+        generate(`
+    import { watch, ref } from 'vue'
+    const source = ref(1)
+    const target = ref<number>()
+    ${body}`),
+      failure,
+    ),
+  )
+}
+
+test('a local parameter shadows the global undefined value', t => {
+  const go = generate(
+    `
+    function label(undefined: string | undefined) { return undefined ?? "fallback" }
+  `,
+    '<p>{{ label("known") }} {{ label(undefined) }}</p>',
+  )
+  assert.equal(render(t, go, 'renderList(&out)'), '<p>known fallback</p>')
+})
+
+test('typed nullish initializers and paired formatters work in setup and shared functions', t => {
+  const go = generate(
+    `
+    import { ref } from 'vue'
+    import { formatUTC as utc } from '@go-ssr/runtime/format'
+    import { price } from './prices.go'
+    const discount = ref<number | undefined>(undefined)
+    const expired: boolean | undefined = undefined
+    const when = utc(0)
+  `,
+    '<p>{{ when }} {{ price(discount) }} {{ expired === undefined }} {{ price(1.25) }}</p>',
+    {
+      'prices.go.ts': `
+      import { formatFixed } from '@go-ssr/runtime/format'
+      export function price(n: number | undefined): string {
+        return formatFixed(n ?? 0, 1)
+      }`,
+    },
+  )
+  assert.equal(render(t, go, 'renderList(&out)'), '<p>1970-01-01T00:00:00.000Z 0.0 true 1.3</p>')
+})
+
+test('scalar records are plain Go structs with fresh decoding at the boundary', t => {
+  const go = generate(
+    'defineProps<{label:string; count?:number; enabled?:boolean}>()',
+    '<p>{{ label }} {{ count ?? 3 }} {{ enabled ?? false }}</p>',
+  )
+  assert.doesNotMatch(go, /Unmarshal|MarshalJSON|"encoding\/json"|"fmt"|"bytes"/)
+  assert.equal(
+    render(
+      t,
+      go,
+      `
+    var props ListProps
+    for _, input := range []string{\`{"label":"first","count":0,"enabled":true}\`, \`{}\`} {
+      if err := ssr.UnmarshalFresh([]byte(input), &props); err != nil { panic(err) }
+      renderList(&out, &props)
+    }
+  `,
+    ),
+    '<p>first 0 true</p><p> 3 false</p>',
+  )
+})
+
+test('pointers preserve missing, empty and nullable fields across JSON round trips', t => {
+  const go = generate(`
+    type Category = { name: string }
+    defineProps<{
+      category?: Category
+      selected: Category | null
+      books?: readonly Category[]
+      labels?: string[]
+      enabled?: boolean
+      rating?: number
+    }>()
+  `)
+  assert.doesNotMatch(go, /ssr\.(Optional\[|Field|DecodeRecord)|jsonFields/)
+  assert.doesNotMatch(go, /func \(v \*ListCategory\) Unmarshal/)
+  const html = render(
+    t,
+    go,
+    `
+    var props ListProps
+    for _, input := range []string{
+      \`{"category":{"name":"x","private":true},"books":[],"labels":[],"enabled":false,"rating":0}\`,
+      \`{"selected":{"name":"y"},"books":[{"name":"b"}],"labels":["null"]}\`,
+      \`{"category":null,"rating":null,"enabled":null}\`,
+      \`{}\`,
+    } {
+      if err := json.Unmarshal([]byte(input), &props); err != nil { panic(err) }
+      data, err := json.Marshal(props)
+      if err != nil { panic(err) }
+      fmt.Println(string(data))
+    }
+    for _, input := range []string{\`{"books":null}\`, \`{"books":[null]}\`, \`{"labels":[null]}\`} {
+      if json.Unmarshal([]byte(input), &props) == nil { panic(input) }
+    }
+    var books []ListCategory
+    data, err := json.Marshal(ListProps{Books: &books})
+    if err != nil { panic(err) }
+    fmt.Println(string(data))
+  `,
+    'import "encoding/json"',
+  )
+  assert.deepEqual(
+    html
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line)),
+    [
+      { category: { name: 'x' }, selected: null, books: [], labels: [], enabled: false, rating: 0 },
+      { selected: { name: 'y' }, books: [{ name: 'b' }], labels: ['null'] },
+      { selected: null },
+      { selected: null },
+      { selected: null, books: [] },
+    ],
+  )
+})
+
+const widgets = `
+  import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
+  import Editor from './TextEditor.go.vue'
+`
+
+test('ClientOnly compiles just the local fallback, with or without a default slot template', t => {
+  const go = generate(
+    widgets + 'defineProps<{label:string}>()',
+    `
+    <div><ClientOnly>
+      <Editor :value="label.toUpperCase()" @input="save($event)" />
+      <template #fallback><b>{{ label }}</b></template>
+    </ClientOnly><ClientOnly><template #default><Editor /></template></ClientOnly></div>`,
+  )
+  assert.doesNotMatch(go, /Editor|save|toUpperCase/)
+  assert.equal(
+    render(t, go, 'renderList(&out, &ListProps{Label:"a&b"})'),
+    '<div><!--[--><b>a&amp;b</b><!--]--><!--[--><!--]--></div>',
+  )
+})
+
+test('one .go.vue import can render in the fallback and the browser default slot', t => {
+  const go = compile({
+    packageName: 'main',
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">${widgets}</script>
+        <template><ClientOnly>
+          <Editor label="browser"/>
+          <template #fallback><Editor label="server"/></template>
+        </ClientOnly></template>`,
+      },
+      Editor: {
+        filename: 'TextEditor.go.vue',
+        source: `<script setup lang="ts">
+        defineProps<{ label: string }>()
+        const edit = $clientOnly(() => { window.print() })
+      </script><template><button @click="edit">{{ label }}</button></template>`,
+      },
+    },
+  })
+  assert.doesNotMatch(go, /browser|window\.print/)
+  assert.equal(render(t, go, 'renderList(&out)'), '<!--[--><button>server</button><!--]-->')
+})
+
+for (const [html, failure] of [
+  ['<Editor/>', /Expected a registered component import/],
+  [
+    '<ClientOnly><Editor/><template #fallback><Editor/></template></ClientOnly>',
+    /Expected a registered component import/,
+  ],
+  ['<ClientOnly><Editor/><template #other/></ClientOnly>', /#default or #fallback/],
+  ['<ClientOnly><Editor/><template #fallback>{{ missing }}</template></ClientOnly>', /Unknown template binding/],
+  ['<ClientOnly><i/></ClientOnly>', /Expected a registered component import/],
+]) {
+  test(`reject invalid ClientOnly usage ${html}`, () => {
+    assert.throws(() => generate(widgets, html), failure)
+  })
+}
+
+test('native input requires an explicit .go suffix for each kind of source', () => {
+  for (const filename of ['List.vue', 'List.go.ts', 'List.go.vue.bak']) {
+    assert.throws(
+      () =>
+        compile({
+          packageName: 'main',
+          components: {
+            List: { filename, source: '<template><p/></template>' },
+          },
+        }),
+      /Native compilation requires a \*\.go\.vue file/,
+    )
+  }
+
+  for (const file of ['view.ts', 'view.go.vue', 'view.go.js']) {
+    assert.throws(() => generate('', '<div/>', { [file]: '' }), /Native compilation requires a \*\.go\.ts file/)
+  }
+
+  assert.throws(() => generate("import type { Book } from './reading'"), /must use a \*\.go\.ts/)
+  assert.throws(() => generate("import Row from './Row.vue'"), /ClientOnly default slot/)
+})
+
+test('shared records need no wrappers and cannot be mutated through aliases', () => {
+  const props = `type User = { name: string; scores: number[] }
+    const props = defineProps<{ user: User }>()
+    const alias = props.user`
+  assert.match(generate(props, '<p>{{ alias.name }}</p>'), /type ListUser struct/)
+  assert.throws(() => generate(props + '\nalias.name = "changed"'), /Shared data is read-only/)
+  assert.throws(() => generate(props + '\nconst size = alias.scores.push(1)'), /push\(\) can mutate/)
+})
+
+test('native modules and shared setup reject classes but browser handlers can use them', () => {
+  assert.throws(
+    () => generate('', '<div/>', { 'user.go.ts': 'export class User {}' }),
+    /user\.go\.ts:1:8: Classes are forbidden.*record type/,
+  )
+  assert.throws(() => generate('const model = class {}'), /List\.go\.vue:2:15: Classes are forbidden/)
+  assert.doesNotMatch(generate('', '<button @click="() => { class User {} }"/>'), /class User/)
+  assert.throws(() => generate('const created = new Date(0)'), /List\.go\.vue:2:17: Constructor calls are unsupported/)
+})
+
+test('native generation rejects side-only registration and indirect imports with source locations', () => {
+  assert.throws(
+    () => generate('', '<div/>', { 'hidden.server.ts': 'export function x(){return 1}' }),
+    /hidden.server.ts:1:1: Cannot compile a server-only module/,
+  )
+  assert.throws(
+    () => generate('', '<div/>', { 'view.go.ts': "\nexport * from './hidden.client'" }),
+    /view\.go\.ts:2:1: shared code cannot import client-only/,
+  )
+  assert.throws(
+    () => generate('defineProps<{label?:string}>()', '\n  <i>{{ label.length }}</i>'),
+    /List\.go\.vue:4:\d+: Unknown field string\|undefined.length/,
+  )
+  assert.throws(
+    () =>
+      generate(
+        "import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'; const widget='example'",
+        '<ClientOnly :name="widget"/>',
+      ),
+    /ClientOnly takes slots only/,
+  )
+})
+
+for (const [source, error] of [
+  ["import type { Token } from './secret.server'", /cannot import server-only/],
+  ["import Widget from './Widget.client.vue'", /ClientOnly default slot/],
+  ["import { readFile } from 'node:fs'", /cannot import server-only/],
+  ["import { unknown } from '@go-ssr/runtime/format'", /Unknown paired formatting helper/],
+  ['defineProps<{ name: string | number | null }>()', /one base type/],
+  ['defineProps<{ names: string[] | null }>()', /Only objects can be nullable/],
+  ['defineProps<{ names?: string | null }>()', /Only objects can be nullable/],
+  ['type A = { id: string }; defineProps<{ a?: A | null }>()', /optional object or a nullable object/],
+  ['const a: string = null', /Expected string, got null/],
+  ['const a: number | null = undefined', /Only objects can be nullable/],
+  ['const b = Math.random()', /Unsupported expression/],
+  ['const label = (n: number) => n.toLocaleString()', /Unsupported expression/],
+  ['let count = 1', /Shared bindings must be immutable/],
+  ['const n = Date.now()', /Unsupported expression/],
+  ['const mine = defineProps({ title: String })', /type-only defineProps/],
+  ['defineOptions({ inheritAttrs: 1 })', /Only defineOptions/],
+  ["defineOptions({ name: 'Other' })", /Only defineOptions/],
+  ['defineProps<{ value: any }>()', /Unsupported TypeScript type/],
+  ['import { computed } from "vue"; const a = computed(async () => 1)', /synchronous/],
+  ['import { ref } from "vue"; const x = ref(true); x.value = false', /Shared data is read-only/],
+  ['import { ref } from "vue"; const x = ref(true); const y = !x', /Read x.value/],
+  ['import { ref } from "vue"; const x = ref<boolean>("no")', /Expected bool/],
+  ['import { get } from "./unregistered"; const x = get()', /Unsupported import/],
+  ['import { watch } from "vue"; watch(() => 1, () => {})', /immediate: true/],
+  ['function show(x: string) { return x }; const n = show(true)', /Expected string/],
+]) {
+  test(`reject setup: ${source}`, () => {
+    assert.throws(
+      () => generate(source),
+      err => {
+        assert.match(err.message, /^List\.go\.vue:2:\d+:/)
+        assert.match(err.message, error)
+        return true
+      },
+    )
+  })
+}
+
+test('computed component selectors compile both prop contracts without a runtime registry', t => {
+  const component = label => ({
+    filename: label + '.go.vue',
+    source: `<script setup lang="ts">defineProps<{ text: string }>()</script><template><b>${label} {{ text }}</b></template>`,
+  })
+  const build = binding =>
+    compile({
+      packageName: 'main',
+      components: {
+        Pick: {
+          filename: 'Pick.go.vue',
+          source: `<script setup lang="ts">
+      import { computed } from 'vue'
+      import First from './First.go.vue'
+      import Second from './Second.go.vue'
+      const props = defineProps<{ enabled: boolean }>()
+      const view = computed(() => props.enabled ? First : Second)
+    </script><template><component :is="view" ${binding}/></template>`,
+        },
+        First: component('First'),
+        Second: component('Second'),
+      },
+    })
+  assert.throws(() => build(''), /Missing props for First/)
+  assert.equal(
+    render(
+      t,
+      build('text="selected"'),
+      `
+    renderPick(&out, &PickProps{Enabled:true})
+    renderPick(&out, &PickProps{})
+  `,
+    ),
+    '<b>First selected</b><b>Second selected</b>',
+  )
+})

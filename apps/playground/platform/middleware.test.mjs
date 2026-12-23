@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createMemoryHistory, createRouter, isNavigationFailure, NavigationFailureType } from 'vue-router'
-import { compile, vueGoBoundaries } from '@vue-go/compiler-vue'
-import { createNavigationGuard, defineRouteMiddleware } from '@vue-go/runtime/router'
-import { Routine } from '@vue-go/runtime/async'
-import { scanPages } from '@vue-go/compiler-vue/routing'
+import { compile, vueGoBoundaries } from '@go-ssr/compiler-vue'
+import { createNavigationGuard, defineRouteMiddleware } from '@go-ssr/runtime/router'
+import { Routine } from '@go-ssr/runtime/async'
+import { scanPages } from '@go-ssr/compiler-vue/routing'
 
-const declaration = `import { defineRouteMiddleware } from '@vue-go/runtime/router'
-import { Routine } from '@vue-go/runtime/async'
+const declaration = `import { defineRouteMiddleware } from '@go-ssr/runtime/router'
+import { Routine } from '@go-ssr/runtime/async'
 export default defineRouteMiddleware(`
 
 function fixture(t) {
@@ -97,8 +97,8 @@ func main() {
   const js = plugin
     .transform(rule, join(root, 'src/middleware/item.go.ts'))
     .code.replaceAll('import.meta.env.SSR', 'false')
-    .replaceAll('@vue-go/runtime/router', import.meta.resolve('@vue-go/runtime/router'))
-    .replaceAll('@vue-go/runtime/async', import.meta.resolve('@vue-go/runtime/async'))
+    .replaceAll('@go-ssr/runtime/router', import.meta.resolve('@go-ssr/runtime/router'))
+    .replaceAll('@go-ssr/runtime/async', import.meta.resolve('@go-ssr/runtime/async'))
   const module = await import('data:text/javascript,' + encodeURIComponent(js))
   assert.equal(await Routine.run(Routine.createContext(), module.default, { params: { id: 'old' } }), '/books/browser')
 })

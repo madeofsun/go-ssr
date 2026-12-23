@@ -1,22 +1,41 @@
 {
-  "name": "@vue-go/runtime",
+  "name": "@go-ssr/runtime",
   "private": true,
   "type": "module",
   "exports": {
     "./macros": {
-      "types": "./macros.d.ts"
+      "types": "./dist/macros.d.ts"
     },
-    "./router": "./router.mjs",
-    "./async": "./async.mjs",
-    "./setup": "./setup.mjs",
-    "./data": "./data.mjs",
-    "./format": "./format.mjs",
-    "./ClientOnly.go.vue": "./ClientOnly.go.vue"
+    "./router": {
+      "types": "./dist/router.d.ts",
+      "default": "./dist/router.js"
+    },
+    "./async": {
+      "types": "./dist/async.d.ts",
+      "default": "./dist/async.js"
+    },
+    "./setup": {
+      "types": "./dist/setup.d.ts",
+      "default": "./dist/setup.js"
+    },
+    "./data": {
+      "types": "./dist/data.d.ts",
+      "default": "./dist/data.js"
+    },
+    "./format": {
+      "types": "./dist/format.d.ts",
+      "default": "./dist/format.js"
+    },
+    "./ClientOnly.go.vue": "./src/ClientOnly.go.vue"
   },
   "dependencies": {
     "vue": "3.5.48"
   },
   "devDependencies": {
     "typescript": "6.0.3"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "tsc -b --watch"
   }
 }

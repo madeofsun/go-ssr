@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { getEventListeners } from 'node:events'
 import test from 'node:test'
-import { bindQuery, Routine } from '../packages/runtime/async.mjs'
+import { bindQuery, Routine } from '@go-ssr/runtime/async'
 
 // Exercise the runtime calling convention. The compiler supplies both
 // context arguments and limits shared source to the read-only view.

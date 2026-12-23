@@ -1,15 +1,15 @@
 {
-  "name": "@vue-go/playground",
+  "name": "@go-ssr/playground",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "npm run build:client && npm run build:server",
-    "build:client": "vite build --outDir dist/client --manifest && node ../../scripts/precompress.mjs",
-    "build:server": "vite build --ssr platform/entry-server.ts --outDir dist/server",
-    "typecheck": "node platform/generate.mjs --types && vue-tsc --noEmit"
+    "build:client": "tsc -b ../../packages && vite build --outDir dist/client --manifest && node ../../scripts/precompress.mjs",
+    "build:server": "tsc -b ../../packages && vite build --ssr platform/entry-server.ts --outDir dist/server",
+    "typecheck": "tsc -b ../../packages && node --enable-source-maps platform/generate.mjs --types && vue-tsc --noEmit"
   },
   "dependencies": {
-    "@vue-go/runtime": "workspace:*",
+    "@go-ssr/runtime": "workspace:*",
     "pinia": "4.1.1",
     "sirv": "^3.0.2",
     "vue": "3.5.48",
@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "6.1.2",
-    "@vue-go/compiler-vue": "workspace:*",
+    "@go-ssr/compiler-vue": "workspace:*",
     "typescript": "6.0.3",
     "vite": "8.4.5",
     "vue-tsc": "3.4.4"

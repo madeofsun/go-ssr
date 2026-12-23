@@ -4,7 +4,7 @@ Each row represents one upstream test in its output mode. The line number links 
 Node.js stream modes (`renderToNodeStream` and `pipeToNodeWritable`) are outside the
 project scope. The matrix counts their shared tests once under `renderToString`.
 
-Passing means a unique [local template](../packages/compiler-vue/ssr-parity.test.mjs) exercises
+Passing means a unique [local template](../packages/compiler-vue/tests/ssr-parity.test.ts) exercises
 the behavior and must match Vue HTML in all four input states. Compiler rows compare
 observable output. Vue itself checks JavaScript snapshots and internal helpers too.
 

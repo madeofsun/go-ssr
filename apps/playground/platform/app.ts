@@ -2,7 +2,7 @@ import { createSSRApp } from 'vue'
 import { createPinia, type StateTree } from 'pinia'
 import { createRouter, START_LOCATION, type RouteLocationRaw, type RouterHistory } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
-import { createNavigationGuard, type Middleware } from '@vue-go/runtime/router'
+import { createNavigationGuard, type Middleware } from '@go-ssr/runtime/router'
 import App from '../src/App.go.vue'
 import type { ReadingList } from '../src/core/reading.go'
 
