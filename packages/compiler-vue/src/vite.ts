@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { posix as path } from 'node:path'
 import { widgetImport, plainVue } from './client-only.js'
 import { boundaryGraph, checkEdge, checkSource, clean, side } from './boundaries.js'
-import { loaderEdits } from './loaders.js'
+import { loaderEdits } from './transforms.js'
 import { transformLoaders, transformSetup } from './setup.js'
 
 type BoundaryAPI = {

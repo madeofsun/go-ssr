@@ -62,8 +62,9 @@ Each project's `embed.go` declares which files to include in its Go binary.
 The workspace `dist/` holds executables, and the shared runtime and compiler
 remain in the workspace `go/` and `packages/`.
 
-The [compiler](packages/compiler-vue/src) and [runtime](packages/runtime/src)
-keep their TypeScript sources in `src/`. Each package exports compiled ESM
+The [shared compiler](packages/compiler/src), [Vue compiler](packages/compiler-vue/src)
+and [runtime](packages/runtime/src) keep their TypeScript sources in `src/`.
+Each package exports compiled ESM
 and generated declarations from its own `dist/`. Vite reads the
 [ClientOnly component](packages/runtime/src/ClientOnly.go.vue) directly from source.
 
@@ -71,7 +72,7 @@ and generated declarations from its own `dist/`. Vite reads the
 
 The module requires Go 1.26.0 or later and selects Go 1.27.5 as the
 preferred toolchain. Use Node 26 (`.nvmrc` selects 26.15.1). Both apps use Vue 3.5.48,
-Pinia 4.1.1, Vite 8.4.5 and TypeScript 6.0.3. Keep the compiler and runtime
+Pinia 4.1.1, Vite 8.4.5 and TypeScript 6.0.3. Keep the Vue compiler and runtime
 on the same Vue and TypeScript versions so pnpm resolves one Vue build.
 With nvm installed, run `nvm use` in the workspace root before
 running npm scripts. Check the active versions with `go version` and
@@ -81,12 +82,12 @@ running npm scripts. Check the active versions with `go version` and
 npx pnpm@10.18.3 install --frozen-lockfile
 ```
 
-Installation builds both libraries. Run `npm run build:packages` to rebuild
-them once or `npm run dev:packages` to watch both with `tsc`. JavaScript source
+Installation builds all three libraries. Run `npm run build:packages` to rebuild
+them once or `npm run dev:packages` to watch them with `tsc`. JavaScript source
 maps point stack traces back to TypeScript when Node runs with
 `--enable-source-maps`. Declaration maps let editors navigate from an app
-to the library source. Node 26 runs the [TypeScript tests](packages/compiler-vue/tests)
-directly against the compiled libraries.
+to the library source. Node 26 runs the [shared compiler tests](packages/compiler/tests)
+and [Vue compiler tests](packages/compiler-vue/tests) directly against the compiled libraries.
 
 Run Oxlint and Oxfmt from the workspace root to check the apps, packages,
 scripts and tests. Append a path to target one project, for example
@@ -444,7 +445,7 @@ export const loadDashboard = async (params: PortfolioQuery): Promise<Portfolio |
 
 The `snapshot` helper checks the page, positions and assets, then combines
 the summary, `selectedRange` and nullable chart into a `Portfolio`.
-The [compiler](packages/compiler-vue/src/setup.ts) generates a typed Go query,
+The [compiler](packages/compiler/src/modules.ts) generates a typed Go query,
 a path constant and a [native loader](apps/dashboard/dist-go/core/portfolio.ts.go).
 The [HTTP handler](apps/dashboard/platform/http.go) validates the URL and runs the
 [compiled middleware](apps/dashboard/dist-go/middleware/portfolio.global.ts.go)
@@ -615,7 +616,7 @@ export const resolveName = async (key: string): Promise<string> => {
   inside loaders.
 
 The [shared fixture](tests/fixtures/sequential.go.ts) runs in
-[generated Go](packages/compiler-vue/tests/loaders.test.ts) and
+[generated Go](packages/compiler/tests/loaders.test.ts) and
 [both Vite builds](apps/playground/platform/boundaries.test.mjs).
 
 ### Parallel loaders
@@ -667,7 +668,7 @@ the parent cancels nested groups and prevents a successful fallback.
   its own scope.
 
 The [parallel fixture](tests/fixtures/parallel.go.ts) runs in
-[generated Go](packages/compiler-vue/testdata/parallel_test.go) and
+[generated Go](packages/compiler/testdata/parallel_test.go) and
 [both Vite builds](apps/playground/platform/boundaries.test.mjs).
 
 ### Deadlines and delays
@@ -710,7 +711,7 @@ export const readWithRetry = async (key: string): Promise<Item> => {
   Both runtimes release timers when the operation exits.
 
 The [timer fixture](tests/fixtures/timers.go.ts) exercises the same loaders
-with simulated time in [Go](packages/compiler-vue/testdata/timers_test.go)
+with simulated time in [Go](packages/compiler/testdata/timers_test.go)
 and [both Vite builds](apps/playground/platform/boundaries.test.mjs).
 
 ### Concurrency safety and diagnostics
@@ -719,7 +720,7 @@ Tasks can read the same records and arrays. Shared code cannot write to
 them, even through a local alias, helper parameter, or nested reference
 retained by a spread. This rule also applies to sequential code because
 the same helper can run in multiple tasks. TypeScript `readonly` is optional.
-The [source checks](packages/compiler-vue/src/safety.ts) inspect every shared
+The [source checks](packages/compiler/src/safety.ts) inspect every shared
 helper before code generation, including helpers unused by the current page.
 The compiler then checks calls against supported signatures.
 
@@ -834,6 +835,37 @@ DASHBOARD_BROWSER=firefox npm run test:dashboard
 DASHBOARD_BROWSER=webkit npm run test:dashboard
 ```
 
+## Compiling shared TypeScript without Vue
+
+Use [`@go-ssr/compiler`](packages/compiler/src/index.ts) for shared `*.go.ts`
+modules containing records, pure functions, queries and async loaders. The
+compiler parses source with Babel and uses the Go toolchain to format and
+link output. It does not load Vue or run the application code.
+
+```ts
+import { compile } from '@go-ssr/compiler'
+
+const go = compile({
+  packageName: 'catalog',
+  modules: {
+    'src/books.go.ts': `
+      export type Book = { title: string }
+      export const title = (book: Book) => book.title
+    `,
+  },
+})
+```
+
+`compile` returns Go source as a string. For one file per module, pass an
+additional Go `importPath` to `compileFiles` and use `writeGenerated(directory, files)`.
+For example, `src/books.go.ts` becomes `books.ts.go`. Use a separate output
+directory for each generator. Each recognizes its own generated file header.
+
+Use [`@go-ssr/compiler-vue`](packages/compiler-vue/src/index.ts) for components,
+Pinia stores, route middleware, browser-only code and Vite integration.
+It uses the same shared compiler and accepts components and pages alongside
+the TypeScript modules.
+
 ## Compiling setup and templates
 
 1. [generate.mjs](apps/playground/platform/generate.mjs) registers `*.go.vue` components and
@@ -843,7 +875,7 @@ DASHBOARD_BROWSER=webkit npm run test:dashboard
    the output buffer and passes the request data to the generated root component.
 2. At build time Vue compiles each template to its SSR render function. The
    [generator](packages/compiler-vue/src/index.ts) parses that function as an AST,
-   translates supported operations into Go and [links and formats each file](packages/compiler-vue/gofiles/main.go). Vue controls whitespace,
+   translates supported operations into Go and [links and formats each file](packages/compiler/gofiles/main.go). Vue controls whitespace,
    escaping of static text, fragment markers and conditional comments. Keep Vue's
    compiler and runtime pinned together because the generator depends on the
    emitted helper calls.

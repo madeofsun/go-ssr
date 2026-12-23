@@ -1,9 +1,19 @@
+import {
+  allows,
+  branch,
+  condition,
+  expect,
+  expression,
+  failure,
+  field,
+  goType,
+  isLiteral,
+  isRecordDeclaration,
+  recordCode,
+  resultBody,
+} from '@go-ssr/compiler/core'
 import { checkBinding, clientMacro } from './client-only.js'
-import { failure } from './diagnostics.js'
-import { allows, expect, field, goType, isLiteral } from './types.js'
-import { branch } from './flow.js'
-import { condition, expression, resultBody, storeMember } from './expressions.js'
-import { isRecordDeclaration, recordCode } from './records.js'
+import { storeMember } from './bindings.js'
 
 const named = (node, name) => node.type === 'ImportSpecifier' && node.imported.name === name
 

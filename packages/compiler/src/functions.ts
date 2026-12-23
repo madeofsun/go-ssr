@@ -1,0 +1,189 @@
+import { parse as babelParse } from '@babel/parser'
+import { failure } from './diagnostics.js'
+import { expression, resultBody } from './expressions.js'
+import { field, goType, expect, union, isLiteral, isOptional } from './types.js'
+import { recordCode } from './records.js'
+
+export const check: (condition: unknown, message: string, node?) => asserts condition = (condition, message, node) => {
+  if (!condition) throw failure(node, message)
+}
+
+export const script = (
+  source: string,
+  start?: { line: number; column: number; offset: number },
+): ReturnType<typeof babelParse>['program']['body'] => {
+  const { program } = babelParse(source, {
+    sourceType: 'module',
+    plugins: ['typescript'],
+    startLine: start?.line ?? 1,
+    startColumn: (start?.column ?? 1) - 1,
+    startIndex: start?.offset ?? 0,
+  })
+  return program.body.filter(node => node.type !== 'EmptyStatement')
+}
+
+export const typeOf = (node, types: Map<string, string>): string => {
+  switch (node?.type) {
+    case 'TSStringKeyword':
+      return 'string'
+    case 'TSBooleanKeyword':
+      return 'bool'
+    case 'TSNumberKeyword':
+      return 'float64'
+    case 'TSNullKeyword':
+      return 'null'
+    case 'TSUndefinedKeyword':
+      return 'undefined'
+    case 'TSUnionType':
+      return union(node.types.map(t => typeOf(t, types)))
+    case 'TSTypeReference':
+      if (types.has(node.typeName.name) && !node.typeParameters) return types.get(node.typeName.name)!
+      break
+    case 'TSTypeOperator':
+      if (node.operator === 'readonly') return typeOf(node.typeAnnotation, types)
+      break
+    case 'TSArrayType': {
+      const element = typeOf(node.elementType, types)
+      check(
+        !isOptional(element) && (element.startsWith('*') || ['bool', 'float64', 'string'].includes(element)),
+        'Expected a scalar or record array',
+      )
+      return '[]' + element.replace(/^\*/, '')
+    }
+  }
+  throw new Error(`Unsupported TypeScript type: ${node?.type ?? 'missing annotation'}`)
+}
+
+export const record = (name, members, env) => {
+  const { models, types, declarations } = env
+  const fields = Object.create(null)
+  const schema = Object.create(null)
+  check(!models.has('*' + name), `Duplicate record ${name}`)
+
+  for (const prop of members) {
+    check(
+      prop.type !== 'TSIndexSignature',
+      'Dynamic index signatures are unsupported. Declare each field explicitly',
+      prop,
+    )
+    check(
+      prop.type === 'TSPropertySignature' && !prop.computed && prop.key.type === 'Identifier',
+      'Only named data properties are supported',
+    )
+
+    const key = prop.key.name
+    const type = typeOf(prop.typeAnnotation?.typeAnnotation, types)
+    fields[key] = prop.optional ? union([type, 'undefined']) : type
+    schema[key] = { field: field(key), type: fields[key] }
+  }
+
+  models.set('*' + name, fields)
+  declarations.push(recordCode(name, schema, env.imports))
+  return '*' + name
+}
+
+export const readRecord = (node, env, prefix) => {
+  check(!node.extends && !node.typeParameters, 'Record inheritance and generics are unsupported', node)
+  const alias = node.type === 'TSTypeAliasDeclaration'
+  check(!alias || node.typeAnnotation.type === 'TSTypeLiteral', 'Use an object type literal for a shared record', node)
+
+  const name = node.id.name
+  const members = alias ? node.typeAnnotation.members : node.body.body
+  const type = record(prefix + field(name), members, env)
+  env.types.set(name, type)
+  return type
+}
+
+const singleReturn = statements => {
+  const [ret, extra] = statements
+  if (ret?.type === 'IfStatement' && !ret.alternate && statements.length === 2) {
+    const yes =
+      ret.consequent.type === 'BlockStatement' && ret.consequent.body.length === 1
+        ? ret.consequent.body[0]
+        : ret.consequent
+    check(
+      yes.type === 'ReturnStatement' && yes.argument && extra.type === 'ReturnStatement' && extra.argument,
+      'Expected an early return followed by a return',
+    )
+    return { type: 'ConditionalExpression', test: ret.test, consequent: yes.argument, alternate: extra.argument }
+  }
+
+  check(!extra && ret?.type === 'ReturnStatement' && ret.argument, 'Expected one pure return expression')
+  return ret.argument
+}
+
+// Only an inferred const can carry a condition to another use.
+export const constant = (type, code, inferred?) => {
+  return { type, code, yes: inferred?.yes, no: inferred?.no }
+}
+
+export const initializer = (node, declared, env, scope) => {
+  return expression(node, scope, env.models, env.imports, false, declared)
+}
+
+export const functionResult = (fn, env, scope, declared?: string) => {
+  check(!fn.async && !fn.generator && !fn.typeParameters, 'Only synchronous non-generic functions are supported')
+  if (fn.body.type !== 'BlockStatement') return initializer(fn.body, declared, env, scope)
+  const statements = fn.body.body
+  const locals: { binding: { code: string; used?: boolean }; rhs: string }[] = []
+  for (const statement of statements) {
+    if (statement.type !== 'VariableDeclaration') break
+    const [decl] = statement.declarations
+    check(
+      statement.kind === 'const' && statement.declarations.length === 1 && decl.id.type === 'Identifier' && decl.init,
+      'Expected one local const binding',
+    )
+    const annotation = decl.id.typeAnnotation?.typeAnnotation
+    const explicit = annotation && typeOf(annotation, env.types)
+    const value = initializer(decl.init, explicit, env, scope)
+    const type = explicit ?? value.type
+    check(type !== 'function' && !isLiteral(type), 'Expected a typed local value')
+    const binding = constant(type, 'local' + locals.length, !annotation && value)
+    scope.set(decl.id.name, binding)
+    locals.push({ binding, rhs: expect(value, type) })
+  }
+
+  const result = initializer(singleReturn(statements.slice(locals.length)), declared, env, scope)
+  if (!locals.length) return result
+  const lines = locals.map(({ binding, rhs }) => (binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`))
+  const branches = [...lines, resultBody(result)].join('\n')
+  return { type: result.type, branches, code: `func() ${goType(result.type)} {\n${branches}\n}()` }
+}
+
+export const pureFunction = (fn, env, code) => {
+  const scope = new Map(env.scope)
+  const params: string[] = []
+  const args = fn.params.map(param => {
+    check(param.type === 'Identifier' && !param.optional, 'Expected a typed parameter')
+    const type = typeOf(param.typeAnnotation?.typeAnnotation, env.types)
+    const arg = 'arg' + field(param.name)
+    scope.set(param.name, { type, code: arg })
+    params.push(type)
+    return `${arg} ${goType(type)}`
+  })
+  const declared = fn.returnType && typeOf(fn.returnType.typeAnnotation, env.types)
+  const value = functionResult(fn, env, scope, declared)
+  check(value.type !== 'function', 'A presentation function must return data')
+  const result = declared ?? value.type
+  const body = value.type === result ? resultBody(value) : 'return ' + expect(value, result)
+  const signature = `(${args.join(', ')}) ${goType(result)} {\n${body}\n}`
+  return { type: 'function', code, params, result, signature }
+}
+
+// Paired functions have closed signatures. Imported JS never runs in Go.
+const formats = new Map([
+  ['formatNumber', { code: 'ssr.NumberString', params: ['float64'] }],
+  ['formatFixed', { code: 'ssr.FormatFixed', params: ['float64', 'float64'] }],
+  ['formatUTC', { code: 'ssr.FormatUTC', params: ['float64'] }],
+])
+
+export const importFormats = (node, env) => {
+  check(node.specifiers.length && node.importKind !== 'type', 'Expected named formatting helpers')
+  for (const spec of node.specifiers) {
+    const fn = formats.get(spec.imported?.name)
+    check(fn && spec.importKind !== 'type', 'Unknown paired formatting helper')
+    const value = { ...fn, type: 'function', result: 'string' }
+    env.scope.set(spec.local.name, value)
+    env.members?.set(spec.local.name, value)
+  }
+}

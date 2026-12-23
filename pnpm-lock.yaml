@@ -101,8 +101,24 @@ importers:
         specifier: 3.4.4
         version: 3.4.4(typescript@6.0.3)
 
+  packages/compiler:
+    dependencies:
+      '@babel/parser':
+        specifier: 7.29.21
+        version: 7.29.21
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   packages/compiler-vue:
     dependencies:
+      '@go-ssr/compiler':
+        specifier: workspace:*
+        version: link:../compiler
       '@vue/compiler-dom':
         specifier: 3.5.48
         version: 3.5.48

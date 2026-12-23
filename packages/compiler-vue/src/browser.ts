@@ -1,8 +1,8 @@
+import { failure } from '@go-ssr/compiler/core'
 import { extractIdentifiers, walk, walkIdentifiers } from 'vue/compiler-sfc'
 import { camelize, capitalize } from '@vue/shared'
 import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
 import { checkBinding, clientMacro, widgetImport, misplacedWidget } from './client-only.js'
-import { failure } from './diagnostics.js'
 
 const navigationHooks = new Set(['onBeforeRouteLeave', 'onBeforeRouteUpdate'])
 const lifecycle = new Set([

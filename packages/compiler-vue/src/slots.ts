@@ -1,4 +1,4 @@
-import { expect, field, goType } from './types.js'
+import { expect, field, goType } from '@go-ssr/compiler/core'
 
 // A child determines the types available to its parent's slot callbacks.
 // Keep the ordinary slot table for unscoped content. Only components with

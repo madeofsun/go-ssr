@@ -1,5 +1,4 @@
-import { display, expect } from './expressions.js'
-import { baseType, isLiteral, isOptional } from './types.js'
+import { baseType, display, expect, isLiteral, isOptional } from '@go-ssr/compiler/core'
 
 const calls = (node, name) => node?.type === 'CallExpression' && node.callee.name === name
 

@@ -1,6 +1,6 @@
+import { failure } from '@go-ssr/compiler/core'
 import { NodeTypes } from '@vue/compiler-dom'
 import { camelize, capitalize } from '@vue/shared'
-import { failure } from './diagnostics.js'
 
 export const clientOnly = '@go-ssr/runtime/ClientOnly.go.vue'
 

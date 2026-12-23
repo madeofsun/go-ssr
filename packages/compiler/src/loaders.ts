@@ -1,82 +1,20 @@
-import { MagicString } from 'vue/compiler-sfc'
-import { asyncModule } from './boundaries.js'
 import { condition, contextAccess, expression } from './expressions.js'
-import { destination } from './router.js'
 import { branch } from './flow.js'
 import { failure, located } from './diagnostics.js'
 import { allows, baseType, expect, field, goType, isLiteral, union } from './types.js'
 
-export type TransformResult = { code: string; map: ReturnType<MagicString['generateMap']> }
-
 type Binding = {
   type: string
   code?: string
-  store?: object
-  storeFields?: object
-  initialize?: object
+  captured?: Binding
 }
 
-// Only edit nodes accepted by the same pass that generates the Go function.
-// Keep the original TS bodies and source offsets for Vite's TS transform.
-export const loaderEdits = (source, filename) => {
-  const js = new MagicString(source)
-  let prefix = '__vueGo'
-  while (source.includes(prefix)) prefix += '_'
-  const ctx = prefix + 'Context',
-    bind = prefix + 'Bind',
-    routine = prefix + 'Routine'
-
-  return {
-    loader(decl, fn, name) {
-      const args = [ctx, ...fn.params.map(p => p.name)].join(', ')
-      const block = fn.body.type === 'BlockStatement'
-      js.overwrite(decl.start, fn.body.start, `const ${name} = ${bind}(async (${args}) => ${block ? '' : '('}`)
-      const end = block ? ');' : '));'
-      if (fn.body.end === decl.end) js.appendLeft(decl.end, end)
-      else js.overwrite(fn.body.end, decl.end, end)
-    },
-    middleware(fn) {
-      const args = [ctx, ...fn.params.map(p => p.name)].join(', ')
-      js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async (${args}) => `)
-    },
-    store(call) {
-      js.appendLeft(call.end - 1, ctx + '.app.pinia')
-    },
-    initialize(fn) {
-      const args = [...fn.params.map(p => p.name), `${ctx} = ${routine}.createContext()`]
-      js.overwrite(fn.start, fn.body.start, `async function initialize(${args.join(', ')}) `)
-    },
-    initializeCall(call) {
-      const comma = call.extra?.trailingComma
-      js.appendLeft(comma ?? call.end - 1, (call.arguments.length ? ', ' : '') + ctx)
-    },
-    call(node) {
-      const fn = node.callee
-      js.overwrite(fn.start, fn.end, routine + '.run')
-      // Insert inside the call parentheses, including for a zero-argument call.
-      const first = node.arguments[0]
-      js.appendLeft(first?.extra?.parenStart ?? first?.start ?? node.end - 1, `${ctx}, ${fn.name}${first ? ', ' : ''}`)
-    },
-    operation(call) {
-      const [first] = call.arguments
-      js.overwrite(call.callee.start, call.callee.end, routine + '.' + call.callee.property.name)
-      js.appendLeft(first.extra?.parenStart ?? first.start, ctx + ', ')
-    },
-    task(fn) {
-      js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async (${ctx}) => `)
-    },
-    context(node) {
-      js.overwrite(node.start, node.end, ctx)
-    },
-    result(): TransformResult | undefined {
-      if (!js.hasChanged()) return
-      js.prepend(`import { bindLoader as ${bind}, Routine as ${routine} } from '${asyncModule}'\n`)
-      return { code: js.toString(), map: js.generateMap({ source: filename, hires: true, includeContent: true }) }
-    },
-  }
-}
-
-const requireNode: (ok: unknown, node, message: string, hint?: string) => asserts ok = (ok, node, message, hint) => {
+export const requireNode: (ok: unknown, node, message: string, hint?: string) => asserts ok = (
+  ok,
+  node,
+  message,
+  hint,
+) => {
   if (!ok) throw failure(node, message, hint)
 }
 
@@ -167,50 +105,11 @@ export const compileLoader = (decl, fn, name, code, env, resolve) => {
   return { type: 'async', code, params, result }
 }
 
-export const compileMiddleware = (fn, code, env, resolve) => {
-  requireNode(
-    fn?.type === 'ArrowFunctionExpression' &&
-      fn.async &&
-      !fn.typeParameters &&
-      !fn.returnType &&
-      fn.params.length <= 2 &&
-      fn.params.every(p => p.type === 'Identifier' && !p.typeAnnotation && !p.optional),
-    fn,
-    'Use defineRouteMiddleware(async (to, from) => { ... }) with inferred parameters and no next callback.',
-  )
-  const scope = new Map(env.scope)
-  if (env.routine) scope.set(env.routine, { type: 'routine' })
-  env.models.set('*router.Location', {
-    name: 'string',
-    path: 'string',
-    fullPath: 'string',
-    params: 'router.Values',
-    query: 'router.Values',
-  })
-  fn.params.forEach((p, index) => {
-    requireNode(!scope.has(p.name), p, 'Use a distinct middleware parameter name')
-    scope.set(
-      p.name,
-      index ? { type: '*router.Location|undefined', code: 'from' } : { type: '*router.Location', code: 'to' },
-    )
-  })
-  env.imports.add('context')
-  env.imports.add('vue-go-ssr/go/data')
-  env.imports.add('vue-go-ssr/go/router')
-  env.edits?.middleware(fn)
-  let next = 0
-  const { body } = compileBody(fn, scope, env, resolve, () => next++, undefined, true)
-  env.declarations
-    .push(`func ${code}(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {
-${body}
-}`)
-}
-
 // Task bodies use the same control flow as loaders. Share the name supply
 // so nested tasks can capture outer locals without accidentally shadowing them.
-const compileBody = (fn, scope, env, resolve, fresh, slot?, middleware = false) => {
+export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => {
   const lines: (string | (() => string))[] = []
-  const declared = middleware ? '*router.Decision' : (resultType(fn, resolve) ?? slot?.type)
+  const declared = control?.result ?? resultType(fn, resolve) ?? slot?.type
   let result = declared,
     current = fn,
     hasTry = false
@@ -246,7 +145,7 @@ const compileBody = (fn, scope, env, resolve, fresh, slot?, middleware = false) 
     env.edits?.task(task)
     const child = new Map<string, Binding>(bindings)
     for (const [id, binding] of child) {
-      if (binding.store) child.set(id, { type: 'capturedStore' })
+      if (binding.captured) child.set(id, binding.captured)
       if (binding.type === 'context') child.set(id, { type: 'outerContext' })
     }
 
@@ -389,69 +288,9 @@ const compileBody = (fn, scope, env, resolve, fresh, slot?, middleware = false) 
     return { type, code: local }
   }
 
-  // Publication invalidates getter caches and narrowing based on the old
-  // state. End the guard here so no old binding can be read after success.
-  const initialize = (call, store, bindings, inner) => {
-    const target = store.initialize
-    requireNode(
-      target && !inner && !call.callee.computed && !call.typeParameters,
-      call,
-      'Return await store.initialize(...) directly from middleware outside try/catch.',
-    )
-    requireNode(
-      target.params.length === call.arguments.length,
-      call,
-      `Expected ${target.params.length} argument(s) to initialize`,
-    )
-    const inputs = call.arguments.map((arg, index) => {
-      const type = target.params[index]
-      return expect(expression(arg, bindings, env.models, env.imports, false, type), type)
-    })
-    env.edits?.initializeCall(call)
-    env.imports.add('vue-go-ssr/go/pinia')
-    const args = ['ctx', 'client', 'router.AppFrom(ctx).Pinia', ...inputs]
-    lines.push(`if _, err := ${target.code}(${args.join(', ')}); err != nil {
-      if err == pinia.ErrRejected { return router.Allow(false), nil }
-      return nil, err
-    }`)
-    return 'nil'
-  }
-
-  const decision = (node, bindings, inner) => {
-    if (!node) return 'nil'
-    const call = node.type === 'AwaitExpression' && node.argument
-    if (
-      call?.type === 'CallExpression' &&
-      call.callee.type === 'MemberExpression' &&
-      call.callee.object.type === 'Identifier' &&
-      call.callee.property.name === 'initialize'
-    ) {
-      const store = bindings.get(call.callee.object.name)
-      if (store?.store) return initialize(call, store, bindings, inner)
-    }
-
-    if (node.type === 'ObjectExpression') {
-      requireNode(env.routes, node, 'Register scanned pages with vueGoBoundaries to validate named redirects.')
-      const [name, params] = destination(
-        node,
-        env.routes,
-        null,
-        (item, type) => expect(expression(item, bindings, env.models, env.imports, false, type), type),
-        'redirect',
-      )
-      return `&router.Decision{Name: ${name}, Params: ${params}}`
-    }
-
-    const value = evaluate(node, undefined, bindings, inner)
-    if (value.type === 'undefined' || value.type === 'void') return 'nil'
-    if (value.type === 'bool') return `router.Allow(${value.code})`
-    if (value.type === 'string') return `&router.Decision{Path: ${value.code}}`
-    throw failure(node, 'Return a boolean, an internal path, a named route or nothing from middleware.')
-  }
-
   const finish = (node, bindings, inner) => {
-    if (middleware) {
-      const code = decision(node, bindings, inner)
+    if (control) {
+      const code = control.finish(node, bindings, inner, evaluate, lines)
       lines.push(() => success(inner, code))
       return
     }
@@ -590,27 +429,7 @@ const compileBody = (fn, scope, env, resolve, fresh, slot?, middleware = false) 
         requireNode(item.id.type === 'Identifier', item.id, 'Use a named const in a loader')
         const id = item.id.name
         requireNode(!scope.has(id), item, 'Use a distinct local name in a loader')
-        const factory = item.init.type === 'CallExpression' ? scope.get(item.init.callee.name) : undefined
-
-        if (factory?.type === 'storeFactory') {
-          requireNode(
-            middleware && !item.id.typeAnnotation && !item.init.arguments.length && !item.init.typeParameters,
-            item.init,
-            'Use const store = useStore() in sequential middleware. Pass data to concurrent tasks.',
-          )
-          const code = 'store' + fresh()
-          const binding = {
-            used: false,
-            type: 'store',
-            store: factory.storeFields,
-            initialize: factory.initialize,
-            code,
-          }
-          scope.set(id, binding)
-          env.edits?.store(item.init)
-          lines.push(() => `${binding.used ? code + ' :=' : '_ ='} ${factory.code}(router.AppFrom(ctx).Pinia)`)
-          continue
-        }
+        if (env.declareLocal?.(item, scope, lines, !!control)) continue
 
         const hint = item.id.typeAnnotation && resolve(item.id.typeAnnotation.typeAnnotation)
         if (contextRead(item.init, scope, env)) {

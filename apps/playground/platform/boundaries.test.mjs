@@ -270,6 +270,8 @@ for (const [side, file, source, error] of [
   ['client', 'ui.client.ts', "import('./private.server?raw')", /client code cannot import server-only/],
   ['server', 'private.server.ts', "import type { Foo } from './ui.client'", /server code cannot import client-only/],
   ['client', 'ui.client.ts', "import 'node:fs'", /client code cannot import server-only/],
+  ['client', 'ui.client.ts', "import '@go-ssr/compiler'", /client code cannot import server-only/],
+  ['client', 'ui.client.ts', "import '@go-ssr/compiler/core'", /client code cannot import server-only/],
 ]) {
   test(`reject ${side} build with ${source}`, async t => {
     await assert.rejects(bundle(t, side, { ...files, [file]: source }), error)

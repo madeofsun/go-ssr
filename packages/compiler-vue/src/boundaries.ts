@@ -1,3 +1,4 @@
+import { asyncModule, checkSharedOperation, dataModule, diagnose, failure, formatModule } from '@go-ssr/compiler/core'
 import { isBuiltin } from 'node:module'
 import { posix as path } from 'node:path'
 import { babelParse, parse } from 'vue/compiler-sfc'
@@ -12,22 +13,25 @@ import {
 import { checkPiniaImport, inspectStore, registerStore } from './pinia.js'
 import { readRoutes } from './router.js'
 import { projectBrowser } from './browser.js'
-import { diagnose, failure } from './diagnostics.js'
-import { checkSharedOperation, setupEffects } from './safety.js'
+import { setupEffects } from './safety.js'
 
 export { clientOnly }
 
-export const formatModule = '@go-ssr/runtime/format'
 export const routerModule = '@go-ssr/runtime/router'
-export const asyncModule = '@go-ssr/runtime/async'
-export const dataModule = '@go-ssr/runtime/data'
 export const vuetifyModule = 'vuetify/components'
 
 export const clean = id => id.replaceAll('\\', '/').split(/[?#]/)[0]
 const serverAPI = id =>
   isBuiltin(id) ||
   id.startsWith('node:') ||
-  ['vue/server-renderer', '@vue/server-renderer', '@go-ssr/compiler-vue'].includes(id)
+  [
+    'vue/server-renderer',
+    '@vue/server-renderer',
+    '@go-ssr/compiler',
+    '@go-ssr/compiler/core',
+    '@go-ssr/compiler-vue',
+    '@go-ssr/compiler-vue/routing',
+  ].includes(id)
 
 export const side = filename => {
   const name = clean(filename)
@@ -255,15 +259,6 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
     }
 
     if (native && !browser) checkSharedOperation(node, location, initializers)
-    if (native && !browser && (node.type === 'ClassDeclaration' || node.type === 'ClassExpression')) {
-      throw failure(location, 'Classes are forbidden in shared Go code. Use a record type and separate functions.')
-    }
-    if (native && !browser && node.type === 'NewExpression') {
-      throw failure(
-        location,
-        'Constructor calls are unsupported in shared Go code. Use a record literal or a paired helper.',
-      )
-    }
 
     let specifier
     if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)) {

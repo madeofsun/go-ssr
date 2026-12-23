@@ -1,9 +1,17 @@
+import {
+  baseType,
+  branch,
+  condition,
+  display,
+  expect,
+  expression,
+  field,
+  isLiteral,
+  optionalScalar,
+  recordFields,
+} from '@go-ssr/compiler/core'
 import { isBooleanAttr, propsToAttrMap } from '@vue/shared'
-import { condition, display, expect, expression } from './expressions.js'
-import { branch } from './flow.js'
 import { forms } from './forms.js'
-import { baseType, field, isLiteral, optionalScalar } from './types.js'
-import { recordFields } from './spread.js'
 
 const quote = JSON.stringify
 

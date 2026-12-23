@@ -1,29 +1,37 @@
-import { execFileSync } from 'node:child_process'
+import {
+  allows,
+  baseType,
+  branch,
+  condition,
+  createCompiler,
+  diagnose,
+  display,
+  expect,
+  expression,
+  failure,
+  field,
+  isArray,
+  isLiteral,
+  isOptional,
+  optionalScalar,
+  recordFields,
+  validateSourcePath,
+} from '@go-ssr/compiler/core'
 import { hash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { SourceMapConsumer } from 'source-map-js'
 import { babelParse, compileTemplate, parse } from 'vue/compiler-sfc'
 import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
 import { isBooleanAttr, isSVGTag, camelize } from '@vue/shared'
 import { attributes, attrName, properties } from './attributes.js'
 import { forms } from './forms.js'
-import { allows, baseType, isArray, isLiteral, isOptional, optionalScalar } from './types.js'
 import type { ComponentSource, Pages } from './router.js'
 import { prepareScripts } from './setup.js'
-import { condition, display, expect, expression, field } from './expressions.js'
-import { branch } from './flow.js'
-import { recordFields } from './spread.js'
-import { linkProps, paramType, viewCases } from './router.js'
+import { linkProps, pagePart, paramType, viewCases } from './router.js'
 import { slotBindings, slotContract } from './slots.js'
 import { vuetifyProps } from './vuetify.js'
-import { diagnose, failure } from './diagnostics.js'
-import { generatedBanner, splitFiles } from './output.js'
 
 export { fileRoutes } from './router.js'
-export { writeGenerated } from './output.js'
-export { CompilerDiagnostic, formatDiagnostic, runGenerator } from './diagnostics.js'
+export { CompilerDiagnostic, formatDiagnostic, runGenerator } from '@go-ssr/compiler'
 export { vueGoBoundaries } from './vite.js'
 
 export type CompileOptions = {
@@ -975,45 +983,20 @@ const lower = ({ records = {}, components = {}, modules = {}, pages }: Omit<Comp
   return { files, imports }
 }
 
-// Keep the single-file API for standalone compiler consumers and parity fixtures.
-export const compile = ({ packageName, ...options }: CompileOptions): string => {
-  const { files, imports } = lower(options)
-  const units = [...files.values()]
-  const functions = units.flatMap(file => file.renders).join('\n\n')
-  const definitions = units.flatMap(file => file.declarations).join('\n\n')
-
-  // Standalone loaders may only use context and the transport. Ignore Go
-  // string literals when looking for references to shared rendering helpers.
-  if (functions || /\bssr\./.test(definitions.replace(/"(?:\\.|[^"\\])*"/g, ''))) {
-    imports.add('vue-go-ssr/go/ssr')
+const outputName = filename => {
+  // The matcher represents the whole page tree. Brackets are illegal in
+  // Go import paths, so [id].go.vue becomes param_id.vue.go.
+  if (filename === 'src/pages') return 'router.go'
+  if (filename.startsWith('src/pages/') && filename.endsWith('.go.vue')) {
+    filename = filename.slice(0, -'.go.vue'.length).split('/').map(pagePart).join('/') + '.go.vue'
   }
 
-  const input = `${generatedBanner}
-package ${packageName}
+  validateSourcePath(filename, ['ts', 'vue'])
+  return filename.slice(4).replace(/\.go\.(vue|ts)$/, '.$1.go')
+}
 
-import (
-${[...imports].map(name => quote(name)).join('\n')}
+export const { compile, compileFiles, writeGenerated } = createCompiler<CompileOptions>(
+  '@go-ssr/compiler-vue',
+  outputName,
+  lower,
 )
-
-${definitions}
-
-${functions}
-`
-  // Large component graphs can stall on stdin or exceed execFileSync's
-  // stdout buffer. Format them in a private file and always clean it up.
-  if (Buffer.byteLength(input) < 64 * 1024) return execFileSync('gofmt', { input, encoding: 'utf8' })
-  const dir = mkdtempSync(join(tmpdir(), 'vue-go-format-'))
-  try {
-    const file = join(dir, 'views.go')
-    writeFileSync(file, input)
-    execFileSync('gofmt', ['-w', file])
-    return readFileSync(file, 'utf8')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-}
-
-export const compileFiles = ({ packageName, importPath, ...options }: CompileOptions & { importPath: string }) => {
-  const { files, imports } = lower(options)
-  return splitFiles(packageName, importPath, files, imports)
-}

@@ -1,0 +1,34 @@
+// Building blocks for framework compilers. Applications use the package root.
+export { diagnose, failure } from './diagnostics.js'
+export { condition, display, expression, resultBody } from './expressions.js'
+export { branch, member } from './flow.js'
+export {
+  check,
+  constant,
+  functionResult,
+  importFormats,
+  initializer,
+  pureFunction,
+  readRecord,
+  record,
+  script,
+  typeOf,
+} from './functions.js'
+export { compileBody, requireNode } from './loaders.js'
+export { asyncModule, compileModule, dataModule, formatModule } from './modules.js'
+export { createCompiler, validateSourcePath } from './output.js'
+export { isRecordDeclaration, recordCode } from './records.js'
+export { checkSharedOperation } from './safety.js'
+export { recordFields, sourceFile } from './spread.js'
+export {
+  allows,
+  baseType,
+  expect,
+  field,
+  goType,
+  isArray,
+  isLiteral,
+  isOptional,
+  optionalScalar,
+  union,
+} from './types.js'

@@ -13,6 +13,7 @@
     }
   },
   "dependencies": {
+    "@go-ssr/compiler": "workspace:*",
     "@vue/compiler-dom": "3.5.48",
     "@vue/shared": "3.5.48",
     "source-map-js": "1.3.0",

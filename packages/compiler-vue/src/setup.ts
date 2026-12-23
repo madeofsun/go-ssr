@@ -1,418 +1,119 @@
+import {
+  check,
+  compileModule,
+  condition,
+  constant,
+  diagnose,
+  expect,
+  failure,
+  field,
+  formatModule,
+  functionResult,
+  goType,
+  importFormats,
+  initializer,
+  isLiteral,
+  isRecordDeclaration,
+  member,
+  pureFunction,
+  readRecord,
+  record,
+  resultBody,
+  script,
+  typeOf,
+  union,
+} from '@go-ssr/compiler/core'
 import { posix as path } from 'node:path'
-import { babelParse, MagicString, parse } from 'vue/compiler-sfc'
-import { condition, expect, expression, field, goType, resultBody } from './expressions.js'
+import { MagicString, parse } from 'vue/compiler-sfc'
 import { bindOutlets, middlewareName, routeTable, type ComponentSource, type PreparedComponent } from './router.js'
 import { bindStore, compileStore, storeRefs } from './pinia.js'
-import { member } from './flow.js'
-import { union, isLiteral, isOptional } from './types.js'
-import { sourceFile } from './spread.js'
-import { isRecordDeclaration, recordCode } from './records.js'
-import {
-  asyncModule,
-  boundaryGraph,
-  checkSource,
-  clientOnly,
-  dataModule,
-  formatModule,
-  routerModule,
-  vuetifyModule,
-} from './boundaries.js'
-import { compileLoader, compileMiddleware, loaderEdits, type TransformResult } from './loaders.js'
+import { sourceFile } from './bindings.js'
+import { boundaryGraph, checkSource, clientOnly, routerModule, vuetifyModule } from './boundaries.js'
+import { compileMiddleware } from './middleware.js'
+import { loaderEdits, type TransformResult } from './transforms.js'
 import { variants } from './vuetify.js'
-import { diagnose, failure } from './diagnostics.js'
 import { setupEffects, watchParts } from './safety.js'
 
-const check: (condition: unknown, message: string, node?) => asserts condition = (condition, message, node) => {
-  if (!condition) throw failure(node, message)
-}
-
-const script = (source: string, start?: { line: number; column: number; offset: number }) => {
-  const { program } = babelParse(source, {
-    sourceType: 'module',
-    plugins: ['typescript'],
-    startLine: start?.line ?? 1,
-    startColumn: (start?.column ?? 1) - 1,
-    startIndex: start?.offset ?? 0,
-  })
-  return program.body.filter(node => node.type !== 'EmptyStatement')
-}
-
-const typeOf = (node, types: Map<string, string>): string => {
-  switch (node?.type) {
-    case 'TSStringKeyword':
-      return 'string'
-    case 'TSBooleanKeyword':
-      return 'bool'
-    case 'TSNumberKeyword':
-      return 'float64'
-    case 'TSNullKeyword':
-      return 'null'
-    case 'TSUndefinedKeyword':
-      return 'undefined'
-    case 'TSUnionType':
-      return union(node.types.map(t => typeOf(t, types)))
-    case 'TSTypeReference':
-      if (types.has(node.typeName.name) && !node.typeParameters) return types.get(node.typeName.name)!
-      break
-    case 'TSTypeOperator':
-      if (node.operator === 'readonly') return typeOf(node.typeAnnotation, types)
-      break
-    case 'TSArrayType': {
-      const element = typeOf(node.elementType, types)
-      check(
-        !isOptional(element) && (element.startsWith('*') || ['bool', 'float64', 'string'].includes(element)),
-        'Expected a scalar or record array',
-      )
-      return '[]' + element.replace(/^\*/, '')
-    }
-  }
-  throw new Error(`Unsupported TypeScript type: ${node?.type ?? 'missing annotation'}`)
-}
-
-const record = (name, members, env) => {
-  const { models, types, declarations } = env
-  const fields = Object.create(null)
-  const schema = Object.create(null)
-  check(!models.has('*' + name), `Duplicate record ${name}`)
-
-  for (const prop of members) {
-    check(
-      prop.type !== 'TSIndexSignature',
-      'Dynamic index signatures are unsupported. Declare each field explicitly',
-      prop,
-    )
-    check(
-      prop.type === 'TSPropertySignature' && !prop.computed && prop.key.type === 'Identifier',
-      'Only named data properties are supported',
-    )
-
-    const key = prop.key.name
-    const type = typeOf(prop.typeAnnotation?.typeAnnotation, types)
-    fields[key] = prop.optional ? union([type, 'undefined']) : type
-    schema[key] = { field: field(key), type: fields[key] }
-  }
-
-  models.set('*' + name, fields)
-  declarations.push(recordCode(name, schema, env.imports))
-  return '*' + name
-}
-
-const readRecord = (node, env, prefix) => {
-  check(!node.extends && !node.typeParameters, 'Record inheritance and generics are unsupported', node)
-  const alias = node.type === 'TSTypeAliasDeclaration'
-  check(!alias || node.typeAnnotation.type === 'TSTypeLiteral', 'Use an object type literal for a shared record', node)
-
-  const name = node.id.name
-  const members = alias ? node.typeAnnotation.members : node.body.body
-  const type = record(prefix + field(name), members, env)
-  env.types.set(name, type)
-  return type
-}
-
-const singleReturn = statements => {
-  const [ret, extra] = statements
-  if (ret?.type === 'IfStatement' && !ret.alternate && statements.length === 2) {
-    const yes =
-      ret.consequent.type === 'BlockStatement' && ret.consequent.body.length === 1
-        ? ret.consequent.body[0]
-        : ret.consequent
-    check(
-      yes.type === 'ReturnStatement' && yes.argument && extra.type === 'ReturnStatement' && extra.argument,
-      'Expected an early return followed by a return',
-    )
-    return { type: 'ConditionalExpression', test: ret.test, consequent: yes.argument, alternate: extra.argument }
-  }
-
-  check(!extra && ret?.type === 'ReturnStatement' && ret.argument, 'Expected one pure return expression')
-  return ret.argument
-}
-
-// Only an inferred const can carry a condition to another use. A ref or
-// computed boolean is an independent reactive value in the browser.
-const constant = (type, code, inferred?) => {
-  return { type, code, yes: inferred?.yes, no: inferred?.no }
-}
-
-const initializer = (node, declared, env, scope) => {
-  return expression(node, scope, env.models, env.imports, false, declared)
-}
-
-const functionResult = (fn, env, scope, declared?: string) => {
-  check(!fn.async && !fn.generator && !fn.typeParameters, 'Only synchronous non-generic functions are supported')
-  if (fn.body.type !== 'BlockStatement') return initializer(fn.body, declared, env, scope)
-  const statements = fn.body.body
-  const locals: { binding: { code: string; used?: boolean }; rhs: string }[] = []
-  for (const statement of statements) {
-    if (statement.type !== 'VariableDeclaration') break
-    const [decl] = statement.declarations
-    check(
-      statement.kind === 'const' && statement.declarations.length === 1 && decl.id.type === 'Identifier' && decl.init,
-      'Expected one local const binding',
-    )
-    const annotation = decl.id.typeAnnotation?.typeAnnotation
-    const explicit = annotation && typeOf(annotation, env.types)
-    const value = initializer(decl.init, explicit, env, scope)
-    const type = explicit ?? value.type
-    check(type !== 'function' && !isLiteral(type), 'Expected a typed local value')
-    const binding = constant(type, 'local' + locals.length, !annotation && value)
-    scope.set(decl.id.name, binding)
-    locals.push({ binding, rhs: expect(value, type) })
-  }
-
-  const result = initializer(singleReturn(statements.slice(locals.length)), declared, env, scope)
-  if (!locals.length) return result
-  const lines = locals.map(({ binding, rhs }) => (binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`))
-  const branches = [...lines, resultBody(result)].join('\n')
-  return { type: result.type, branches, code: `func() ${goType(result.type)} {\n${branches}\n}()` }
-}
-
-const pureFunction = (fn, env, code) => {
-  const scope = new Map(env.scope)
-  const params: string[] = []
-  const args = fn.params.map(param => {
-    check(param.type === 'Identifier' && !param.optional, 'Expected a typed parameter')
-    const type = typeOf(param.typeAnnotation?.typeAnnotation, env.types)
-    const arg = 'arg' + field(param.name)
-    scope.set(param.name, { type, code: arg })
-    params.push(type)
-    return `${arg} ${goType(type)}`
-  })
-  const declared = fn.returnType && typeOf(fn.returnType.typeAnnotation, env.types)
-  const value = functionResult(fn, env, scope, declared)
-  check(value.type !== 'function', 'A presentation function must return data')
-  const result = declared ?? value.type
-  const body = value.type === result ? resultBody(value) : 'return ' + expect(value, result)
-  const signature = `(${args.join(', ')}) ${goType(result)} {\n${body}\n}`
-  return { type: 'function', code, params, result, signature }
-}
-
-// Paired functions have closed signatures. Imported JS never runs in Go.
-const formats = new Map([
-  ['formatNumber', { code: 'ssr.NumberString', params: ['float64'] }],
-  ['formatFixed', { code: 'ssr.FormatFixed', params: ['float64', 'float64'] }],
-  ['formatUTC', { code: 'ssr.FormatUTC', params: ['float64'] }],
-])
-
-const importFormats = (node, env) => {
-  check(node.specifiers.length && node.importKind !== 'type', 'Expected named formatting helpers')
-  for (const spec of node.specifiers) {
-    const fn = formats.get(spec.imported?.name)
-    check(fn && spec.importKind !== 'type', 'Unknown paired formatting helper')
-    const value = { ...fn, type: 'function', result: 'string' }
-    env.scope.set(spec.local.name, value)
-    env.members?.set(spec.local.name, value)
-  }
-}
-
-// Only an awaited call in a loader can consume an async binding.
-const declareQuery = (variable, env) => {
-  const { id, init } = variable
-  const types = init.typeParameters?.params ?? []
-  check(
-    id.type === 'Identifier' &&
-      !id.typeAnnotation &&
-      types.length === 2 &&
-      types.every(t => t.type === 'TSTypeReference'),
-    'Expected defineQuery<Input, Output> with two named records',
-  )
-  const [input, output] = types.map(t => typeOf(t, env.types))
-  const params = Object.entries(env.models.get(input))
-  check(
-    params.every(([, type]) => type === 'string'),
-    'Query parameters must be required strings',
-  )
-  const [route] = init.arguments
-  check(
-    init.arguments.length === 1 &&
-      route.type === 'StringLiteral' &&
-      /^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(route.value),
-    'Expected a literal local /api/ path',
-  )
-  const name = field(id.name)
-  env.scope.set(id.name, { type: 'async', query: true, code: name, params: [input], result: output })
-  for (const symbol of [name, name + 'Path']) {
-    check(!env.functions.has(symbol) && !env.models.has('*' + symbol), `Duplicate query symbol ${symbol}`)
-    env.functions.add(symbol)
-  }
-  for (const pkg of ['context', 'net/url', 'vue-go-ssr/go/data']) env.imports.add(pkg)
-  const pairs = params.map(([key]) => `"${key}": {params.${field(key)}}`)
-  env.declarations.push(`const ${name}Path = ${JSON.stringify(route.value)}
-
-func ${name}(ctx context.Context, client *data.Client, params ${input.slice(1)}) (${output}, error) {
-  return data.Get[${output.slice(1)}](ctx, client, ${name}Path, url.Values{${pairs.join(', ')}})
-}`)
-}
-
-// Modules are explicitly provided by the project. Compilation never runs application code.
 const sharedModule = (filename, source, common) => {
-  const env = { ...common, types: new Map(), scope: new Map() }
-  const exports = new Map()
   const middleware = filename.startsWith('src/middleware/')
-  let defineMiddleware, compiled
+  let defineMiddleware: string | undefined,
+    compiled = false
 
-  for (const node of script(source)) {
-    diagnose(
-      filename,
-      source,
-      () => {
-        if (middleware && node.type === 'ImportDeclaration' && node.source.value === routerModule) {
-          const [spec] = node.specifiers
-          check(
-            node.specifiers.length === 1 &&
-              spec.type === 'ImportSpecifier' &&
-              spec.imported.type === 'Identifier' &&
-              spec.imported.name === 'defineRouteMiddleware' &&
-              spec.importKind !== 'type' &&
-              node.importKind !== 'type',
-            'Import defineRouteMiddleware directly',
-            node,
+  const result = compileModule(filename, source, common, (node, env, exports) => {
+    if (middleware && node.type === 'ImportDeclaration' && node.source.value === routerModule) {
+      const [spec] = node.specifiers
+      check(
+        node.specifiers.length === 1 &&
+          spec.type === 'ImportSpecifier' &&
+          spec.imported.type === 'Identifier' &&
+          spec.imported.name === 'defineRouteMiddleware' &&
+          spec.importKind !== 'type' &&
+          node.importKind !== 'type',
+        'Import defineRouteMiddleware directly',
+        node,
+      )
+      defineMiddleware = spec.local.name
+      return true
+    }
+
+    if (middleware && node.type === 'ExportDefaultDeclaration') {
+      const call = node.declaration
+      check(
+        defineMiddleware &&
+          call.type === 'CallExpression' &&
+          call.callee.type === 'Identifier' &&
+          call.callee.name === defineMiddleware &&
+          !call.typeParameters &&
+          call.arguments.length === 1,
+        'Export default defineRouteMiddleware(async (to, from) => { ... })',
+        node,
+      )
+      const code = middlewareName(filename)
+      check(!env.functions.has(code), 'Conflicting middleware name ' + code, node)
+      env.functions.add(code)
+      compileMiddleware(call.arguments[0], code, env, t => typeOf(t, env.types))
+      compiled = true
+      return true
+    }
+
+    if (node.type === 'ImportDeclaration' && (env.store || (middleware && node.source.value.startsWith('.')))) {
+      if (node.source.value === 'pinia' || node.source.value === 'vue') return true
+      if (node.source.value === formatModule) return false
+      const target = path.join(path.dirname(filename), node.source.value)
+      const file = target.endsWith('.ts') ? target : target + '.ts'
+      const module = env.modules.get(file) ?? env.dependency?.(file)
+      check(node.specifiers.length, 'Use named imports', node)
+      for (const spec of node.specifiers) {
+        check(spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier', 'Use named imports', spec)
+        const value = module?.get(spec.imported.name)
+        const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
+        if (typeOnly && typeof value === 'string') env.types.set(spec.local.name, value)
+        else if (!typeOnly && value?.type === 'async') env.scope.set(spec.local.name, value)
+        else if (middleware && !typeOnly && ['storeFactory', 'function'].includes(value?.type))
+          env.scope.set(spec.local.name, value)
+        else
+          throw failure(
+            spec,
+            middleware
+              ? 'Import a registered store, shared loader or presentation helper.'
+              : 'Import a record with import type or a shared loader for initialize().',
           )
-          defineMiddleware = spec.local.name
-          return
-        }
+      }
+      return true
+    }
 
-        if (middleware && node.type === 'ExportDefaultDeclaration') {
-          const call = node.declaration
-          check(
-            defineMiddleware &&
-              call.type === 'CallExpression' &&
-              call.callee.type === 'Identifier' &&
-              call.callee.name === defineMiddleware &&
-              !call.typeParameters &&
-              call.arguments.length === 1,
-            'Export default defineRouteMiddleware(async (to, from) => { ... })',
-            node,
-          )
-          const code = middlewareName(filename)
-          check(!env.functions.has(code), 'Conflicting middleware name ' + code, node)
-          env.functions.add(code)
-          compileMiddleware(call.arguments[0], code, env, t => typeOf(t, env.types))
-          compiled = true
-          return
-        }
-
-        if (node.type === 'ImportDeclaration' && (env.store || (middleware && node.source.value.startsWith('.')))) {
-          if (node.source.value === 'pinia' || node.source.value === 'vue') return
-          if (node.source.value === formatModule) return importFormats(node, env)
-          const target = path.join(path.dirname(filename), node.source.value)
-          const file = target.endsWith('.ts') ? target : target + '.ts'
-          const module = env.modules.get(file) ?? env.dependency?.(file)
-          check(node.specifiers.length, 'Use named imports', node)
-          for (const spec of node.specifiers) {
-            check(spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier', 'Use named imports', spec)
-            const value = module?.get(spec.imported.name)
-            const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
-            if (typeOnly && typeof value === 'string') env.types.set(spec.local.name, value)
-            else if (!typeOnly && value?.type === 'async') env.scope.set(spec.local.name, value)
-            else if (middleware && !typeOnly && ['storeFactory', 'function'].includes(value?.type))
-              env.scope.set(spec.local.name, value)
-            else
-              throw failure(
-                spec,
-                middleware
-                  ? 'Import a registered store, shared loader or presentation helper.'
-                  : 'Import a record with import type or a shared loader for initialize().',
-              )
-          }
-          return
-        }
-
-        if (node.type === 'ImportDeclaration' && node.source.value === asyncModule) {
-          const [spec] = node.specifiers
-          check(
-            node.specifiers.length === 1 &&
-              spec.type === 'ImportSpecifier' &&
-              spec.imported.type === 'Identifier' &&
-              spec.imported.name === 'Routine' &&
-              spec.importKind !== 'type' &&
-              node.importKind !== 'type',
-            'Expected a named Routine import',
-          )
-          env.routine = spec.local.name
-          return
-        }
-
-        if (node.type === 'ImportDeclaration' && node.source.value === formatModule) return importFormats(node, env)
-        if (node.type === 'ImportDeclaration' && node.source.value === dataModule) {
-          const [spec] = node.specifiers
-          check(
-            node.specifiers.length === 1 &&
-              spec.type === 'ImportSpecifier' &&
-              spec.imported.type === 'Identifier' &&
-              spec.imported.name === 'defineQuery' &&
-              spec.importKind !== 'type' &&
-              node.importKind !== 'type',
-            'Expected a named defineQuery import',
-          )
-          env.query = spec.local.name
-          return
-        }
-
-        const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node
-        check(decl, 'Expected a local declaration')
-        let value, name
-        if (isRecordDeclaration(decl)) {
-          name = decl.id.name
-          value = readRecord(decl, env, '')
-        } else {
-          const variable =
-            decl.type === 'VariableDeclaration' && decl.kind === 'const' && decl.declarations.length === 1
-              ? decl.declarations[0]
-              : undefined
-
-          if (env.store && variable) {
-            exports.set(env.store.name, compileStore(env.store, env, typeOf, functionResult))
-            return
-          }
-          if (
-            env.query &&
-            variable?.init?.type === 'CallExpression' &&
-            variable.init.callee.type === 'Identifier' &&
-            variable.init.callee.name === env.query
-          ) {
-            check(node !== decl, 'Queries must be exported constants')
-            return declareQuery(variable, env)
-          }
-
-          let fn
-          if (variable && variable.id.type === 'Identifier' && variable.init?.type === 'ArrowFunctionExpression') {
-            name = variable.id.name
-            fn = variable.init
-          } else {
-            check(
-              decl.type === 'FunctionDeclaration' && decl.id,
-              'Expected a record type, query, presentation function or async loader',
-            )
-            name = decl.id.name
-            fn = decl
-          }
-          const code = (fn.async && node !== decl ? '' : 'shared') + field(name)
-          check(!env.functions.has(code) && !env.models.has('*' + code), `Duplicate shared function ${name}`)
-          env.functions.add(code)
-
-          if (fn.async) {
-            const loader = compileLoader(decl, fn, name, code, env, t => typeOf(t, env.types))
-            env.scope.set(name, loader)
-            if (node !== decl) exports.set(name, loader)
-            return
-          }
-
-          value = pureFunction(fn, env, code)
-          env.scope.set(name, value)
-          env.declarations.push(`func ${code}${value.signature}`)
-        }
-
-        if (node !== decl) exports.set(name, value)
-      },
-      node,
-    )
-  }
+    const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node
+    if (env.store && decl?.type === 'VariableDeclaration' && decl.kind === 'const' && decl.declarations.length === 1) {
+      exports.set(env.store.name, compileStore(env.store, env, typeOf, functionResult))
+      return true
+    }
+    return false
+  })
 
   if (middleware && !compiled) {
     throw new Error(`${filename}: export default defineRouteMiddleware(async (to, from) => { ... })`)
   }
-
-  return exports
+  return result
 }
 
 export const transformLoaders = (filename, source, output = source, read, routes) => {
