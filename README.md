@@ -205,6 +205,11 @@ For example, a page that makes two sequential calls might produce this trace.
 The [Vite plugin](packages/compiler-vue/src/dev.ts) serves client modules and
 forwards page requests to the [playground](apps/playground/platform/main.go)
 or [dashboard](apps/dashboard/platform/http.go) Go handler.
+The [shared Vite preset](packages/platform/src/vite.ts) follows the client
+entry's imports and adds stylesheet links to the HTML head. This lets the
+browser paint the styled page before hydration, including scoped Vue styles.
+The dashboard also supplies the initial Vuetify theme in the HTML.
+
 Requests wait during a rebuild so HTML and browser code match. Compiler and Go
 build failures appear in the terminal and browser overlay. Fix the source and
 save to recover. Stop both processes with Ctrl+C.

@@ -1,10 +1,44 @@
-import type { UserConfig } from 'vite'
+import { isCSSRequest, type DevEnvironment, type HtmlTagDescriptor, type UserConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import VueRouter from 'vue-router/vite'
 import { vueGoBoundaries, vueGoDev } from '@go-ssr/compiler-vue'
 import { routing } from '@go-ssr/compiler-vue/routing'
 
 type Options = { root: URL; tags: string[]; watch?: string[] }
+
+// Walk the client imports in evaluation order so the first paint has the same
+// cascade as hydration. Vite reuses these links for CSS updates via their IDs.
+const devStyles = async (client: DevEnvironment) => {
+  const links: HtmlTagDescriptor[] = []
+  const seen = new Set<string>()
+
+  const visit = async (url: string) => {
+    if (seen.has(url)) return
+    seen.add(url)
+
+    await client.transformRequest(url)
+    const mod = await client.moduleGraph.getModuleByUrl(url)
+    if (!mod) return
+
+    for (const dep of mod.importedModules) {
+      if (!isCSSRequest(dep.url)) {
+        await visit(dep.url)
+        continue
+      }
+
+      if (!dep.id || seen.has(dep.url) || /[?&](?:inline|raw|url)\b/.test(dep.url)) continue
+      seen.add(dep.url)
+      links.push({
+        tag: 'link',
+        attrs: { rel: 'stylesheet', href: dep.url, 'data-vite-dev-id': dep.id },
+        injectTo: 'head',
+      })
+    }
+  }
+
+  await visit('/platform/entry-client.ts')
+  return links
+}
 
 export const vueGo = ({ root, tags, watch = [] }: Options): UserConfig => {
   const boundaries = vueGoBoundaries()
@@ -18,6 +52,13 @@ export const vueGo = ({ root, tags, watch = [] }: Options): UserConfig => {
         features: { componentIdGenerator: boundaries.api.componentIdGenerator },
         template: { compilerOptions: { comments: false } },
       }),
+      {
+        name: 'vue-go-dev-styles',
+        apply: 'serve',
+        transformIndexHtml(_, { server }) {
+          if (server) return devStyles(server.environments.client)
+        },
+      },
       vueGoDev({
         tags,
         watch: [

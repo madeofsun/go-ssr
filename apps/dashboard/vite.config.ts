@@ -1,11 +1,41 @@
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, mergeConfig } from 'vite'
+import { createVuetify } from 'vuetify'
 import { vueGo } from '@go-ssr/platform/vite'
+
+const vuetifyCSS = fileURLToPath(import.meta.resolve('vuetify/dist/vuetify.min.css'))
 
 const dashboard = defineConfig({
   optimizeDeps: { include: ['vuetify', 'vuetify/components'] },
   preview: { proxy: { '/api/portfolio': 'http://127.0.0.1:4182' } },
   plugins: [
+    {
+      name: 'dashboard-vuetify-styles',
+      // The optimized component barrel imports every component's CSS. Use
+      // Vuetify's bundled stylesheet for a single blocking request in dev.
+      apply: 'serve',
+      enforce: 'pre',
+      resolveId(source) {
+        if (source === 'vuetify/styles' || (source.includes('/vuetify/lib/') && source.endsWith('.css'))) {
+          return vuetifyCSS
+        }
+      },
+    },
+    {
+      name: 'dashboard-theme',
+      transformIndexHtml() {
+        const { theme } = createVuetify()
+        return [
+          {
+            tag: 'style',
+            attrs: { id: 'vuetify-theme-stylesheet' },
+            children: theme.styles.value,
+            injectTo: 'head',
+          },
+        ]
+      },
+    },
     {
       name: 'dashboard-notices',
       generateBundle() {

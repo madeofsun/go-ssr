@@ -21,12 +21,20 @@ test('dashboard dev starts with no configured portfolio service', async t => {
     if (previous !== undefined) process.env.PORTFOLIO_SERVICE = previous
   })
 
-  const { get, issues } = await devServer(t, 'dashboard', serviceFiles)
+  const { origin, get, issues, browser } = await devServer(t, 'dashboard', serviceFiles)
   const response = await get('')
   const html = await response.text()
   assert.equal(response.status, 200, html)
   assert.match(html, /Total balance/)
   assert.equal((await get('api/portfolio/summary?page=Overview')).status, 200)
+
+  const ssrPage = await browser.newPage({ javaScriptEnabled: false })
+  await ssrPage.goto(origin)
+  assert.equal(await ssrPage.locator('head link[rel="stylesheet"][href*="vuetify"]').count(), 1)
+  assert.equal(await ssrPage.locator('.rail').evaluate(el => getComputedStyle(el).position), 'fixed')
+  const search = ssrPage.locator('.v-btn.search')
+  assert.equal(await search.evaluate(el => getComputedStyle(el).display), 'flex')
+  assert.equal(await search.evaluate(el => getComputedStyle(el).getPropertyValue('--v-theme-surface')), '255,255,255')
   assert.deepEqual(issues, [])
 })
 

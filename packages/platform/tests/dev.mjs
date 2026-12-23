@@ -56,5 +56,5 @@ export const devServer = async (t, app, extra = []) => {
     await page.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
     starting = false
   }
-  return { origin, get, root, temp, logs, page, mounted, issues }
+  return { origin, get, root, temp, logs, browser, page, mounted, issues }
 }

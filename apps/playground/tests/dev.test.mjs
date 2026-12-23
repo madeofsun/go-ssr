@@ -5,7 +5,9 @@ import test from 'node:test'
 import { devServer } from '../../../packages/platform/tests/dev.mjs'
 
 test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, async t => {
-  const { origin, get, root, temp, logs, page, mounted, issues } = await devServer(t, 'playground', ['tests/fixtures'])
+  const { origin, get, root, temp, logs, browser, page, mounted, issues } = await devServer(t, 'playground', [
+    'tests/fixtures',
+  ])
   const redirect = await get('library')
   assert.equal(redirect.status, 302, await redirect.text())
   assert.equal(redirect.headers.get('location'), '/reading')
@@ -15,6 +17,11 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
   assert.match(html, /\/@vite\/client/)
   assert.match(html, /Log 2 minutes/)
   assert.match(html, /id="pinia-state"/)
+
+  const ssrPage = await browser.newPage({ javaScriptEnabled: false })
+  await ssrPage.goto(origin + 'reading')
+  assert.equal(await ssrPage.locator('body').evaluate(el => getComputedStyle(el).margin), '0px')
+  assert.equal(await ssrPage.locator('main ul').evaluate(el => getComputedStyle(el).borderTopWidth), '2px')
 
   await page.goto(origin + 'reading')
   await mounted()
