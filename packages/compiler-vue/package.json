@@ -15,10 +15,7 @@
   "files": [
     "dist/*.js",
     "dist/*.d.ts",
-    "dist/*.map",
-    "src",
-    "!dist/upstream.*",
-    "!src/upstream.ts"
+    "!dist/upstream.*"
   ],
   "engines": {
     "node": ">=26"

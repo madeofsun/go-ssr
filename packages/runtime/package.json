@@ -15,8 +15,7 @@
   "files": [
     "dist/*.js",
     "dist/*.d.ts",
-    "dist/*.map",
-    "src"
+    "vue/ClientOnly.go.vue"
   ],
   "exports": {
     "./macros": {
@@ -42,7 +41,7 @@
       "types": "./dist/format.d.ts",
       "default": "./dist/format.js"
     },
-    "./ClientOnly.go.vue": "./src/ClientOnly.go.vue"
+    "./ClientOnly.go.vue": "./vue/ClientOnly.go.vue"
   },
   "peerDependencies": {
     "vue": "3.5.48"

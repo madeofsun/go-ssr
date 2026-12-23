@@ -23,10 +23,8 @@ npx pnpm@10.18.3 install --frozen-lockfile
 ```
 
 Installation builds all four libraries. Run `npm run build:packages` to rebuild
-them once or `npm run dev:packages` to watch them with `tsc`. JavaScript source
-maps point stack traces back to TypeScript when Node runs with
-`--enable-source-maps`. Declaration maps let editors navigate from an app
-to the library source. Node 26 runs the [shared compiler tests](../../packages/compiler/tests)
+them once or `npm run dev:packages` to watch them with `tsc`.
+Node 26 runs the [shared compiler tests](../../packages/compiler/tests)
 and [Vue compiler tests](../../packages/compiler-vue/tests) directly against the compiled libraries.
 
 ## Start a dev server

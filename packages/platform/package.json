@@ -14,9 +14,7 @@
   "type": "module",
   "files": [
     "dist/*.js",
-    "dist/*.d.ts",
-    "dist/*.map",
-    "src"
+    "dist/*.d.ts"
   ],
   "engines": {
     "node": ">=26"

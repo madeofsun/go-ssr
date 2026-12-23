@@ -6,8 +6,6 @@
     "verbatimModuleSyntax": true,
     "composite": true,
     "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true,
     "noEmitOnError": true,
     "skipLibCheck": true
   }

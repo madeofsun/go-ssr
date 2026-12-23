@@ -92,7 +92,7 @@ defineProps<{ listTitle: string }>()
 ```
 
 - In a shared `.go.vue` file, use a relative default import and render the
-  plain component as a tag in the default slot of the [runtime wrapper](../../packages/runtime/src/ClientOnly.go.vue).
+  plain component as a tag in the default slot of the [runtime wrapper](../../packages/runtime/vue/ClientOnly.go.vue).
   A plain component can have its own plain Vue children, browser libraries and
   reactive state. Use the same [emitter binding](#browser-handlers-in-shared-components)
   as in shared components. Plain components need no registration in `generate.mjs`.

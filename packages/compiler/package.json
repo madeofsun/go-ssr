@@ -15,8 +15,6 @@
   "files": [
     "dist/*.js",
     "dist/*.d.ts",
-    "dist/*.map",
-    "src",
     "go/gofiles/main.go"
   ],
   "engines": {

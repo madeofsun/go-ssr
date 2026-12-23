@@ -105,8 +105,10 @@ Vite writes browser and reference SSR bundles to `dist/client/` and
 `dist/server/` beside `dist-go/`. The portfolio service writes `dist/data.json`.
 Each project's `embed.go` declares which files to include in its Go binary.
 The workspace `dist/` holds executables. Each npm package exports compiled
-ESM and generated declarations from its own `dist/`. Vite reads the
-[ClientOnly component](../../packages/runtime/src/ClientOnly.go.vue) directly from source.
+ESM and TypeScript declarations from its own `dist/`. The packages omit
+`src/`, JavaScript source maps and declaration maps. The runtime also ships
+[ClientOnly.go.vue](../../packages/runtime/vue/ClientOnly.go.vue) for Vite to
+compile. Import it as `@go-ssr/runtime/ClientOnly.go.vue`.
 
 ## Compiler direction
 
