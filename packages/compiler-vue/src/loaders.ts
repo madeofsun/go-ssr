@@ -18,7 +18,7 @@ type Binding = {
 
 // Only edit nodes accepted by the same pass that generates the Go function.
 // Keep the original TS bodies and source offsets for Vite's TS transform.
-export function loaderEdits(source, filename) {
+export const loaderEdits = (source, filename) => {
   const js = new MagicString(source)
   let prefix = '__vueGo'
   while (source.includes(prefix)) prefix += '_'
@@ -76,13 +76,13 @@ export function loaderEdits(source, filename) {
   }
 }
 
-function requireNode(ok: unknown, node, message: string, hint?: string): asserts ok {
+const requireNode: (ok: unknown, node, message: string, hint?: string) => asserts ok = (ok, node, message, hint) => {
   if (!ok) throw failure(node, message, hint)
 }
 
 // A context is a lexical capability, never a serializable value. Only a
 // direct .cancelled read (possibly through a const binding) is exposed.
-function contextRead(node, scope, env) {
+const contextRead = (node, scope, env) => {
   if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return false
   const { object, property, computed } = node.callee
   if (object.type !== 'Identifier' || scope.get(object.name)?.type !== 'routine' || property.name !== 'CTX')
@@ -92,7 +92,7 @@ function contextRead(node, scope, env) {
   return true
 }
 
-function resultType(fn, resolve) {
+const resultType = (fn, resolve) => {
   const annotation = fn.returnType?.typeAnnotation
   if (!annotation) return
   const types = annotation.typeParameters?.params
@@ -104,7 +104,7 @@ function resultType(fn, resolve) {
   return types[0].type === 'TSVoidKeyword' ? 'void' : resolve(types[0])
 }
 
-function routineMethod(call, scope) {
+const routineMethod = (call, scope) => {
   const fn = call.callee
   if (
     call.type === 'CallExpression' &&
@@ -116,7 +116,7 @@ function routineMethod(call, scope) {
     return fn.property.name
 }
 
-function milliseconds(node, bindings, env) {
+const milliseconds = (node, bindings, env) => {
   let literal
   if (node.type === 'NumericLiteral') literal = node.value
   if (node.type === 'UnaryExpression' && node.operator === '-' && node.argument.type === 'NumericLiteral') {
@@ -137,7 +137,7 @@ function milliseconds(node, bindings, env) {
   return expect(value, 'float64')
 }
 
-export function compileLoader(decl, fn, name, code, env, resolve) {
+export const compileLoader = (decl, fn, name, code, env, resolve) => {
   requireNode(!fn.generator && !fn.typeParameters, fn, 'Use a non-generic async function')
   const scope = new Map(env.scope)
   if (env.routine) scope.set(env.routine, { type: 'routine' })
@@ -167,7 +167,7 @@ export function compileLoader(decl, fn, name, code, env, resolve) {
   return { type: 'async', code, params, result }
 }
 
-export function compileMiddleware(fn, code, env, resolve) {
+export const compileMiddleware = (fn, code, env, resolve) => {
   requireNode(
     fn?.type === 'ArrowFunctionExpression' &&
       fn.async &&
@@ -208,7 +208,7 @@ ${body}
 
 // Task bodies use the same control flow as loaders. Share the name supply
 // so nested tasks can capture outer locals without accidentally shadowing them.
-function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) {
+const compileBody = (fn, scope, env, resolve, fresh, slot?, middleware = false) => {
   const lines: (string | (() => string))[] = []
   const declared = middleware ? '*router.Decision' : (resultType(fn, resolve) ?? slot?.type)
   let result = declared,
@@ -218,7 +218,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
   // A protected block can fall through, return from the loader or propagate
   // an error. The extra boolean distinguishes fallthrough from returning a
   // zero value (including null). Emit the tuples after inferring the result.
-  function completion(inner, value, err, returned) {
+  const completion = (inner, value, err, returned) => {
     if (!inner && slot) {
       if (!returned) return 'return ' + err
       const rhs = slot.type ? expect({ type: result, code: value }, slot.type) : value
@@ -236,7 +236,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
   const checkCancelled = inner => `if err := ctx.Err(); err != nil { ${fail(inner)} }`
   lines.push(() => checkCancelled(false))
 
-  function callback(task, bindings, method, slot) {
+  const callback = (task, bindings, method, slot) => {
     requireNode(
       task.type === 'ArrowFunctionExpression' && task.async && !task.params.length && !task.typeParameters,
       task,
@@ -254,7 +254,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
     return { result, code: `func(ctx context.Context) error {\n${body}\n}` }
   }
 
-  function timer(call, method, hint, bindings, inner, discard) {
+  const timer = (call, method, hint, bindings, inner, discard) => {
     const timeout = method === 'withTimeout'
     requireNode(
       !call.typeParameters && call.arguments.length === (timeout ? 2 : 1),
@@ -284,7 +284,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
     return { type, code: slot.code }
   }
 
-  function parallel(call, hint, bindings, inner, discard) {
+  const parallel = (call, hint, bindings, inner, discard) => {
     const [tasks] = call.arguments
     requireNode(
       !call.typeParameters &&
@@ -343,7 +343,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
     return { type, code: group }
   }
 
-  function evaluate(node, hint, bindings, inner, discard = false) {
+  const evaluate = (node, hint, bindings, inner, discard = false) => {
     current = node
     if (node.type !== 'AwaitExpression') {
       return expression(node, bindings, env.models, env.imports, false, hint)
@@ -391,7 +391,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
 
   // Publication invalidates getter caches and narrowing based on the old
   // state. End the guard here so no old binding can be read after success.
-  function initialize(call, store, bindings, inner) {
+  const initialize = (call, store, bindings, inner) => {
     const target = store.initialize
     requireNode(
       target && !inner && !call.callee.computed && !call.typeParameters,
@@ -417,7 +417,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
     return 'nil'
   }
 
-  function decision(node, bindings, inner) {
+  const decision = (node, bindings, inner) => {
     if (!node) return 'nil'
     const call = node.type === 'AwaitExpression' && node.argument
     if (
@@ -449,7 +449,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
     throw failure(node, 'Return a boolean, an internal path, a named route or nothing from middleware.')
   }
 
-  function finish(node, bindings, inner) {
+  const finish = (node, bindings, inner) => {
     if (middleware) {
       const code = decision(node, bindings, inner)
       lines.push(() => success(inner, code))
@@ -474,13 +474,13 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
     })
   }
 
-  function success(inner, code) {
+  const success = (inner, code) => {
     if (!inner && result === 'void') return 'return ctx.Err()'
     const guard = !inner && hasTry ? checkCancelled(false) + '\n' : ''
     return guard + completion(inner, code, 'nil', true)
   }
 
-  function attempt(stmt, bindings, inner, cleanup) {
+  const attempt = (stmt, bindings, inner, cleanup) => {
     hasTry = true
     const index = fresh()
     const value = 'result' + index,
@@ -532,7 +532,7 @@ function compileBody(fn, scope, env, resolve, fresh, slot?, middleware = false) 
     return exits
   }
 
-  function statements(body, outer, inner, cleanup = false) {
+  const statements = (body, outer, inner, cleanup = false) => {
     let scope = new Map(outer) as Map<string, Binding> & Map<typeof contextAccess, (node: object) => boolean>
     scope.set(contextAccess, node => contextRead(node, scope, env))
     let exits = false

@@ -27,10 +27,10 @@ const browserGlobals = new Set(['window', 'document', 'localStorage', 'sessionSt
 
 // Vue's walker understands local parameters, block declarations, property
 // names and destructuring. Include type references for import partitioning.
-function references(node, exclude?) {
+const references = (node, exclude?) => {
   const refs = new Map()
 
-  function add(id) {
+  const add = id => {
     if (!exclude?.some(n => id.start >= n.start && id.end <= n.end)) refs.set(id.name, id)
   }
 
@@ -46,21 +46,21 @@ function references(node, exclude?) {
   return refs
 }
 
-function templateUses(template, add, events, clientContent) {
-  function inspect(exp, locals, browser) {
+const templateUses = (template, add, events, clientContent) => {
+  const inspect = (exp, locals, browser) => {
     if (!exp || exp.isStatic) return
     const names = exp.ast ? references(exp.ast).keys() : [exp.content.trim()]
     for (const name of names) if (!locals.has(name)) add(name, exp, browser)
   }
 
-  function bind(exp, locals) {
+  const bind = (exp, locals) => {
     if (!exp) return
     if (exp.ast?.params) {
       for (const param of exp.ast.params) for (const id of extractIdentifiers(param)) locals.add(id.name)
     } else locals.add(exp.content.trim())
   }
 
-  function visit(node, locals, browser) {
+  const visit = (node, locals, browser) => {
     const outer = locals
     if (node.type === NodeTypes.INTERPOLATION) return inspect(node.content, locals, browser)
     if (node.type !== NodeTypes.ELEMENT) return
@@ -93,7 +93,7 @@ function templateUses(template, add, events, clientContent) {
 
 // Erase complete statements and individual import specifiers without shifting
 // offsets. The original source is still used for the browser and scoped CSS.
-function projectImports(stmt, removed, source, erase) {
+const projectImports = (stmt, removed, source, erase) => {
   const specs = stmt.specifiers
   if (removed.size === specs.length) return erase(stmt.start, stmt.end)
   const named = specs.filter(s => s.type === 'ImportSpecifier')
@@ -122,7 +122,7 @@ function projectImports(stmt, removed, source, erase) {
 
 // A nested await, e.g. (await read()).title, also makes setup asynchronous.
 // Awaiting inside an event or lifecycle callback does not change setup.
-function checkInitializer(init) {
+const checkInitializer = init => {
   walk(init, {
     enter(node) {
       if (['FunctionExpression', 'ArrowFunctionExpression', 'ObjectMethod', 'ClassMethod'].includes(node.type)) {
@@ -139,7 +139,7 @@ function checkInitializer(init) {
 }
 
 // Keep offsets stable for Vue's script transform, loader edits and diagnostics.
-function applyEdits(source, edits) {
+const applyEdits = (source, edits) => {
   let projected = '',
     offset = 0
   for (const { start, end, replacement } of edits.sort((a, b) => a.start - b.start)) {
@@ -155,7 +155,7 @@ type Root = { name: string; node: object; via: string }
 
 // Functions declare their execution boundary. Local data and imports follow
 // all of their consumers. Any shared use keeps the binding in the SSR graph.
-export function projectBrowser(source, program, template, { setup, emits, forGo, clientContent, store }) {
+export const projectBrowser = (source, program, template, { setup, emits, forGo, clientContent, store }) => {
   const bindings = new Map(),
     browser = new Set(),
     events: import('@vue/compiler-dom').DirectiveNode[] = []
@@ -166,7 +166,7 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
     clientEdits: Edit[] = [],
     macros = new Set()
 
-  function unwrap(call) {
+  const unwrap = call => {
     macros.add(call.callee)
     const [fn] = call.arguments
     // Keep the callback parenthesized without retaining a trailing comma.
@@ -177,25 +177,25 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
     )
   }
 
-  function erase(start, end, replacement = '') {
+  const erase = (start, end, replacement = '') => {
     edits.push({ start, end, replacement })
   }
 
-  function add(name, node, client, via = 'template') {
+  const add = (name, node, client, via = 'template') => {
     const roots = client ? clientRoots : sharedRoots
     roots.push({ name, node, via })
   }
 
-  function isContract(init) {
+  const isContract = init => {
     return setup && init?.type === 'CallExpression' && contracts.has(init.callee.name)
   }
 
-  function register(
+  const register = (
     name,
     stmt,
     deps,
     options: { client?: boolean; eager?: boolean; spec?: object; widget?: boolean; init?: object; emit?: boolean } = {},
-  ) {
+  ) => {
     bindings.set(name, { stmt, deps, ...options })
     if (options.client) add(name, stmt, true, 'browser')
     else if (options.eager) add(name, stmt, false, 'setup')
@@ -321,7 +321,7 @@ export function projectBrowser(source, program, template, { setup, emits, forGo,
   const reachable = new Set(),
     paths = new Map()
 
-  function trace(roots, client) {
+  const trace = (roots, client) => {
     const queue = roots.map(({ name, node, via }) => ({ name, node, path: [via, name] }))
     for (const { name, node, path } of queue) {
       const binding = bindings.get(name)

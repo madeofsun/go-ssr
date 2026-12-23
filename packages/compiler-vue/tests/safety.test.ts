@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compile, CompilerDiagnostic, vueGoBoundaries } from '@go-ssr/compiler-vue'
 
-function checkBoth(filename, source, check) {
+const checkBoth = (filename, source, check) => {
   const native = filename.endsWith('.vue')
     ? { components: { Page: { filename, source } } }
     : { modules: { [filename]: source } }

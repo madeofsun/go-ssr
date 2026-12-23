@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { compileFiles, writeGenerated } from '@go-ssr/compiler-vue'
 
-function project(t) {
+const project = t => {
   // Use the workspace module so the fixture can import the real SSR runtime.
   const dir = mkdtempSync(fileURLToPath(new URL('../../../.vue-go-', import.meta.url)))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

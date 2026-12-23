@@ -7,7 +7,7 @@ export type Request = { page: string; range: string }
 export type Response = { title: string }
 export const load = defineQuery<Request, Response>('/api/view')`
 
-function generate(module, setup = '') {
+const generate = (module, setup = '') => {
   return compile({
     packageName: 'demo',
     modules: { 'view.go.ts': module },

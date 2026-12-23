@@ -10,11 +10,11 @@ import { renderToString } from 'vue/server-renderer'
 import { compile, compileFiles, writeGenerated } from '@go-ssr/compiler-vue'
 import { scanPages } from '@go-ssr/compiler-vue/routing'
 
-function project(t) {
+const project = t => {
   const root = mkdtempSync(join(tmpdir(), 'vue-pages-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
 
-  function page(name, source = '<template><p>Page</p></template>') {
+  const page = (name, source = '<template><p>Page</p></template>') => {
     const file = join(root, 'src/pages', name)
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, source)
@@ -101,7 +101,7 @@ test('compiled outlets, params and links agree with Vue SSR across the page tree
     ${script}
   </script><template>${template}</template>`
 
-  function route(file, name, path, template, props = {}, children = []) {
+  const route = (file, name, path, template, props = {}, children = []) => {
     const types = Object.entries(props)
       .map(([key, type]) => `${key}: ${type}`)
       .join('; ')

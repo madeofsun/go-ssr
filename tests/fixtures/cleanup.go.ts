@@ -14,7 +14,7 @@ export const get = defineQuery<Request, Response>('/api/item')
 
 // The tests trace this paired synchronous helper on both targets. The
 // numbers identify the inner finalizer, catch return and outer finalizer.
-export async function nested(key: string): Promise<string> {
+export const nested = async (key: string): Promise<string> => {
   try {
     try {
       const item = await get({ key })
@@ -39,7 +39,7 @@ export async function nested(key: string): Promise<string> {
   }
 }
 
-export async function cleanupVoid(key: string): Promise<void> {
+export const cleanupVoid = async (key: string): Promise<void> => {
   try {
     if (key === 'early') return
     await get({ key })

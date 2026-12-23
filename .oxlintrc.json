@@ -5,6 +5,8 @@
     "correctness": "error"
   },
   "rules": {
+    "func-style": ["error", "expression", { "overrides": { "namedExports": "expression" } }],
+    "prefer-const": "error",
     "typescript/consistent-type-definitions": ["error", "type"]
   },
   "overrides": [

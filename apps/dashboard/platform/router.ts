@@ -15,7 +15,7 @@ const globals = Object.keys(files)
   .sort()
   .map(file => files[file]!)
 
-export function createDashboardRouter(history: RouterHistory, pinia: Pinia) {
+export const createDashboardRouter = (history: RouterHistory, pinia: Pinia) => {
   const router = createRouter({ routes, history, strict: true, sensitive: true })
   const app = { pinia, router }
   router.beforeEach(

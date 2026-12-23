@@ -6,12 +6,12 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { compile } from '@go-ssr/compiler-vue'
 
-function generate(script, template = '<div/>', modules = {}) {
+const generate = (script, template = '<div/>', modules = {}) => {
   const source = `<script setup lang="ts">\n${script}\n</script><template>${template}</template>`
   return compile({ packageName: 'main', modules, components: { List: { filename: 'List.go.vue', source } } })
 }
 
-function render(t, go, calls, extraImports = '') {
+const render = (t, go, calls, extraImports = '') => {
   const dir = mkdtempSync(join(tmpdir(), 'vue-setup-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'main.go')

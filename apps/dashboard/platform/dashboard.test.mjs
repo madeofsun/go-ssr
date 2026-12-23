@@ -15,7 +15,7 @@ const processes = []
 let databaseDir
 let origin, browser
 
-async function start(binary, args = []) {
+const start = async (binary, args = []) => {
   const server = spawn('./dist/' + binary, ['-addr', '127.0.0.1:0', ...args], {
     stdio: ['ignore', 'pipe', 'inherit'],
   })
@@ -51,7 +51,7 @@ after(async () => {
   await browser?.close()
 })
 
-async function checkHTML(html) {
+const checkHTML = async html => {
   const stores = JSON.parse(html.match(/id="pinia-state">(.+?)<\/script>/)[1])
   const {
     portfolio: { model: state },
@@ -85,7 +85,7 @@ async function checkHTML(html) {
 
 // Keep failures outside the product. The real Go dashboard handles both
 // the initial HTML request and all subsequent browser queries.
-async function controlledDashboard(t, intercept) {
+const controlledDashboard = async (t, intercept) => {
   const { state, trends } = JSON.parse(readFileSync('apps/portfolio-service/dist/data.json', 'utf8'))
   const requests = []
   const service = createServer((req, res) => {
@@ -374,7 +374,7 @@ test('browser deadlines and required failures stop the pending chart at the serv
 
 // Capture the actual nodes before Vue starts. Matching innerHTML alone would
 // also pass if Vue discarded the native tree and mounted a replacement.
-async function openPortfolio(t, path, options = {}) {
+const openPortfolio = async (t, path, options = {}) => {
   const page = await browser.newPage(options)
   t.after(() => page.close())
   page.setDefaultTimeout(5000)

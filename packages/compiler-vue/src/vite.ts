@@ -19,20 +19,20 @@ type BoundaryAPI = {
 
 // Enforce the resolved graph too. This covers extensionless paths, aliases,
 // dynamic chunks, and raw imports even if a transform creates the edge.
-export function vueGoBoundaries(): Plugin<BoundaryAPI> & { api: BoundaryAPI } {
+export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } => {
   let root: string, target: 'client' | 'server', pageRoutes: Pages['routes'] | undefined
   const clientImports = new Map()
   const originals = new Map<string, string>()
   const widgets = new Set()
   let graph = boundaryGraph()
 
-  function local(id?: string) {
+  const local = (id?: string) => {
     if (!id || !path.isAbsolute(id) || id.includes('/node_modules/')) return
     // Linked workspace packages can be outside the Vite app root.
     return path.relative(root, clean(id))
   }
 
-  function checkTarget(id: string) {
+  const checkTarget = (id: string) => {
     const file = local(id)
     if (!file) return
     if (plainVue(file) && !widgets.has(file)) {

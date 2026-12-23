@@ -7,7 +7,7 @@ import { build } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { compile, vueGoBoundaries } from '@go-ssr/compiler-vue'
 
-async function bundle(t, side, files) {
+const bundle = async (t, side, files) => {
   // Keep the temporary Vite app under the playground so its Vue runtime resolves.
   const root = mkdtempSync(join(import.meta.dirname, '.vue-boundary-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
@@ -328,7 +328,7 @@ export async function inspect(data: Data) {
   }
 })
 
-async function buildLoaders(t, side, module = sequential) {
+const buildLoaders = async (t, side, module = sequential) => {
   const source = await bundle(t, side, {
     [`entry-${side}.ts`]: `export { Routine } from '@go-ssr/runtime/async'
       export * from './load.go'`,

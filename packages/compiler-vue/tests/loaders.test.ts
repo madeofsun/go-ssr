@@ -8,7 +8,7 @@ import { compile } from '@go-ssr/compiler-vue'
 
 const source = readFileSync(new URL('../../../tests/fixtures/sequential.go.ts', import.meta.url), 'utf8')
 
-function generate(module, setup = '') {
+const generate = (module, setup = '') => {
   return compile({
     packageName: 'example',
     modules: { 'load.go.ts': module },
@@ -35,7 +35,7 @@ test('generated Go forwards the request through sequential calls and stops on fa
   execFileSync('go', ['test', file, tests], { stdio: 'inherit' })
 })
 
-function testLoaderFixture(t, name, check) {
+const testLoaderFixture = (t, name, check) => {
   const dir = mkdtempSync(join(tmpdir(), 'vue-' + name + '-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, name + '.go')

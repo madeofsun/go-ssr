@@ -12,7 +12,7 @@ const note = computed(() => (props.weekly ? WeeklyNote : ScenarioNote))
 const change = ref(5)
 const factor = computed(() => change.value / 100)
 
-function impact(item: Position) {
+const impact = (item: Position) => {
   const delta = item.price * item.units * factor.value
   return (delta < 0 ? '−$' : '+$') + formatFixed(delta < 0 ? -delta : delta, 2)
 }

@@ -15,7 +15,7 @@ const nodeStreamModes = new Set(['renderToNodeStream', 'pipeToNodeWritable'])
 type Case = { path: string; hash: string; line: number; title: string }
 type MatrixRow = Case & { status: string; detail: string; link: string }
 
-export function discover(root: string) {
+export const discover = (root: string) => {
   const cases: Case[] = []
   for (const pkg of ['compiler-ssr', 'server-renderer']) {
     const dir = join(root, 'packages', pkg, '__tests__')
@@ -35,7 +35,7 @@ export function discover(root: string) {
         return node.quasis[0].value.cooked
       }
       // Vue repeats the same tests for each output API. Keep new modes visible for review.
-      function calls(body: typeof program.body, name: string) {
+      const calls = (body: typeof program.body, name: string) => {
         return body.flatMap(s =>
           s.type === 'ExpressionStatement' &&
           s.expression.type === 'CallExpression' &&
@@ -50,7 +50,7 @@ export function discover(root: string) {
       const trackedModes = modes.filter(mode => !nodeStreamModes.has(mode))
       const registrations = new Set()
 
-      function labels(label, each) {
+      const labels = (label, each) => {
         const text = title(label)
         if (!each) return [text]
         assert.ok(
@@ -75,7 +75,7 @@ export function discover(root: string) {
         })
       }
 
-      function visit(body, parents) {
+      const visit = (body, parents) => {
         for (const statement of body) {
           const call = statement.expression
           if (call?.type !== 'CallExpression') continue
@@ -134,7 +134,7 @@ export function discover(root: string) {
 const identity = row => row.path + ' / ' + row.title
 const inventory = cases => digest(JSON.stringify(cases.map(c => [c.path, c.hash, c.line, c.title])))
 
-function readMatrix(source: string) {
+const readMatrix = (source: string) => {
   const rows: MatrixRow[] = []
   let hash
   for (const line of source.split('\n')) {
@@ -150,7 +150,7 @@ function readMatrix(source: string) {
   return rows
 }
 
-function report(cases) {
+const report = cases => {
   const lines = [
     `# Vue ${version} SSR compatibility`,
     '',
@@ -189,7 +189,7 @@ function report(cases) {
 }
 
 // The offline check runs in the same process that registers the parity tests.
-export function checkMatrix(templates, source = readFileSync(file, 'utf8')) {
+export const checkMatrix = (templates, source = readFileSync(file, 'utf8')) => {
   const rows = readMatrix(source)
   const names = new Set(templates.map(t => t.name))
   assert.equal(names.size, templates.length, 'Duplicate template name')
@@ -221,7 +221,7 @@ export function checkMatrix(templates, source = readFileSync(file, 'utf8')) {
   return counts
 }
 
-export function refresh(cases, source) {
+export const refresh = (cases, source) => {
   const previous = new Map(readMatrix(source).map(row => [identity(row), row]))
   return report(
     cases.map(row => {

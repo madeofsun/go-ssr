@@ -8,7 +8,7 @@ const clientDir = new URL('../dist/client/', import.meta.url)
 const template = readFileSync(new URL('index.html', clientDir), 'utf8')
 const assets = sirv(fileURLToPath(clientDir))
 
-export function referenceServer(loadState) {
+export const referenceServer = loadState => {
   return createServer(async (req, res) => {
     if (req.url.startsWith('/assets/')) return assets(req, res)
     const path = req.url.split('?')[0]

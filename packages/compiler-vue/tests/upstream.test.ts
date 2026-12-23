@@ -28,7 +28,7 @@ test('inventory skips only Node stream modes and reopens changed specs even when
   const root = mkdtempSync(join(tmpdir(), 'vue-inventory-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
 
-  function spec(pkg, code) {
+  const spec = (pkg, code) => {
     const dir = join(root, 'packages', pkg, '__tests__')
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'example.spec.ts'), code)

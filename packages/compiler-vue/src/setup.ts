@@ -22,11 +22,11 @@ import { variants } from './vuetify.js'
 import { diagnose, failure } from './diagnostics.js'
 import { setupEffects, watchParts } from './safety.js'
 
-function check(condition: unknown, message: string, node?): asserts condition {
+const check: (condition: unknown, message: string, node?) => asserts condition = (condition, message, node) => {
   if (!condition) throw failure(node, message)
 }
 
-function script(source: string, start?: { line: number; column: number; offset: number }) {
+const script = (source: string, start?: { line: number; column: number; offset: number }) => {
   const { program } = babelParse(source, {
     sourceType: 'module',
     plugins: ['typescript'],
@@ -37,7 +37,7 @@ function script(source: string, start?: { line: number; column: number; offset: 
   return program.body.filter(node => node.type !== 'EmptyStatement')
 }
 
-function typeOf(node, types: Map<string, string>): string {
+const typeOf = (node, types: Map<string, string>): string => {
   switch (node?.type) {
     case 'TSStringKeyword':
       return 'string'
@@ -69,7 +69,7 @@ function typeOf(node, types: Map<string, string>): string {
   throw new Error(`Unsupported TypeScript type: ${node?.type ?? 'missing annotation'}`)
 }
 
-function record(name, members, env) {
+const record = (name, members, env) => {
   const { models, types, declarations } = env
   const fields = Object.create(null)
   const schema = Object.create(null)
@@ -97,7 +97,7 @@ function record(name, members, env) {
   return '*' + name
 }
 
-function readRecord(node, env, prefix) {
+const readRecord = (node, env, prefix) => {
   check(!node.extends && !node.typeParameters, 'Record inheritance and generics are unsupported', node)
   const alias = node.type === 'TSTypeAliasDeclaration'
   check(!alias || node.typeAnnotation.type === 'TSTypeLiteral', 'Use an object type literal for a shared record', node)
@@ -109,7 +109,7 @@ function readRecord(node, env, prefix) {
   return type
 }
 
-function singleReturn(statements) {
+const singleReturn = statements => {
   const [ret, extra] = statements
   if (ret?.type === 'IfStatement' && !ret.alternate && statements.length === 2) {
     const yes =
@@ -129,15 +129,15 @@ function singleReturn(statements) {
 
 // Only an inferred const can carry a condition to another use. A ref or
 // computed boolean is an independent reactive value in the browser.
-function constant(type, code, inferred?) {
+const constant = (type, code, inferred?) => {
   return { type, code, yes: inferred?.yes, no: inferred?.no }
 }
 
-function initializer(node, declared, env, scope) {
+const initializer = (node, declared, env, scope) => {
   return expression(node, scope, env.models, env.imports, false, declared)
 }
 
-function functionResult(fn, env, scope, declared?: string) {
+const functionResult = (fn, env, scope, declared?: string) => {
   check(!fn.async && !fn.generator && !fn.typeParameters, 'Only synchronous non-generic functions are supported')
   if (fn.body.type !== 'BlockStatement') return initializer(fn.body, declared, env, scope)
   const statements = fn.body.body
@@ -166,7 +166,7 @@ function functionResult(fn, env, scope, declared?: string) {
   return { type: result.type, branches, code: `func() ${goType(result.type)} {\n${branches}\n}()` }
 }
 
-function pureFunction(fn, env, code) {
+const pureFunction = (fn, env, code) => {
   const scope = new Map(env.scope)
   const params: string[] = []
   const args = fn.params.map(param => {
@@ -193,7 +193,7 @@ const formats = new Map([
   ['formatUTC', { code: 'ssr.FormatUTC', params: ['float64'] }],
 ])
 
-function importFormats(node, env) {
+const importFormats = (node, env) => {
   check(node.specifiers.length && node.importKind !== 'type', 'Expected named formatting helpers')
   for (const spec of node.specifiers) {
     const fn = formats.get(spec.imported?.name)
@@ -205,7 +205,7 @@ function importFormats(node, env) {
 }
 
 // Only an awaited call in a loader can consume an async binding.
-function declareQuery(variable, env) {
+const declareQuery = (variable, env) => {
   const { id, init } = variable
   const types = init.typeParameters?.params ?? []
   check(
@@ -244,7 +244,7 @@ func ${name}(ctx context.Context, client *data.Client, params ${input.slice(1)})
 }
 
 // Modules are explicitly provided by the project. Compilation never runs application code.
-function sharedModule(filename, source, common) {
+const sharedModule = (filename, source, common) => {
   const env = { ...common, types: new Map(), scope: new Map() }
   const exports = new Map()
   const middleware = filename.startsWith('src/middleware/')
@@ -415,15 +415,14 @@ function sharedModule(filename, source, common) {
   return exports
 }
 
-export function transformLoaders(filename, source, output = source, read, routes) {
+export const transformLoaders = (filename, source, output = source, read, routes) => {
   const edits = loaderEdits(output, filename)
   const records = new Map()
   const modules = new Map()
-  const common = { modules, dependency, routes, imports: new Set(), functions: new Set() }
 
   // Vite transforms one module at a time. Resolve the same typed dependencies
   // as the standalone compiler without evaluating the imported JS.
-  function dependency(file) {
+  const dependency = file => {
     if (!read || !file.startsWith('src/') || !file.endsWith('.go.ts') || file.startsWith('src/middleware/')) return
     if (modules.has(file)) throw new Error('Circular middleware dependency ' + file)
     modules.set(file, null)
@@ -433,11 +432,12 @@ export function transformLoaders(filename, source, output = source, read, routes
     return result
   }
 
+  const common = { modules, dependency, routes, imports: new Set(), functions: new Set() }
   sharedModule(filename, source, { ...common, ...sourceFile(records), edits })
   return edits.result()
 }
 
-function readImport(node, env) {
+const readImport = (node, env) => {
   const source = node.source.value
   if (source === formatModule) return importFormats(node, env)
 
@@ -525,7 +525,7 @@ function readImport(node, env) {
   }
 }
 
-function defineProps(call, alias, env) {
+const defineProps = (call, alias, env) => {
   const types = call.typeParameters?.params
   check(!env.props && types?.length === 1 && !call.arguments.length, 'Expected one type-only defineProps<T>()')
   const type =
@@ -544,7 +544,7 @@ function defineProps(call, alias, env) {
 
 // An immediate watcher runs during setup. Lower its initial write in source
 // order, before the ref can be observed. Vue owns later client updates.
-function immediateWatch(call, env) {
+const immediateWatch = (call, env) => {
   const { source, callback, write } = watchParts(call)
   const ref = env.scope.get(write.left.object.name)?.ref
   check(ref?.uninitialized && !ref.used, 'Watch must initialize an unread, undefined ref exactly once')
@@ -573,7 +573,7 @@ function immediateWatch(call, env) {
 
 // Keep Vue's top-level await in the SFC so its own compiler restores
 // the component instance across awaits in the browser and reference SSR.
-export function transformSetup(filename: string, source: string, output = source): TransformResult | undefined {
+export const transformSetup = (filename: string, source: string, output = source): TransformResult | undefined => {
   const block = parse(source, { filename }).descriptor.scriptSetup
   if (!block || !/await|onErrorCaptured/.test(block.content)) return
   const js = new MagicString(output)
@@ -613,7 +613,7 @@ export function transformSetup(filename: string, source: string, output = source
   if (js.hasChanged()) return { code: js.toString(), map: js.generateMap({ source: filename, hires: true }) }
 }
 
-function awaitSetup(init, id, code, env) {
+const awaitSetup = (init, id, code, env) => {
   const call = init.argument
   const loader = call.type === 'CallExpression' && call.callee.type === 'Identifier' && env.scope.get(call.callee.name)
   check(loader?.type === 'async' && !call.typeParameters, 'Await a directly imported shared loader in setup', init)
@@ -654,7 +654,7 @@ function awaitSetup(init, id, code, env) {
   env.members.set(id.name, binding)
 }
 
-function setupDeclaration(node, env) {
+const setupDeclaration = (node, env) => {
   const named = node.type === 'FunctionDeclaration'
   const variable = node.type === 'VariableDeclaration' && node.kind === 'const' && node.declarations.length === 1
   const id = named ? node.id : variable ? node.declarations[0].id : null
@@ -764,13 +764,13 @@ function setupDeclaration(node, env) {
   env.members.set(name, binding)
 }
 
-export function prepareScripts(
+export const prepareScripts = (
   components: Record<string, ComponentSource>,
   modules: Record<string, string>,
   models,
   imports,
   routes,
-) {
+) => {
   const files = new Map()
   const shared = new Map()
   const common = { imports, functions: new Set(), modules: shared }

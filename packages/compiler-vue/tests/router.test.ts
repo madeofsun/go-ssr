@@ -4,7 +4,7 @@ import { compile } from '@go-ssr/compiler-vue'
 
 const record = "{ name: 'book', path: '/books/:id', component: Book, props: true }"
 
-function generate(records = record, target = "{ name: 'book', params: { id: '1' } }", view = '<RouterView/>') {
+const generate = (records = record, target = "{ name: 'book', params: { id: '1' } }", view = '<RouterView/>') => {
   return compile({
     packageName: 'demo',
     modules: {

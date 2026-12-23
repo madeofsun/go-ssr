@@ -10,7 +10,7 @@ export const variants = {
   VTable: [''],
 }
 
-export function vuetifyProps(name, props, slots, attributes) {
+export const vuetifyProps = (name, props, slots, attributes) => {
   const keys = slots.type === 'ObjectExpression' ? properties(slots).map(([key]) => key) : []
   if (!keys.includes('default') || keys.some(key => key !== 'default' && key !== '_')) {
     throw new Error(`${name} requires a default slot only`)

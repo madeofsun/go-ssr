@@ -1,18 +1,18 @@
 import { allows, baseType, goType, isArray, isOptional, isRecord } from './types.js'
 
-export function isRecordDeclaration<T extends { type: string }>(
+export const isRecordDeclaration = <T extends { type: string }>(
   node: T,
-): node is Extract<T, { type: 'TSTypeAliasDeclaration' | 'TSInterfaceDeclaration' }> {
+): node is Extract<T, { type: 'TSTypeAliasDeclaration' | 'TSInterfaceDeclaration' }> => {
   return node.type === 'TSTypeAliasDeclaration' || node.type === 'TSInterfaceDeclaration'
 }
 
 // The generated struct is the public JSON shape. Only optional properties get
 // omitempty, so an explicit zero or empty list survives the round trip.
-export function recordCode(
+export const recordCode = (
   name: string,
   fields: Record<string, { field: string; type: string }>,
   imports: Set<string>,
-) {
+) => {
   const struct: string[] = [],
     arrays: string[] = [],
     checks: string[] = [],

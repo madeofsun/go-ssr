@@ -6,14 +6,14 @@ export type Query<Input, Output> = {
 }
 
 // The compiler turns the same declaration into a context-aware Go function.
-export function defineQuery<Input extends { [K in keyof Input]-?: string }, Output extends object>(
+export const defineQuery = <Input extends { [K in keyof Input]-?: string }, Output extends object>(
   path: `/api/${string}`,
-): Query<Input, Output> {
+): Query<Input, Output> => {
   if (!/^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path)) {
     throw new Error('Expected a local /api/ path')
   }
 
-  async function load(params: Input, signal?: AbortSignal): Promise<Output> {
+  const load = async (params: Input, signal?: AbortSignal): Promise<Output> => {
     const url = path + '?' + new URLSearchParams(params as Record<string, string>)
     const response = await fetch(url, {
       signal,

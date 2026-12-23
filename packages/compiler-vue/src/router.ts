@@ -38,7 +38,7 @@ export type Pages = {
 
 const quote = JSON.stringify
 
-function fields(node, allowed, label) {
+const fields = (node, allowed, label) => {
   if (node?.type !== 'ObjectExpression') throw failure(node, `Use an explicit object for ${label}`)
   const result = new Map()
   for (const [key, value] of properties(node)) {
@@ -50,7 +50,7 @@ function fields(node, allowed, label) {
 }
 
 // One declarative table is consumed by Vue Router and the Go generator.
-export function readRoutes(filename, program) {
+export const readRoutes = (filename, program) => {
   if (
     !program.body.some(
       n =>
@@ -93,7 +93,7 @@ export function readRoutes(filename, program) {
   if (!table?.elements.length) throw failure(program, 'Expected a non-empty exported routes array')
   const routes: Route[] = []
 
-  function visit(row, parent?: { pattern: string }) {
+  const visit = (row, parent?: { pattern: string }) => {
     if (!row) throw failure(table, 'Missing route record')
     const record = fields(row, ['name', 'path', 'component', 'props', 'children'], 'route')
     const name = record.get('name')?.value
@@ -119,7 +119,7 @@ export function readRoutes(filename, program) {
   )
 }
 
-function addRoute(routes: Route[], route: Omit<Route, 'segments'>, node?) {
+const addRoute = (routes: Route[], route: Omit<Route, 'segments'>, node?) => {
   const { name, pattern } = route
   if (typeof name !== 'string' || !name || routes.some(r => r.name === name))
     throw failure(node, 'Use a unique literal route name')
@@ -141,7 +141,7 @@ function addRoute(routes: Route[], route: Omit<Route, 'segments'>, node?) {
 
 // Ask the installed router for the exact order, keys and path expressions.
 // The segment allowlist above keeps the emitted patterns in Go's RE2 subset.
-function rank(routes: Route[], tree): RankedRoute[] {
+const rank = (routes: Route[], tree): RankedRoute[] => {
   const matcher = createRouterMatcher(tree, { strict: true, sensitive: true })
   const byName = new Map(routes.map(r => [r.name, r]))
   const patterns = new Map()
@@ -172,7 +172,7 @@ function rank(routes: Route[], tree): RankedRoute[] {
 }
 
 // Keep output paths legal in Go and distinguish each Vue file convention.
-export function pagePart(part: string) {
+export const pagePart = (part: string) => {
   const match = /^(?:\[(\.\.\.)?([a-zA-Z][a-zA-Z0-9]*)\]|\[\[(\.\.\.)?([a-zA-Z][a-zA-Z0-9]*)\]\])(\+)?$/.exec(part)
   if (!match) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(part)) throw new Error(`Unsupported page segment ${part}`)
@@ -190,7 +190,7 @@ export function pagePart(part: string) {
 
 // Vue Router extracts the macro from the original SFC for the JS build.
 // Resolve direct imports without executing any application code.
-function pageMacro(filename, setup, modules, blocks) {
+const pageMacro = (filename, setup, modules, blocks) => {
   if (!setup) return
   const { program } = babelParse(setup.content, { sourceType: 'module', plugins: ['typescript'] })
   const calls = program.body.flatMap(n =>
@@ -242,7 +242,7 @@ function pageMacro(filename, setup, modules, blocks) {
   return imports
 }
 
-function scanMiddleware(root: string) {
+const scanMiddleware = (root: string) => {
   const dir = path.join(root, 'src/middleware')
   const modules: Record<string, string> = {}
   if (existsSync(dir)) {
@@ -257,17 +257,17 @@ function scanMiddleware(root: string) {
   return modules
 }
 
-export function middlewareName(file: string) {
+export const middlewareName = (file: string) => {
   const stem = path.basename(file, '.go.ts')
   return 'Middleware' + stem.replace(/(^|[-_.]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())
 }
 
-export function fileRoutes(root: string, tree: EditableTreeNode): Pages {
+export const fileRoutes = (root: string, tree: EditableTreeNode): Pages => {
   const modules = scanMiddleware(root)
   const routes: Route[] = []
   const components: Pages['components'] = {}
 
-  function visit(page) {
+  const visit = page => {
     // Preserve componentless records for index links and param inheritance.
     const record = { path: page.path, children: page.children.map(visit) }
     if (page.isPassThrough) return record
@@ -332,7 +332,7 @@ export function fileRoutes(root: string, tree: EditableTreeNode): Pages {
   return { routes: ordered, components, modules }
 }
 
-export function routeTable(routes, components) {
+export const routeTable = (routes, components) => {
   const strings = items => `[]string{${items.map(quote).join(', ')}}`
   const records = routes.map(
     ({ name, component, file, segments, pattern, ancestors, index, parentKeys, middleware }) => {
@@ -358,8 +358,8 @@ func MatchRoute(path string) *router.Route {
 
 // RouterView provides its route depth to the whole rendered subtree. Track
 // that through ordinary component imports, including extracted layout shells.
-export function bindOutlets(routes: RankedRoute[], components: Record<string, PreparedComponent>) {
-  function visit(component, parent) {
+export const bindOutlets = (routes: RankedRoute[], components: Record<string, PreparedComponent>) => {
+  const visit = (component, parent) => {
     const setup = components[component]?.setup
     if (!setup) return
     setup.outlets ??= new Set()
@@ -380,14 +380,14 @@ export function bindOutlets(routes: RankedRoute[], components: Record<string, Pr
   for (const route of routes) visit(route.component, route.name)
 }
 
-function locations(routes, outlets) {
+const locations = (routes, outlets) => {
   if (!outlets || outlets.has(null)) return routes
   return routes.filter(r => outlets.has(r.name) || r.ancestors.some(name => outlets.has(name)))
 }
 
 // One switch arm per distinct target and props contract. The layout sees
 // the complete params of the current location, just like Vue's props: true.
-export function viewCases(routes: RankedRoute[], outlets = new Set<string | null>([null])) {
+export const viewCases = (routes: RankedRoute[], outlets = new Set<string | null>([null])) => {
   const groups = new Map()
   const byName = new Map(routes.map(r => [r.name, r]))
   for (const route of locations(routes, outlets)) {
@@ -408,11 +408,11 @@ export function viewCases(routes: RankedRoute[], outlets = new Set<string | null
   return groups.values()
 }
 
-export function paramType({ repeatable, optional }) {
+export const paramType = ({ repeatable, optional }) => {
   return (repeatable ? '[]string' : 'string') + (optional ? '|undefined' : '')
 }
 
-export function linkProps(routes, outlets, props, slots, compile) {
+export const linkProps = (routes, outlets, props, slots, compile) => {
   const keys = slots.type === 'ObjectExpression' ? properties(slots).map(([key]) => key) : []
   if (!keys.includes('default') || keys.some(k => k !== 'default' && k !== '_'))
     throw new Error('RouterLink requires a default slot only')
@@ -421,7 +421,7 @@ export function linkProps(routes, outlets, props, slots, compile) {
   return destination(to, routes, outlets, compile, 'RouterLink')
 }
 
-export function destination(to, routes: RankedRoute[], outlets, compile, label: string) {
+export const destination = (to, routes: RankedRoute[], outlets, compile, label: string) => {
   const dest = fields(to, ['name', 'params'], label + ' destination')
   const route = routes.find(r => r.name === dest.get('name')?.value)
   if (!route) throw failure(to, label + ' needs a known literal route name')

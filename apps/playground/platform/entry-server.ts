@@ -7,7 +7,7 @@ type BookInput = { [K in keyof Book]?: Book[K] | null }
 
 // Project the fixture onto the same public fields used by Go before rendering
 // or serializing it. A TypeScript annotation alone does not remove extra keys.
-export function publicState({ books = [] }: { books?: readonly BookInput[] }): ReadingList {
+export const publicState = ({ books = [] }: { books?: readonly BookInput[] }): ReadingList => {
   if (!Array.isArray(books)) throw new TypeError('Expected an array of books')
   return {
     books: books.map(({ id, title, author, rating, read }) => {
@@ -32,7 +32,7 @@ export function publicState({ books = [] }: { books?: readonly BookInput[] }): R
 
 // Resolve exactly once, before reading any page data. Reuse the same
 // request-local router and Pinia instances during component setup.
-export async function navigate(url: string, signal?: AbortSignal) {
+export const navigate = async (url: string, signal?: AbortSignal) => {
   decodeURIComponent(url.split('?')[0]!)
   const navigation = createNavigation(createMemoryHistory(), undefined, signal)
   const { router } = navigation
@@ -56,12 +56,12 @@ export async function navigate(url: string, signal?: AbortSignal) {
   } as const
 }
 
-export async function renderPage(state: ReadingList, path = '/reading') {
+export const renderPage = async (state: ReadingList, path = '/reading') => {
   const page = await navigate(path)
   if (page.status !== 200) throw new Error(`Navigation returned ${page.status} for ${path}`)
   return page.render(state)
 }
 
-export async function render(state: ReadingList, path = '/reading') {
+export const render = async (state: ReadingList, path = '/reading') => {
   return (await renderPage(state, path)).html
 }

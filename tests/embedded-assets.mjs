@@ -3,7 +3,7 @@ import { get } from 'node:http'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 
 // Use raw HTTP. fetch transparently decompresses responses.
-function request(url, headers = {}) {
+const request = (url, headers = {}) => {
   return new Promise((resolve, reject) => {
     get(url, { headers }, res => {
       const chunks = []
@@ -20,7 +20,7 @@ function request(url, headers = {}) {
   })
 }
 
-export async function checkEmbeddedAssets(url) {
+export const checkEmbeddedAssets = async url => {
   const page = await request(url, { 'Accept-Encoding': 'gzip, br' })
   assert.equal(page.status, 200)
   assert.doesNotMatch(page.headers['cache-control'] ?? '', /immutable/)
@@ -62,7 +62,7 @@ export async function checkEmbeddedAssets(url) {
   }
 }
 
-export async function checkNotices(origin) {
+export const checkNotices = async origin => {
   const url = origin + '/assets/NOTICES.txt'
   const original = await request(url)
   assert.equal(original.status, 200)

@@ -103,11 +103,11 @@ export const loadSummary = defineQuery<SummaryQuery, PortfolioSummary>('/api/por
 export const loadTrend = defineQuery<TrendQuery, Trend>('/api/portfolio/trend')
 export const loadPortfolio = defineQuery<PortfolioQuery, Portfolio>('/api/portfolio')
 
-async function requiredSummary(page: string) {
+const requiredSummary = async (page: string) => {
   return await Routine.withTimeout(2000, async () => await loadSummary({ page }))
 }
 
-async function fetchTrend(range: string): Promise<Trend | null> {
+const fetchTrend = async (range: string): Promise<Trend | null> => {
   const trend = await Routine.withTimeout(500, async () => await loadTrend({ range }))
   if (trend.range !== range || trend.samples.length === 0 || trend.path === '') return null
   return trend
@@ -115,7 +115,7 @@ async function fetchTrend(range: string): Promise<Trend | null> {
 
 // Recover outside the child deadline. A cancelled navigation or failed
 // sibling still owns this task and must stop it.
-export async function loadPerformance(range: string): Promise<Trend | null> {
+export const loadPerformance = async (range: string): Promise<Trend | null> => {
   try {
     return await fetchTrend(range)
   } catch (error) {
@@ -124,7 +124,7 @@ export async function loadPerformance(range: string): Promise<Trend | null> {
   }
 }
 
-function snapshot(summary: PortfolioSummary, params: PortfolioQuery, trend: Trend | null): Portfolio | null {
+const snapshot = (summary: PortfolioSummary, params: PortfolioQuery, trend: Trend | null): Portfolio | null => {
   if (
     summary.page !== params.page ||
     summary.positions.length === 0 ||
@@ -136,7 +136,7 @@ function snapshot(summary: PortfolioSummary, params: PortfolioQuery, trend: Tren
   return { ...summary, selectedRange: params.range, trend, filter: 'All', compared: [], hidden: false, drawer: false }
 }
 
-export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio | null> {
+export const loadDashboard = async (params: PortfolioQuery): Promise<Portfolio | null> => {
   if (params.page !== 'Overview') {
     const data = await requiredSummary(params.page)
     return snapshot(data, params, null)
@@ -151,7 +151,7 @@ export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio |
 
 // Benchmark baseline. Reuse both queries, their deadlines and the same
 // snapshot logic so that only the scheduling changes on Overview.
-export async function loadDashboardSequential(params: PortfolioQuery): Promise<Portfolio | null> {
+export const loadDashboardSequential = async (params: PortfolioQuery): Promise<Portfolio | null> => {
   const summary = await requiredSummary(params.page)
   if (params.page !== 'Overview') return snapshot(summary, params, null)
 
@@ -161,7 +161,7 @@ export async function loadDashboardSequential(params: PortfolioQuery): Promise<P
 
 // WeeklyNote handles a rejected request at the component boundary.
 // Only the public percentage belongs in the hydration payload.
-export async function loadWeekPercent(): Promise<string> {
+export const loadWeekPercent = async (): Promise<string> => {
   const trend = await fetchTrend('1W')
   return trend ? trend.percent : ''
 }

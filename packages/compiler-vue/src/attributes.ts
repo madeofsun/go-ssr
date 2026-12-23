@@ -7,11 +7,11 @@ import { recordFields } from './spread.js'
 
 const quote = JSON.stringify
 
-function literal(type, fields) {
+const literal = (type, fields) => {
   return fields.length < 2 ? `${type}{${fields.join('')}}` : `${type}{\n${fields.join(',\n')},\n}`
 }
 
-export function properties(object) {
+export const properties = object => {
   if (object.type !== 'ObjectExpression') throw new Error('Expected explicit props')
   return object.properties.map(prop => {
     if (prop.type !== 'ObjectProperty' || prop.computed) throw new Error('Unsupported dynamic prop')
@@ -19,7 +19,7 @@ export function properties(object) {
   })
 }
 
-function bindingEntries(node) {
+const bindingEntries = node => {
   // Enumerate array-index keys first, in JS order, at compile time.
   const entries: Record<string, { type: string }> = Object.create(null)
   for (const [key, expr] of properties(node)) {
@@ -33,7 +33,7 @@ function bindingEntries(node) {
 
 // ssrRenderAttr takes a final name, including case-sensitive SVG names.
 // Only ssrRenderAttrs converts a props object to HTML attribute names.
-export function attrName(key, direct = false) {
+export const attrName = (key, direct = false) => {
   const lower = key.toLowerCase()
   if (lower === 'classname') throw new Error('Use class or :class instead of className')
   if (
@@ -49,7 +49,7 @@ export function attrName(key, direct = false) {
 }
 
 // Class/style values stay unescaped until the final HTML write.
-export function attributes(scope, models, imports) {
+export const attributes = (scope, models, imports) => {
   const value = node => expression(node, scope, models, imports)
   const stringValue = (node, v) => {
     if (node.optionalKey && v.type === 'string|undefined') return '*' + v.code
@@ -59,7 +59,7 @@ export function attributes(scope, models, imports) {
   const simpleObject = node =>
     node.type === 'ObjectExpression' && !node.properties.some(p => p.type === 'SpreadElement')
 
-  function recordBinding(record, kind) {
+  const recordBinding = (record, kind) => {
     const fields = recordFields(models, record.type)
     const parts = Object.entries(fields).map(([key, type]) => {
       const v = { type, code: 'data.' + field(key) }
@@ -75,7 +75,7 @@ export function attributes(scope, models, imports) {
     return `func() ${type} { data := ${record.code}; ${parts.length ? '' : '_ = data;'} return ${result} }()`
   }
 
-  function classes(node) {
+  const classes = node => {
     if (node.type === 'SpreadElement') return `ssr.Classes(${expect(value(node.argument), '[]string')}...)`
     if (node.type === 'ArrayExpression') {
       return `ssr.Classes(${node.elements.map(classes).join(', ')})`
@@ -99,7 +99,7 @@ export function attributes(scope, models, imports) {
     return `ssr.ClassString(${stringValue(node, v)})`
   }
 
-  function style(node) {
+  const style = node => {
     if (
       node.type === 'ConditionalExpression' &&
       node.consequent.type === 'NullLiteral' &&
@@ -132,7 +132,7 @@ export function attributes(scope, models, imports) {
     return `ssr.ParseStyle(${stringValue(node, v)})`
   }
 
-  function styleText(node) {
+  const styleText = node => {
     // Vue writes a single string unchanged on a non-merged element.
     if (node.type === 'NullLiteral') return '""'
     if (
@@ -145,7 +145,7 @@ export function attributes(scope, models, imports) {
     return models.has(v.type) ? recordBinding(v, 'style') + '.String()' : expect(v, 'string')
   }
 
-  function entry(key, expr, inSlot) {
+  const entry = (key, expr, inSlot) => {
     const name = attrName(key)
     const prefix = `Name: ${quote(name)}` + (key === name ? '' : `, Original: ${quote(key)}`)
     if (name === 'class') return `{${prefix}, Value: ${classes(expr)}}`
@@ -176,7 +176,7 @@ export function attributes(scope, models, imports) {
     return `{${prefix}, Value: ${display(v, imports)}}`
   }
 
-  function local(pairs, inSlot = false) {
+  const local = (pairs, inSlot = false) => {
     const fields = pairs.filter(
       ([key]) => !['key', 'ref', 'ref_for', 'ref_key'].includes(key) && !/^on[^a-z]/.test(key),
     )

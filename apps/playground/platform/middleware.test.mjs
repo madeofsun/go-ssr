@@ -14,12 +14,12 @@ const declaration = `import { defineRouteMiddleware } from '@go-ssr/runtime/rout
 import { Routine } from '@go-ssr/runtime/async'
 export default defineRouteMiddleware(`
 
-function fixture(t) {
+const fixture = t => {
   const root = mkdtempSync(join(tmpdir(), 'vue-rules-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
   for (const dir of ['middleware', 'pages/books']) mkdirSync(join(root, 'src', dir), { recursive: true })
 
-  function add(name, source) {
+  const add = (name, source) => {
     writeFileSync(join(root, 'src', name), source)
   }
 
@@ -137,7 +137,7 @@ test('middleware diagnostics reject implicit next, raw promises, unknown targets
   await assert.rejects(scan(), /Import named middleware directly/)
 })
 
-function routerFor(globals, middleware = [], app = { pinia: {} }) {
+const routerFor = (globals, middleware = [], app = { pinia: {} }) => {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [

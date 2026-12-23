@@ -29,7 +29,7 @@ const serverAPI = id =>
   id.startsWith('node:') ||
   ['vue/server-renderer', '@vue/server-renderer', '@go-ssr/compiler-vue'].includes(id)
 
-export function side(filename) {
+export const side = filename => {
   const name = clean(filename)
   if (serverAPI(name)) return 'server'
   const parts = name.split('/')
@@ -48,7 +48,7 @@ const callsDefineEmits = node => node?.type === 'CallExpression' && node.callee.
 
 // Only this top-level declaration may own the macro, including in plain
 // ClientOnly components. Check original source before erasing browser code.
-function emitsDeclaration(program, native) {
+const emitsDeclaration = (program, native) => {
   for (const stmt of program.body) {
     if (stmt.type !== 'VariableDeclaration') continue
     for (const { id, init } of stmt.declarations) {
@@ -64,12 +64,12 @@ function emitsDeclaration(program, native) {
   }
 }
 
-export function checkEdge(
+export const checkEdge = (
   filename,
   target,
   location,
   { resolved, browser, widget }: { resolved?: boolean; browser?: boolean; widget?: boolean } = {},
-) {
+) => {
   const name = clean(target)
   if ((resolved || target.startsWith('.') || path.isAbsolute(target)) && plainVue(name)) {
     // Plain components can compose further Vue children. The first edge
@@ -118,11 +118,11 @@ export function checkEdge(
 
 // Browser exports have ordinary names. Check both ends of a named import
 // regardless of which module Vite visits first or how the import is aliased.
-export function boundaryGraph() {
+export const boundaryGraph = () => {
   const clients = new Set(),
     reads = new Map()
 
-  function verify(key) {
+  const verify = key => {
     const read = reads.get(key)
     if (!read || !clients.has(key)) return
     diagnose(read.file, read.source, () => {
@@ -167,16 +167,16 @@ export function boundaryGraph() {
 
 // Inspect original TS before Vite can erase type imports or tree-shake an edge.
 // Walk nested functions as well as top-level imports and re-exports.
-export function checkSource(
+export const checkSource = (
   filename: string,
   source: string,
   requiredExtension?: string,
   graph?: ReturnType<typeof boundaryGraph>,
-) {
+) => {
   return diagnose(filename, source, () => inspectSource(filename, source, requiredExtension, graph))
 }
 
-function inspectSource(filename, source, requiredExtension, graph) {
+const inspectSource = (filename, source, requiredExtension, graph) => {
   const native = nativeSource(filename)
   const vue = filename.endsWith('.vue')
 
@@ -203,41 +203,12 @@ function inspectSource(filename, source, requiredExtension, graph) {
   let clientContent = new Set()
   let emits, emitUse, store, routes
 
-  if (vue) {
-    const { descriptor, errors } = parse(source, { filename })
-    if (errors.length) throw errors[0]
-    if (native && descriptor.cssVars.length) {
-      throw failure(
-        descriptor.styles.find(style => style.content.includes('v-bind')),
-        'SFC CSS v-bind() is forbidden.',
-        'Bind a CSS custom property with :style and read it with var().',
-      )
-    }
-
-    if (descriptor.template?.ast && (!native || !descriptor.scriptSetup))
-      visitTemplate(descriptor.template.ast, !native)
-    for (const block of [descriptor.script, descriptor.scriptSetup]) {
-      if (!block) continue
-      if (block.src) checkEdge(filename, block.src, block)
-      const { line, column, offset } = block.loc.start
-      blocks.push({
-        code: block.content,
-        startLine: line,
-        startColumn: column - 1,
-        startIndex: offset,
-        lang: block.lang,
-        scriptSetup: block === descriptor.scriptSetup,
-        template: descriptor.template,
-      })
-    }
-  } else blocks.push({ code: source })
-
-  function checkEmitter(name, location) {
+  const checkEmitter = (name, location) => {
     if (name === '$emit') throw failure(location, '$emit is forbidden.', emitHint)
     if (name === 'emit') emitUse ??= location
   }
 
-  function visitExpression(exp, browser) {
+  const visitExpression = (exp, browser) => {
     if (!exp || exp.isStatic) return
     if (exp.ast) visit(exp.ast, exp, browser)
     // Vue skips the Babel AST for simple identifiers like @click="$emit".
@@ -247,7 +218,7 @@ function inspectSource(filename, source, requiredExtension, graph) {
     }
   }
 
-  function visitTemplate(node, browser = false) {
+  const visitTemplate = (node, browser = false) => {
     for (const prop of node.props ?? []) {
       const key = prop.name === 'bind' && prop.arg?.isStatic ? prop.arg.content : prop.name
       if (native && /^classname$/i.test(key)) {
@@ -262,7 +233,7 @@ function inspectSource(filename, source, requiredExtension, graph) {
     for (const child of node.children ?? []) visitTemplate(child, browser || clientContent.has(child))
   }
 
-  function visit(node, templateExpression = null, browser = false) {
+  const visit = (node, templateExpression = null, browser = false) => {
     if (!node?.type) return
     const location = templateExpression ?? node
     if (node.type === 'Identifier' && node.name === '$clientOnly' && !projection.macros?.has(node)) {
@@ -323,6 +294,35 @@ function inspectSource(filename, source, requiredExtension, graph) {
       } else if (child?.type) visit(child, templateExpression, browser)
     }
   }
+
+  if (vue) {
+    const { descriptor, errors } = parse(source, { filename })
+    if (errors.length) throw errors[0]
+    if (native && descriptor.cssVars.length) {
+      throw failure(
+        descriptor.styles.find(style => style.content.includes('v-bind')),
+        'SFC CSS v-bind() is forbidden.',
+        'Bind a CSS custom property with :style and read it with var().',
+      )
+    }
+
+    if (descriptor.template?.ast && (!native || !descriptor.scriptSetup))
+      visitTemplate(descriptor.template.ast, !native)
+    for (const block of [descriptor.script, descriptor.scriptSetup]) {
+      if (!block) continue
+      if (block.src) checkEdge(filename, block.src, block)
+      const { line, column, offset } = block.loc.start
+      blocks.push({
+        code: block.content,
+        startLine: line,
+        startColumn: column - 1,
+        startIndex: offset,
+        lang: block.lang,
+        scriptSetup: block === descriptor.scriptSetup,
+        template: descriptor.template,
+      })
+    }
+  } else blocks.push({ code: source })
 
   for (const { code, lang, scriptSetup, template, ...position } of blocks) {
     const plugins: ('typescript' | 'jsx')[] = ['typescript']

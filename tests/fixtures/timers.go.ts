@@ -14,7 +14,7 @@ export const fetchTimedRow = defineQuery<TimerKey, TimerRow>('/api/item')
 
 export const delay = async (ms: number) => await Task.sleep(ms)
 
-export async function bounded(ms: number, key: string): Promise<TimerRow | null> {
+export const bounded = async (ms: number, key: string): Promise<TimerRow | null> => {
   try {
     return await Task.withTimeout(ms, async (): Promise<TimerRow> => {
       const ctx = Task.CTX()
@@ -30,7 +30,7 @@ export async function bounded(ms: number, key: string): Promise<TimerRow | null>
   }
 }
 
-export async function timedDelay(ms: number): Promise<void> {
+export const timedDelay = async (ms: number): Promise<void> => {
   return await Task.withTimeout(20, async () => {
     try {
       await delay(ms)
@@ -40,7 +40,7 @@ export async function timedDelay(ms: number): Promise<void> {
   })
 }
 
-export async function partial(ms: number): Promise<string> {
+export const partial = async (ms: number): Promise<string> => {
   const { main, extra } = await Task.parallel({
     main: async () => {
       await Task.sleep(ms + 5)
@@ -62,7 +62,7 @@ export async function partial(ms: number): Promise<string> {
   return main + ':' + extra
 }
 
-export async function groupDeadline(): Promise<void> {
+export const groupDeadline = async (): Promise<void> => {
   await Task.withTimeout(10, async () => {
     await Task.parallel({
       left: async () => await Task.sleep(500),

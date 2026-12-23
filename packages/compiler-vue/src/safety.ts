@@ -27,7 +27,7 @@ const mutators = new Set([
   'preventExtensions',
 ])
 
-export function checkSharedOperation(node, location, initializers) {
+export const checkSharedOperation = (node, location, initializers) => {
   const { type, operator, callee } = node
   if (type === 'VariableDeclaration' && node.kind !== 'const') {
     throw failure(
@@ -84,7 +84,7 @@ export function checkSharedOperation(node, location, initializers) {
 }
 
 // Check the callback shape before permitting a single write in setup.
-export function watchParts(call) {
+export const watchParts = call => {
   const [source, callback, options] = call.arguments
   const option = options?.properties?.[0]
   if (
@@ -128,7 +128,7 @@ export function watchParts(call) {
 // A boundary gets one private flag, declared immediately before the hook.
 // The server can then evaluate the fallback with the flag already set,
 // just as the browser does when it receives a failed hydration frame.
-function captureParts(call, previous, apis) {
+const captureParts = (call, previous, apis) => {
   const callback = call.arguments[0]
   const body = callback?.body?.body
   const write = body?.[0]?.expression
@@ -172,7 +172,7 @@ function captureParts(call, previous, apis) {
   return { call, callback, write, name: left.object.name }
 }
 
-export function setupEffects(statements) {
+export const setupEffects = statements => {
   const apis = new Map()
   const empty = new Set()
   const initializers = new Set()

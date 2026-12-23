@@ -15,6 +15,6 @@ export type ShelfProps = {
   readonly books: readonly Book[]
 }
 
-export function visibleBooks(books: readonly Book[], unreadOnly: boolean): readonly Book[] {
+export const visibleBooks = (books: readonly Book[], unreadOnly: boolean): readonly Book[] => {
   return unreadOnly ? books.filter(book => !book.read) : books
 }

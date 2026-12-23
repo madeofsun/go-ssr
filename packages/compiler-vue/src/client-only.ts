@@ -6,7 +6,7 @@ export const clientOnly = '@go-ssr/runtime/ClientOnly.go.vue'
 
 // A single const owns the callback and its dependencies. The server can
 // discard that declaration without evaluating any part of the argument.
-export function clientMacro(decl) {
+export const clientMacro = decl => {
   if (decl?.type !== 'VariableDeclaration' || decl.declarations.length !== 1) return
   const { id, init } = decl.declarations[0]
   if (init?.type !== 'CallExpression' || init.callee.type !== 'Identifier' || init.callee.name !== '$clientOnly') return
@@ -22,7 +22,7 @@ export function clientMacro(decl) {
   return init
 }
 
-export function invalidClientMacro(node) {
+export const invalidClientMacro = node => {
   return failure(
     node,
     '$clientOnly requires one inline function in a separate const declaration.',
@@ -30,7 +30,7 @@ export function invalidClientMacro(node) {
   )
 }
 
-export function checkBinding(id) {
+export const checkBinding = id => {
   if (id?.name?.endsWith('$')) {
     throw failure(
       id,
@@ -43,7 +43,7 @@ export function checkBinding(id) {
 export const plainVue = file => file.endsWith('.vue') && !file.endsWith('.go.vue')
 export const widgetImport = source => plainVue(source) && /^\.{1,2}\//.test(source) && !/[?#]/.test(source)
 
-export function misplacedWidget(node, name) {
+export const misplacedWidget = (node, name) => {
   return failure(
     node,
     name + ' may only be used as a component inside the ClientOnly default slot.',
@@ -53,7 +53,7 @@ export function misplacedWidget(node, name) {
 
 // Only the runtime wrapper has special semantics. A local component named
 // ClientOnly must never be able to hide its slot expressions from SSR checks.
-export function clientOnlyContent(program, template) {
+export const clientOnlyContent = (program, template) => {
   const content = new Set()
   const wrapper = program.body.find(
     node => node.type === 'ImportDeclaration' && node.importKind !== 'type' && node.source.value === clientOnly,
@@ -64,7 +64,7 @@ export function clientOnlyContent(program, template) {
     throw failure(wrapper, 'Import the runtime default as ClientOnly')
   }
 
-  function inspect(node) {
+  const inspect = node => {
     if (node.type !== NodeTypes.ELEMENT) return
     if (capitalize(camelize(node.tag)) !== 'ClientOnly') {
       node.children.forEach(inspect)

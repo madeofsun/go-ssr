@@ -5,15 +5,14 @@ import { scanPages } from '@go-ssr/compiler-vue/routing'
 const root = new URL('../', import.meta.url)
 const read = filename => readFileSync(new URL(filename, root), 'utf8')
 
-function component(filename) {
+const component = filename => {
   return { filename, source: read(filename) }
 }
 
 const check = process.argv.includes('--check')
 const pages = await scanPages({ root, check })
-if (!process.argv.includes('--types')) runGenerator(generate)
 
-function generate() {
+const generate = () => {
   const files = compileFiles({
     packageName: 'vueApp',
     importPath: 'vue-go-ssr/apps/playground/dist-go',
@@ -32,3 +31,5 @@ function generate() {
   })
   writeGenerated(new URL('dist-go/', root), files, { check })
 }
+
+if (!process.argv.includes('--types')) runGenerator(generate)

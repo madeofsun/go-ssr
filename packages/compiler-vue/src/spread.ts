@@ -2,7 +2,7 @@ import { allows, baseType, expect, field, goType, isArray, isLiteral, isRecord }
 
 // A JS array of records holds references. Native slices hold immutable
 // record values, so dereference each individual item when inserting it.
-export function arrayValue(node, evaluate, models, declared) {
+export const arrayValue = (node, evaluate, models, declared) => {
   const hint = declared && baseType(declared)
   let type = isArray(hint ?? '') ? hint : undefined
   const parts: { spread: boolean; code: string }[] = []
@@ -37,7 +37,7 @@ export function arrayValue(node, evaluate, models, declared) {
   return { type, code: `func() ${type} {\n${lines.join('\n')}\nreturn result\n}()` }
 }
 
-export function recordFields(models, type: string): Record<string, string> {
+export const recordFields = (models, type: string): Record<string, string> => {
   const fields = models.get(type)
   if (!fields || !isRecord(type)) throw new Error('Spread requires a present record with known fields')
   return fields
@@ -46,7 +46,7 @@ export function recordFields(models, type: string): Record<string, string> {
 // Every file can see the same named types. Intern inferred structs only in
 // their defining file, so an identical slot shape elsewhere never creates
 // a dependency on an unrelated package.
-export function sourceFile(records = new Map()) {
+export const sourceFile = (records = new Map()) => {
   const declarations: string[] = []
   const shapes = new Map()
   const models = {
@@ -68,7 +68,7 @@ export function sourceFile(records = new Map()) {
   return { declarations, models, renders: [] as string[] }
 }
 
-export function objectValue(node, evaluate, models, declared) {
+export const objectValue = (node, evaluate, models, declared) => {
   const hint = declared && baseType(declared)
   const target = models.get(hint)
   const fields = Object.create(null)

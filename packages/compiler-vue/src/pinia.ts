@@ -7,7 +7,7 @@ import { isRecordDeclaration, recordCode } from './records.js'
 
 const named = (node, name) => node.type === 'ImportSpecifier' && node.imported.name === name
 
-export function checkPiniaImport(filename, node, shared) {
+export const checkPiniaImport = (filename, node, shared) => {
   if (node.type !== 'ImportDeclaration' || node.specifiers.some(s => s.type !== 'ImportSpecifier')) {
     throw failure(node, 'Use direct named imports from pinia so store definitions can be checked.')
   }
@@ -23,7 +23,7 @@ export function checkPiniaImport(filename, node, shared) {
   }
 }
 
-export function registerStore(ids, filename, id) {
+export const registerStore = (ids, filename, id) => {
   const previous = ids.get(id.value)
   if (previous && previous !== filename) {
     throw failure(id, `Duplicate Pinia store ID ${id.value}. Already declared in ${previous}.`)
@@ -33,8 +33,9 @@ export function registerStore(ids, filename, id) {
 
 // An initializer can only publish after all I/O succeeds. Accept a direct
 // await assignment, or a staged result with an optional rejection guard.
-function initializer(fn, refs, loaders) {
+const initializer = (fn, refs, loaders) => {
   const hint = 'Await one imported shared loader, then assign its result to returned refs.'
+  if (fn.body.type !== 'BlockStatement') throw failure(fn, hint)
   if (
     fn.generator ||
     fn.typeParameters ||
@@ -118,7 +119,7 @@ function initializer(fn, refs, loaders) {
 
 // Recognize the setup closure before projection so only returned browser
 // functions and their exclusive imports can be removed from server builds.
-export function inspectStore(filename, program) {
+export const inspectStore = (filename, program) => {
   const imports = program.body.filter(n => n.type === 'ImportDeclaration')
   const specs = imports.filter(n => n.source.value === 'pinia').flatMap(n => n.specifiers)
   const factory = specs.find(s => named(s, 'defineStore'))
@@ -211,16 +212,18 @@ export function inspectStore(filename, program) {
     }
 
     const expr = item?.init
-    if (stmt.type === 'FunctionDeclaration' && key === 'initialize' && stmt.async) {
-      init = stmt
+    const fn = stmt.type === 'FunctionDeclaration' ? stmt : expr
+    const shared = fn?.type === 'FunctionDeclaration' || fn?.type === 'ArrowFunctionExpression'
+    if (key === 'initialize' && shared && fn.async && !id.typeAnnotation) {
+      init = fn
       exposed.add(key)
       continue
     }
-    if (stmt.type === 'FunctionDeclaration' || ['ArrowFunctionExpression', 'FunctionExpression'].includes(expr?.type)) {
+    if (shared || expr?.type === 'FunctionExpression') {
       throw failure(
         stmt,
         'Wrap browser actions with $clientOnly.',
-        'Use const action = $clientOnly(() => { ... }) or async function initialize(...).',
+        'Use const action = $clientOnly(() => { ... }) or const initialize = async (...) => { ... }.',
       )
     }
 
@@ -284,7 +287,7 @@ export function inspectStore(filename, program) {
   return { name: variable.id.name, id, refs, getters, actions, initialize, result: ret.argument }
 }
 
-function compileState(store, env, name, typeOf) {
+const compileState = (store, env, name, typeOf) => {
   const fields = Object.create(null),
     schema = Object.create(null)
   const initial: string[] = []
@@ -310,7 +313,7 @@ function compileState(store, env, name, typeOf) {
   return { type: '*' + name, fields, initial: `&${name}{\n${initial.join('\n')}\n}` }
 }
 
-function compileInitializer(store, env, name, state, fields, typeOf) {
+const compileInitializer = (store, env, name, state, fields, typeOf) => {
   const { fn, call, temp, guard, writes } = store.initialize
   const loader = env.scope.get(call.callee.name)
   if (
@@ -361,7 +364,7 @@ function compileInitializer(store, env, name, state, fields, typeOf) {
   return { code: 'Initialize' + name, params: types }
 }
 
-export function compileStore(store, env, typeOf, functionResult) {
+export const compileStore = (store, env, typeOf, functionResult) => {
   const id = store.id.value
   const code = field(store.name)
   const name = /^Use[A-Z]/.test(code) ? code.slice(3) : code + 'Instance'
@@ -429,7 +432,7 @@ func ${code}(root *pinia.Root) *${name} {
   return { type: 'storeFactory', code, storeFields: members, initialize }
 }
 
-export function bindStore(factory, id, init, env) {
+export const bindStore = (factory, id, init, env) => {
   if (id?.type !== 'Identifier' || id.typeAnnotation || init.arguments.length || init.typeParameters) {
     throw failure(init, 'Bind the active store in setup with const store = useNameStore().')
   }
@@ -441,7 +444,7 @@ export function bindStore(factory, id, init, env) {
   env.locals.push({ binding, code, rhs: `${factory.code}(&out.Pinia)` })
 }
 
-export function storeRefs(id, init, env) {
+export const storeRefs = (id, init, env) => {
   const [arg] = init.arguments
   const store = arg?.type === 'Identifier' && env.scope.get(arg.name)
   if (

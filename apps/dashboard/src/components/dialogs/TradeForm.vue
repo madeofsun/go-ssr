@@ -15,7 +15,7 @@ const submitted = ref(false)
 const position = computed(() => props.positions.find(p => p.symbol === ticker.value))
 const result = computed(() => position.value && quote(position.value, side.value, Number(units.value), props.cash))
 
-function save() {
+const save = () => {
   submitted.value = true
   if (result.value?.order) emit('save', result.value.order)
 }

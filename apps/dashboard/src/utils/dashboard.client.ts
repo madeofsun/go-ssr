@@ -1,6 +1,6 @@
 import type { usePortfolioStore } from '../stores/portfolio.go'
 
-export function download({ model: m, visible }: ReturnType<typeof usePortfolioStore>) {
+export const download = ({ model: m, visible }: ReturnType<typeof usePortfolioStore>) => {
   const rows =
     m.page === 'Transactions'
       ? [

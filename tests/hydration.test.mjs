@@ -49,7 +49,7 @@ for (const { name, state } of cases) {
   })
 }
 
-async function checkHydration(t, url, input) {
+const checkHydration = async (t, url, input) => {
   const state = publicState(input)
   const page = await browser.newPage()
   t.after(() => page.close())
@@ -219,7 +219,7 @@ for (const mode of ['Vue', 'Go']) {
       }),
     )
 
-    async function direct(path, title, status = 200) {
+    const direct = async (path, title, status = 200) => {
       const response = await page.goto(origin + path)
       assert.equal(response.status(), status)
       const fixture = cases.find(c => c.name === path.split('/')[1])

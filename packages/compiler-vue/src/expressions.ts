@@ -17,14 +17,14 @@ import { failure, located } from './diagnostics.js'
 export { expect, field, goType } from './types.js'
 export const contextAccess = Symbol('routine context read')
 
-export function storeMember(store, key, node) {
+export const storeMember = (store, key, node) => {
   const value = store.store.get(key)
   if (!value) throw failure(node, `Unknown Pinia state or getter ${key}. Actions are browser-only.`)
   store.used = true
   return member(store, key, value.type, store.code + '.' + value.path)
 }
 
-function readBinding(binding, node) {
+const readBinding = (binding, node) => {
   if (binding.type === 'capturedStore')
     throw failure(node, 'Read Pinia before starting a concurrent task and capture the data instead.')
   if (binding.store) throw failure(node, 'Read a named Pinia state field or getter. A store is not a data record.')
@@ -32,7 +32,7 @@ function readBinding(binding, node) {
   binding.used = true
 }
 
-export function display(value, imports) {
+export const display = (value, imports) => {
   if (optionalScalar(value.type)) return `ssr.OptionalText(${value.code})`
   if (isLiteral(value.type)) return '""'
   if (value.type === 'int' || value.type === 'bool') imports.add('strconv')
@@ -52,17 +52,17 @@ export function display(value, imports) {
 }
 
 // Keep the branches separate so the unused side never runs (e.g. filter).
-export function resultBody(value) {
+export const resultBody = value => {
   return value.branches ?? `return ${value.code}`
 }
 
 // In a condition JS tests the truthiness of && and ||. In a value position
 // those operators return an operand, so only boolean operands are safe here.
-export function condition(node, scope, models, imports) {
+export const condition = (node, scope, models, imports) => {
   return predicate(expression(node, scope, models, imports, true))
 }
 
-export function expression(node, scope, models, imports, asCondition = false, declared?: string) {
+export const expression = (node, scope, models, imports, asCondition = false, declared?: string) => {
   try {
     return evaluate(node, scope, models, imports, asCondition, declared)
   } catch (error) {
@@ -70,7 +70,7 @@ export function expression(node, scope, models, imports, asCondition = false, de
   }
 }
 
-function evaluate(node, scope, models, imports, asCondition, declared) {
+const evaluate = (node, scope, models, imports, asCondition, declared) => {
   const sub = (child, hint?: string) => expression(child, scope, models, imports, false, hint)
   const test = child => condition(child, scope, models, imports)
   const read = binding => scope.get(binding) ?? binding

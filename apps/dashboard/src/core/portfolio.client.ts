@@ -10,7 +10,7 @@ export type Order = {
   amount: number
 }
 
-export function quote(position: Position, side: Side, units: number, cash: number) {
+export const quote = (position: Position, side: Side, units: number, cash: number) => {
   const { symbol, price } = position
   const amount = Math.round(units * price * 100) / 100
 
@@ -29,17 +29,17 @@ export function quote(position: Position, side: Side, units: number, cash: numbe
 
 // The sample service is read-only. Keep edits for this mount and apply them
 // to the original service data exactly once, even after repeated refreshes.
-export function createPortfolioEdits() {
+export const createPortfolioEdits = () => {
   const watched = new Map<string, boolean>()
   const quantities = new Map<string, number>()
   const trades: Trade[] = []
   let cashDeltaCents = 0
 
-  function toggle(position: Position) {
+  const toggle = (position: Position) => {
     watched.set(position.symbol, !position.watched)
   }
 
-  function record({ symbol, side, units, price, amount }: Order) {
+  const record = ({ symbol, side, units, price, amount }: Order) => {
     const sign = side === 'Buy' ? 1 : -1
     quantities.set(symbol, (quantities.get(symbol) ?? 0) + sign * units)
     cashDeltaCents -= sign * Math.round(amount * 100)
@@ -54,7 +54,7 @@ export function createPortfolioEdits() {
     })
   }
 
-  function apply(snapshot: Portfolio): Portfolio {
+  const apply = (snapshot: Portfolio): Portfolio => {
     if (!watched.size && !trades.length) return snapshot
 
     const positions = snapshot.positions.map(p => ({

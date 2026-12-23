@@ -33,7 +33,7 @@ export const usePortfolioStore = defineStore('portfolio', () => {
     )
   })
 
-  async function initialize(query: PortfolioQuery) {
+  const initialize = async (query: PortfolioQuery) => {
     const next = await loadDashboard(query)
     if (!next) return false
 

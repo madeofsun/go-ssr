@@ -10,29 +10,29 @@ import {
 import { usePortfolioStore } from '../stores/portfolio.go'
 import { createPortfolioEdits, type Order } from '../core/portfolio.client'
 
-export function usePortfolio(status: Ref<string>) {
+export const usePortfolio = (status: Ref<string>) => {
   const portfolio = usePortfolioStore()
   const edits = createPortfolioEdits()
   let snapshot = { ...portfolio.model }
   let pending: RoutineController | undefined
   onScopeDispose(() => pending?.cancel())
 
-  function applyEdits() {
+  const applyEdits = () => {
     portfolio.applySnapshot(edits.apply(snapshot))
   }
 
-  function record(order: Order) {
+  const record = (order: Order) => {
     edits.record(order)
     applyEdits()
   }
 
-  function toggle(position: Position) {
+  const toggle = (position: Position) => {
     edits.toggle(position)
     applyEdits()
   }
 
   // A new navigation supersedes both a previous navigation and a chart retry.
-  async function refresh(kind: 'chart' | 'loading', load: (ctx: RoutineController) => Promise<Portfolio | null>) {
+  const refresh = async (kind: 'chart' | 'loading', load: (ctx: RoutineController) => Promise<Portfolio | null>) => {
     pending?.cancel()
     const ctx = Routine.createContext()
     pending = ctx
@@ -54,11 +54,11 @@ export function usePortfolio(status: Ref<string>) {
     applyEdits()
   }
 
-  function reload(query: PortfolioQuery) {
+  const reload = (query: PortfolioQuery) => {
     return refresh('loading', ctx => Routine.run(ctx, loadDashboard, query))
   }
 
-  function retryChart() {
+  const retryChart = () => {
     if (status.value) return
     return refresh('chart', async ctx => {
       const trend = await Routine.run(ctx, loadPerformance, snapshot.selectedRange)

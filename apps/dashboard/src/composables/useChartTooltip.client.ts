@@ -2,7 +2,7 @@ import { watch } from 'vue'
 import { usePortfolioStore } from '../stores/portfolio.go'
 import { money } from '../utils/portfolioView'
 
-export function useChartTooltip() {
+export const useChartTooltip = () => {
   const portfolio = usePortfolioStore()
   // The tooltip is updated directly on pointer movement. Invalidate that
   // cached value even if the pointer stays still during a refresh.

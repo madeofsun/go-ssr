@@ -8,7 +8,7 @@ import App from '../src/App.go.vue'
 import { provideSetup } from '@go-ssr/runtime/setup'
 import { createDashboardRouter } from './router'
 
-async function start() {
+const start = async () => {
   const payload = document.getElementById('pinia-state')
   const pinia = createPinia()
   if (payload) pinia.state.value = JSON.parse(payload.textContent!)

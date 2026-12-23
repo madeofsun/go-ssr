@@ -414,11 +414,11 @@ import { Routine } from '@go-ssr/runtime/async'
 export const loadSummary = defineQuery<SummaryQuery, PortfolioSummary>('/api/portfolio/summary')
 export const loadTrend = defineQuery<TrendQuery, Trend>('/api/portfolio/trend')
 
-async function requiredSummary(page: string) {
+const requiredSummary = async (page: string) => {
   return await Routine.withTimeout(2000, async () => await loadSummary({ page }))
 }
 
-export async function loadPerformance(range: string): Promise<Trend | null> {
+export const loadPerformance = async (range: string): Promise<Trend | null> => {
   try {
     const trend = await Routine.withTimeout(500, async () => await loadTrend({ range }))
     if (trend.range !== range || trend.samples.length === 0 || trend.path === '') return null
@@ -429,7 +429,7 @@ export async function loadPerformance(range: string): Promise<Trend | null> {
   }
 }
 
-export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio | null> {
+export const loadDashboard = async (params: PortfolioQuery): Promise<Portfolio | null> => {
   if (params.page !== 'Overview') {
     const data = await requiredSummary(params.page)
     return snapshot(data, params, null)
@@ -584,7 +584,7 @@ export const lookup = defineQuery<Input, Item>('/api/item')
 
 const read = async (key: string) => await lookup({ key })
 
-export async function resolveName(key: string): Promise<string> {
+export const resolveName = async (key: string): Promise<string> => {
   const first = await read(key)
   const second = await read(first.name)
   return first.name + ':' + second.name
@@ -629,7 +629,7 @@ import { Routine } from '@go-ssr/runtime/async'
 
 export type Details = { primary: Item, related: Item | null }
 
-export async function loadDetails(key: string): Promise<Details> {
+export const loadDetails = async (key: string): Promise<Details> => {
   return await Routine.parallel({
     primary: async () => await read(key),
     related: async () => {
@@ -680,7 +680,7 @@ during the delay prevents the retry.
 ```ts
 import { Routine } from '@go-ssr/runtime/async'
 
-export async function readWithRetry(key: string): Promise<Item> {
+export const readWithRetry = async (key: string): Promise<Item> => {
   try {
     return await Routine.withTimeout(250, async () => await read(key))
   } catch (error) {
@@ -740,7 +740,7 @@ changed record and its parent. Other tasks can keep reading the original.
 type Row = { name: string }
 type Selection = { row: Row }
 
-function rename(selection: Selection, name: string): Selection {
+const rename = (selection: Selection, name: string): Selection => {
   return { ...selection, row: { ...selection.row, name } }
 }
 ```
@@ -768,7 +768,7 @@ lookup can recover from a timeout and propagate other failures.
 ```ts
 import { Routine } from '@go-ssr/runtime/async'
 
-export async function optionalItem(key: string): Promise<Item | null> {
+export const optionalItem = async (key: string): Promise<Item | null> => {
   try {
     return await Routine.withTimeout(250, async () => await read(key))
   } catch (error) {
@@ -961,7 +961,7 @@ The [portfolio store](apps/dashboard/src/stores/portfolio.go.ts) returns
 a shared `initialize` action alongside its state, getters and browser actions.
 
 ```ts
-async function initialize(query: PortfolioQuery) {
+const initialize = async (query: PortfolioQuery) => {
   const next = await loadDashboard(query)
   if (!next) return false
   model.value = next
@@ -1215,7 +1215,7 @@ Use `===` or `!==` with the field's declared absence value. Outside a condition,
 `&&` and `||` require boolean operands because JS returns one of the operands.
 
 ```ts
-function ratingLabel(book: Book): string {
+const ratingLabel = (book: Book): string => {
   const hasRating = book.rating !== undefined
   if (!hasRating) return 'Unrated'
   return formatFixed(book.rating, 1)

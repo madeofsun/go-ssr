@@ -19,21 +19,21 @@ export type CompiledLoader<Args extends unknown[], T> = (ctx: Context, ...args: 
 const implementation = Symbol('compiled loader')
 const signal = Symbol('routine signal')
 
-export function bindLoader<Args extends unknown[], T>(
+export const bindLoader = <Args extends unknown[], T>(
   body: CompiledLoader<Args, T>,
   entry: Loader<Args, T> = async () => {
     throw new TypeError('Start a shared loader with Routine.run(context, loader, ...args)')
   },
-) {
+) => {
   Object.defineProperty(entry, implementation, { value: body })
   return entry
 }
 
-function createContext({ signal: parent, app }: { signal?: AbortSignal; app?: object } = {}): RoutineController {
+const createContext = ({ signal: parent, app }: { signal?: AbortSignal; app?: object } = {}): RoutineController => {
   return makeContext(parent, new AbortController(), app)
 }
 
-function makeContext(parent: AbortSignal | undefined, owner: AbortController, app?: object): Context {
+const makeContext = (parent: AbortSignal | undefined, owner: AbortController, app?: object): Context => {
   const active = parent ? AbortSignal.any([parent, owner.signal]) : owner.signal
   return Object.freeze({
     [signal]: active,
@@ -47,7 +47,7 @@ function makeContext(parent: AbortSignal | undefined, owner: AbortController, ap
   })
 }
 
-function timerSignal(ctx: Context, ms: number) {
+const timerSignal = (ctx: Context, ms: number) => {
   const active = ctx?.[signal]
   if (!active) throw new TypeError('Routine timers require a compiled shared loader')
   active.throwIfAborted()
@@ -57,7 +57,7 @@ function timerSignal(ctx: Context, ms: number) {
   return active
 }
 
-async function sleep(ctx: Context, ms: number) {
+const sleep = async (ctx: Context, ms: number) => {
   const active = timerSignal(ctx, ms)
   if (ms === 0) return
 
@@ -67,7 +67,7 @@ async function sleep(ctx: Context, ms: number) {
       resolve()
     }, ms)
 
-    function abort() {
+    const abort = () => {
       clearTimeout(timer)
       reject(active.reason)
     }
@@ -77,7 +77,7 @@ async function sleep(ctx: Context, ms: number) {
   active.throwIfAborted()
 }
 
-async function withTimeout<T>(parent: Context, ms: number, task: (child: Context) => Promise<T>) {
+const withTimeout = async <T>(parent: Context, ms: number, task: (child: Context) => Promise<T>) => {
   const active = timerSignal(parent, ms)
   const timeout = () => new DOMException('Routine deadline exceeded', 'TimeoutError')
   if (ms === 0) throw timeout()
@@ -99,11 +99,11 @@ async function withTimeout<T>(parent: Context, ms: number, task: (child: Context
   }
 }
 
-async function run<Args extends unknown[], T>(
+const run = async <Args extends unknown[], T>(
   controller: RoutineController,
   loader: Loader<Args, T> & { [implementation]?: CompiledLoader<Args, T> },
   ...args: Args
-): Promise<T> {
+): Promise<T> => {
   const ctx = controller as Context
   const active = ctx?.[signal]
   if (!active) throw new TypeError('Expected a context from Routine.createContext()')
@@ -120,7 +120,7 @@ async function run<Args extends unknown[], T>(
 
 // The compiler supplies the parent and adds a hidden child parameter to
 // every callback. Keep each group's cancellation state local to this call.
-async function parallel(parent: Context, tasks: Record<string, (child: RoutineController) => Promise<unknown>>) {
+const parallel = async (parent: Context, tasks: Record<string, (child: RoutineController) => Promise<unknown>>) => {
   const active = parent?.[signal]
   if (!active) throw new TypeError('Routine.parallel() requires a compiled shared loader')
   active.throwIfAborted()
@@ -155,7 +155,7 @@ async function parallel(parent: Context, tasks: Record<string, (child: RoutineCo
 
 // Keep the iteration 8 browser query API. Compiled calls always get their
 // signal from the enclosing routine, never from a user-supplied argument.
-export function bindQuery<Input, Output>(load: (params: Input, signal?: AbortSignal) => Promise<Output>) {
+export const bindQuery = <Input, Output>(load: (params: Input, signal?: AbortSignal) => Promise<Output>) => {
   return bindLoader((ctx, params) => load(params, ctx[signal]), load)
 }
 

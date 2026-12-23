@@ -33,11 +33,11 @@ type GuardOptions = {
 
 // The compiler supplies the hidden Routine context and explicitly binds
 // store calls to its Pinia root, even after an await in concurrent SSR.
-export function defineRouteMiddleware(body: Middleware): Middleware {
+export const defineRouteMiddleware = (body: Middleware): Middleware => {
   return bindLoader(body as unknown as CompiledLoader<Parameters<Middleware>, Result>)
 }
 
-function values(input: Route['params'] | Route['query']): Values {
+const values = (input: Route['params'] | Route['query']): Values => {
   const result = Object.create(null)
   for (const [key, raw] of Object.entries(input)) {
     const value = Array.isArray(raw) ? raw[0] : raw
@@ -46,7 +46,7 @@ function values(input: Route['params'] | Route['query']): Values {
   return result
 }
 
-function location(route: Route): RouteLocation {
+const location = (route: Route): RouteLocation => {
   const { name, path, fullPath, params, query } = route
   // Go's RawQuery omits a bare trailing '?'. Keep empty required
   // catch-all parameters distinct from absent optional parameters.
@@ -59,7 +59,7 @@ function location(route: Route): RouteLocation {
   }
 }
 
-function checkTarget(path: string) {
+const checkTarget = (path: string) => {
   if (
     !path.startsWith('/') ||
     path.startsWith('//') ||
@@ -75,7 +75,7 @@ function checkTarget(path: string) {
 
 // Install one guard per router, before installing the router on the Vue app.
 // The original redirectedFrom object identifies a chain across beforeEach calls.
-export function createNavigationGuard({ app, globals, resolve, signal }: GuardOptions) {
+export const createNavigationGuard = ({ app, globals, resolve, signal }: GuardOptions) => {
   const chains = new WeakMap<object, Set<string>>()
   let pending: RoutineController | undefined
 

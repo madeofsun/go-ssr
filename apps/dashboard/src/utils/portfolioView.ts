@@ -15,13 +15,13 @@ const dates = [
 ]
 
 // Deterministic demo history. Use the same data for the line, tooltip and summary.
-function series(seed: number, count: number) {
+const series = (seed: number, count: number) => {
   const anchors = [
     0, 0.08, 0.04, 0.22, 0.29, 0.16, 0.28, 0.24, 0.46, 0.54, 0.42, 0.49, 0.35, 0.32, 0.5, 0.61, 0.58, 0.68, 0.88, 0.79,
     0.69, 0.76, 0.9, 0.85, 1,
   ]
 
-  function random() {
+  const random = () => {
     seed = (seed * 16807) % 2147483647
     return seed / 2147483647 - 0.5
   }
@@ -35,7 +35,7 @@ function series(seed: number, count: number) {
   })
 }
 
-function path(points: number[], width: number, height: number) {
+const path = (points: number[], width: number, height: number) => {
   return points
     .map(
       (p, i) => (i ? 'L' : 'M') + ((i * width) / (points.length - 1)).toFixed(1) + ' ' + ((1 - p) * height).toFixed(1),
@@ -43,7 +43,7 @@ function path(points: number[], width: number, height: number) {
     .join('')
 }
 
-export function trend(total: number, range: string): Trend {
+export const trend = (total: number, range: string): Trend => {
   const i = ranges.indexOf(range)
   const rate = growth[i]!
   const start = total / (1 + rate)
@@ -75,7 +75,7 @@ export function trend(total: number, range: string): Trend {
 
 const colors = ['#119673', '#8884eb', '#f5b652', '#8cdacb']
 
-export function portfolio(items: Position[], balance: number, trades: Trade[], range = '6M'): Portfolio {
+export const portfolio = (items: Position[], balance: number, trades: Trade[], range = '6M'): Portfolio => {
   const assets: Asset[] = items.map((item, i) => {
     const { symbol, name, group, price, units, change, watched } = item
     const samples = series(1243 + i * 2938, 32).map(

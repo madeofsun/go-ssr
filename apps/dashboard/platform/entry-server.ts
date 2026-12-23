@@ -8,7 +8,7 @@ import { provideSetup } from '@go-ssr/runtime/setup'
 import App from '../src/App.go.vue'
 import type { Portfolio } from '../src/core/portfolio.go'
 
-export async function renderPage(initialState: Portfolio, setup?: Record<string, unknown>) {
+export const renderPage = async (initialState: Portfolio, setup?: Record<string, unknown>) => {
   const pinia = createPinia()
   pinia.state.value = { portfolio: { model: initialState } }
   const router = createDashboardRouter(createMemoryHistory(), pinia)
@@ -24,6 +24,6 @@ export async function renderPage(initialState: Portfolio, setup?: Record<string,
   return { html, stores: pinia.state.value, teleports: context.teleports ?? {} }
 }
 
-export async function render(initialState: Portfolio) {
+export const render = async (initialState: Portfolio) => {
   return (await renderPage(initialState)).html
 }

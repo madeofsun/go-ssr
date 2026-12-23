@@ -8,7 +8,7 @@ export const env = { ...process.env, GOMAXPROCS: '4' }
 const rounds = 3
 const duration = '3s'
 
-export async function benchmark(servers, pages, connections = [1, 16, 64]) {
+export const benchmark = async (servers, pages, connections = [1, 16, 64]) => {
   console.log(
     cpus()[0].model,
     availableParallelism(),

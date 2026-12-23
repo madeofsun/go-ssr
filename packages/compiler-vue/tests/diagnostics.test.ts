@@ -16,7 +16,7 @@ const source = [
 ].join('\r\n')
 const input = { packageName: 'demo', modules: { 'load.go.ts': source } }
 
-function capture(action) {
+const capture = action => {
   let diagnostic
   assert.throws(action, error => {
     assert.ok(error instanceof CompilerDiagnostic)

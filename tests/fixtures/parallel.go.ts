@@ -24,11 +24,11 @@ export type Snapshot = {
   readonly rows: readonly Row[]
 }
 
-function renamed(row: Row): Row {
+const renamed = (row: Row): Row => {
   return { ...row, name: row.name + '!' }
 }
 
-export async function copies(data: Snapshot): Promise<Pair> {
+export const copies = async (data: Snapshot): Promise<Pair> => {
   const alias = data.main
   const shallow = { ...data }
   return await Task.parallel({
@@ -40,7 +40,7 @@ export async function copies(data: Snapshot): Promise<Pair> {
   })
 }
 
-export async function pairFor(key: string): Promise<Pair> {
+export const pairFor = async (key: string): Promise<Pair> => {
   const second = key + '-label'
   return await Task.parallel({
     primary: async () => {
@@ -58,7 +58,7 @@ export async function pairFor(key: string): Promise<Pair> {
   })
 }
 
-export async function withFallback(key: string): Promise<string> {
+export const withFallback = async (key: string): Promise<string> => {
   const suffix = key + '-extra'
   const { main, extra: other } = await Task.parallel({
     main: async () => await readRow(key),
@@ -79,7 +79,7 @@ export async function withFallback(key: string): Promise<string> {
   return main.name + ':' + other
 }
 
-export async function afterFailure(key: string): Promise<string> {
+export const afterFailure = async (key: string): Promise<string> => {
   try {
     await Task.parallel({
       left: async () => {

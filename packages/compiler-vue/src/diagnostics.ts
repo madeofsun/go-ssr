@@ -7,35 +7,35 @@ type LocatedError = Error & LocatedNode & { sourceLoc?: Location; hint?: string 
 
 // Keep the most specific AST span as an error crosses nested expressions,
 // callbacks and declarations. The outer boundary supplies the original file.
-export function located(cause: unknown, node?: LocatedNode | null) {
+export const located = (cause: unknown, node?: LocatedNode | null) => {
   if (!(cause instanceof Error)) throw cause
   const error = cause as LocatedError
   error.sourceLoc ??= node?.loc ?? undefined
   return error
 }
 
-export function failure(node, message: string, hint?: string) {
+export const failure = (node, message: string, hint?: string) => {
   const error = located(new Error(message), node)
   error.hint = hint
   return error
 }
 
-function position(pos: Position) {
+const position = (pos: Position) => {
   // Babel columns are zero-based. Vue locations have an offset and a
   // one-based column. Publish one-based coordinates for both.
   return { line: pos.line, column: pos.column + (pos.offset === undefined ? 1 : 0) }
 }
 
-function plain(text: string) {
+const plain = (text: string) => {
   // oxlint-disable-next-line no-control-regex -- Strip remaining ASCII controls from terminal output.
   const controls = /[\x00-\x1f\x7f]/g
   return stripVTControlCharacters(text).replaceAll('\t', '  ').replace(controls, ' ')
 }
 
-function render(
+const render = (
   diagnostic: Pick<CompilerDiagnostic, 'filename' | 'start' | 'end' | 'sourceLine' | 'reason' | 'hint'>,
   color: boolean,
-) {
+) => {
   const { filename, start, end, reason, hint, sourceLine } = diagnostic
   const paint = (code: string, text: string) => (color ? `\x1b[${code}m${text}\x1b[0m` : text)
   const label = String(start.line)
@@ -76,7 +76,7 @@ export class CompilerDiagnostic extends Error {
 
 // Vite and programmatic consumers get stable plain messages. Add color only
 // at the terminal that will actually receive a diagnostic.
-export function formatDiagnostic(error: CompilerDiagnostic, stream: { isTTY?: boolean } = process.stderr) {
+export const formatDiagnostic = (error: CompilerDiagnostic, stream: { isTTY?: boolean } = process.stderr) => {
   const color = !!stream.isTTY && process.env.NO_COLOR === undefined && process.env.TERM !== 'dumb'
   const label = color ? '\x1b[1;31merror\x1b[0m' : 'error'
   return label + '  ' + render(error, color)
@@ -84,7 +84,7 @@ export function formatDiagnostic(error: CompilerDiagnostic, stream: { isTTY?: bo
 
 // Only the command-line generators own the exit status. Leave unexpected
 // failures alone so a compiler bug still produces its original stack trace.
-export function runGenerator(generate: () => void) {
+export const runGenerator = (generate: () => void) => {
   try {
     generate()
   } catch (error) {
@@ -94,7 +94,7 @@ export function runGenerator(generate: () => void) {
   }
 }
 
-export function diagnose<T>(filename: string, source: string, action: () => T, node?): T {
+export const diagnose = <T>(filename: string, source: string, action: () => T, node?): T => {
   try {
     return action()
   } catch (error) {

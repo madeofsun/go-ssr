@@ -17,7 +17,7 @@ export const useCounterStore = defineStore('counter', () => {
   return { count, label, doubled, increment }
 })`
 
-function generate(script, template = '<div/>', source = counter, modules = {}) {
+const generate = (script, template = '<div/>', source = counter, modules = {}) => {
   return compile({
     packageName: 'main',
     modules: { 'src/stores/counter.go.ts': source, ...modules },
@@ -189,7 +189,7 @@ const loaders = {
 `,
 }
 
-function initialized(body, script = 'const store = useCounter()') {
+const withInitializer = (action, script = 'const store = useCounter()') => {
   const source = `import { load, twice } from '../core/load.go'
     import { defineStore } from 'pinia'
     import { ref, computed } from 'vue'
@@ -198,11 +198,22 @@ function initialized(body, script = 'const store = useCounter()') {
       const label = ref('waiting')
       const double = computed(() => count.value * 2)
       const next = computed(() => double.value + 1)
-      async function initialize(n: number) { ${body} }
+      ${action}
       return { count, initialize, label, double, next }
     })`
   return generate(script, '<p>{{ store.label }} {{ store.count }} {{ store.next }}</p>', source, loaders)
 }
+
+const initialized = (body, script?) => withInitializer(`const initialize = async (n: number) => { ${body} }`, script)
+
+test('const and declared store initializers generate the same Go', () => {
+  const body = 'count.value = await twice(n)'
+  assert.equal(initialized(body), withInitializer(`async function initialize(n: number) { ${body} }`))
+})
+
+test('a store initializer needs a block body', () => {
+  assert.throws(() => withInitializer('const initialize = async (n: number) => await twice(n)'), /Await one imported/)
+})
 
 test('an async action stages multiple refs, rejects invalid data, and initializes before first use', t => {
   const code = initialized(`

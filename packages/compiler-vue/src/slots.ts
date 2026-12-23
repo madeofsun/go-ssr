@@ -3,13 +3,13 @@ import { expect, field, goType } from './types.js'
 // A child determines the types available to its parent's slot callbacks.
 // Keep the ordinary slot table for unscoped content. Only components with
 // scoped outlets need extra, statically typed callback fields.
-export function slotContract(component, models) {
+export const slotContract = (component, models) => {
   const outlets = new Map()
   const scoped = new Map()
   let dynamicType
   const name = 'slots' + component
 
-  function outlet(key, entries, read) {
+  const outlet = (key, entries, read) => {
     const pairs = [...entries]
     const dynamic = key.type !== 'StringLiteral'
     const slot = dynamic ? null : key.value
@@ -47,7 +47,7 @@ export function slotContract(component, models) {
     return `ssr.BindSlot(${fn}, &${type.slice(1)}{${args.join(', ')}})`
   }
 
-  function declaration() {
+  const declaration = () => {
     if (!scoped.size) return ''
     const fields = Array.from(scoped.values(), ({ id, type }) => `${id} func(string, ${type})`)
     const cases = Array.from(scoped, ([key, { id }]) => `case ${JSON.stringify(key)}: return s.${id} != nil`)
@@ -63,7 +63,7 @@ export function slotContract(component, models) {
     }`
   }
 
-  function provide(table) {
+  const provide = table => {
     if (dynamicType) {
       const entries = Array.from(table, ([key, fn]) => `${JSON.stringify(key)}: ${fn}`)
       return entries.length ? `ssr.NamedSlots[${dynamicType}]{${entries.join(', ')}}` : 'nil'
@@ -85,7 +85,7 @@ export function slotContract(component, models) {
 
   // A computed provider may also target static outlets. All possible
   // destinations must agree on the callback signature before binding a loop.
-  function namedProvider(container) {
+  const namedProvider = container => {
     const shapes = new Set(outlets.values())
     if (shapes.size > 1) throw new Error('Computed slot names require a single slot props shape')
     const [type] = shapes
@@ -112,7 +112,7 @@ export function slotContract(component, models) {
   }
 }
 
-export function slotBindings(scope, param, type, code, models) {
+export const slotBindings = (scope, param, type, code, models) => {
   if (param.type === 'Identifier' && param.name === '_') return scope
   if (!type) throw new Error('Expected a child outlet that provides slot props')
   const inner = new Map(scope)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 defineProps<{ listTitle: string }>()
 
-function printList() {
+const printList = () => {
   window.print()
 }
 </script>

@@ -18,7 +18,7 @@ const globals = Object.keys(files)
   .sort()
   .map(file => files[file]!)
 
-export function createNavigation(history: RouterHistory, stores?: Record<string, StateTree>, signal?: AbortSignal) {
+export const createNavigation = (history: RouterHistory, stores?: Record<string, StateTree>, signal?: AbortSignal) => {
   const pinia = createPinia()
   if (stores) pinia.state.value = stores
   const router = createRouter({ routes, history, strict: true, sensitive: true })
@@ -36,6 +36,6 @@ export function createNavigation(history: RouterHistory, stores?: Record<string,
   return app
 }
 
-export function createApp(state: ReadingList, { pinia, router }: ReturnType<typeof createNavigation>) {
+export const createApp = (state: ReadingList, { pinia, router }: ReturnType<typeof createNavigation>) => {
   return createSSRApp(App, { books: state.books }).use(pinia).use(router)
 }

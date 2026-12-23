@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compile } from '@go-ssr/compiler-vue'
 
-function component(name, markup, extra = '') {
+const component = (name, markup, extra = '') => {
   const source = `<script setup lang="ts">
     import { ${name} } from 'vuetify/components'
     const emit = defineEmits<{ open: [] }>()

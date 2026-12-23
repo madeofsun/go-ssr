@@ -3,7 +3,7 @@ import { createRoutesContext, resolveOptions, type Options } from 'vue-router/un
 import { fileRoutes, type Pages } from './router.js'
 
 // Vite and the standalone Go generator use the same Vue Router scanner.
-export function routing(root: URL | string, collect?: (pages: Pages) => void): Options {
+export const routing = (root: URL | string, collect?: (pages: Pages) => void): Options => {
   const directory = root instanceof URL ? fileURLToPath(root) : root
   return {
     root: directory,
@@ -20,7 +20,7 @@ export function routing(root: URL | string, collect?: (pages: Pages) => void): O
   }
 }
 
-export async function scanPages({ root, check = false }: { root: URL | string; check?: boolean }): Promise<Pages> {
+export const scanPages = async ({ root, check = false }: { root: URL | string; check?: boolean }): Promise<Pages> => {
   let pages: Pages | undefined
   const options = routing(root, result => {
     pages = result

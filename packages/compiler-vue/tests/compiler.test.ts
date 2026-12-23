@@ -8,7 +8,7 @@ import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { compile } from '@go-ssr/compiler-vue'
 
-function generate(template) {
+const generate = template => {
   return compile({
     packageName: 'main',
     records: { Entry: { heading: 'string', active: 'bool' } },

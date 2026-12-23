@@ -41,7 +41,7 @@ const identifier = (node, name) => node?.type === 'Identifier' && node.name === 
 const calls = (node, name) => node?.type === 'CallExpression' && identifier(node.callee, name)
 
 // Check directives before Vue drops browser-only operations such as :key.
-function checkTemplate(node) {
+const checkTemplate = node => {
   for (const prop of node.props ?? []) {
     if (prop.type !== NodeTypes.DIRECTIVE) continue
     const fail = message => {
@@ -115,7 +115,7 @@ function checkTemplate(node) {
 
 // Use Vue's own SSR transforms for whitespace, static escaping, comments and
 // fragment placement. Parse the compiler output as data. Never execute it.
-function ssrBody({ source, filename, original = source }) {
+const ssrBody = ({ source, filename, original = source }) => {
   const { descriptor, errors } = parse(source, { filename })
   if (errors.length) throw errors[0]
   const { template, styles } = descriptor
@@ -152,7 +152,7 @@ function ssrBody({ source, filename, original = source }) {
 
   // Vue's generated SSR code can map a call to just the first token of
   // the original expression. Recover its full span from the SFC on error.
-  function expressionAt(node, offset) {
+  const expressionAt = (node, offset) => {
     if (node.type !== NodeTypes.ROOT && (offset < node.loc.start.offset || offset >= node.loc.end.offset)) return
     if (node.type === NodeTypes.INTERPOLATION) return node.content.loc
     for (const prop of node.props ?? []) {
@@ -191,7 +191,7 @@ function ssrBody({ source, filename, original = source }) {
 // stays undefined. Nested record fields never undergo prop casting.
 const booleanDefault = type => allows(type, 'undefined') && baseType(type) === 'bool'
 
-function component(name, spec, components, models, imports, resolve) {
+const component = (name, spec, components, models, imports, resolve) => {
   const lines: string[] = []
   const contract = slotContract(name, models)
   const { setup } = spec
@@ -237,7 +237,7 @@ function component(name, spec, components, models, imports, resolve) {
   let spread = 0
   let pending = ''
 
-  function emit(line) {
+  const emit = line => {
     if (pending) lines.push(`out.WriteString(${quote(pending)})`)
     pending = ''
     lines.push(line)
@@ -245,8 +245,8 @@ function component(name, spec, components, models, imports, resolve) {
 
   // Evaluate a v-bind record once. Synthetic member reads then use the
   // regular prop type checker and fallthrough attribute renderer.
-  function expand(group, scope, bindings) {
-    function record(node) {
+  const expand = (group, scope, bindings) => {
+    const record = node => {
       current = node
       const value = expression(node, scope, models, imports)
       const fields = recordFields(models, value.type)
@@ -284,7 +284,7 @@ function component(name, spec, components, models, imports, resolve) {
 
   // Vue only inserts _attrs at fallthrough roots. Explicit $attrs works
   // independently of inheritAttrs and preserves its position in v-bind.
-  function inputs(node, scope, target?, direct = false, routeParams?) {
+  const inputs = (node, scope, target?, direct = false, routeParams?) => {
     const required = new Map(Object.entries<string>(target ? components[target].bindings : {}))
     const args = new Map()
     scope = new Map(scope)
@@ -374,7 +374,7 @@ function component(name, spec, components, models, imports, resolve) {
     return { args: Array.from(args, ([key, code]) => `${field(key)}: ${code}`), inherited, trailingScope }
   }
 
-  function binding(node, scope) {
+  const binding = (node, scope) => {
     current = node
     const value = n => expression(n, scope, models, imports)
     if (identifier(node, '_scopeId') && slotDepth) return emit('out.WriteString(slotScope)')
@@ -474,20 +474,20 @@ function component(name, spec, components, models, imports, resolve) {
   let slotDepth = 0
   let slotIndex = 0
 
-  function slotTable(node, scope, childSlots) {
+  const slotTable = (node, scope, childSlots) => {
     const table = new Map()
     if (node.type === 'NullLiteral') return childSlots.provide(table)
     const start = lines.length
     const [fixed, dynamic] = calls(node, '_createSlots') ? node.arguments : [node]
     if (fixed.type !== 'ObjectExpression') throw new Error('Expected slot definitions')
-    const named =
-      fixed.properties.some(p => p.computed) || dynamic?.elements.some(e => calls(e, '_renderList') || dynamicName(e))
 
-    function dynamicName(e) {
+    const dynamicName = e => {
       if (e.type === 'ConditionalExpression') return dynamicName(e.consequent) || dynamicName(e.alternate)
       return e.type === 'ObjectExpression' && Object.fromEntries(properties(e)).name?.type !== 'StringLiteral'
     }
 
+    const named =
+      fixed.properties.some(p => p.computed) || dynamic?.elements.some(e => calls(e, '_renderList') || dynamicName(e))
     const container = 'provided' + slotIndex
     const provider = named && childSlots.namedProvider(container)
     if (provider) {
@@ -497,7 +497,7 @@ function component(name, spec, components, models, imports, resolve) {
 
     const propType = key => provider?.type ?? childSlots.dynamicType ?? childSlots.scoped.get(key)?.type
 
-    function register(key, fn, inner = scope) {
+    const register = (key, fn, inner = scope) => {
       const callback = calls(fn, '_withCtx') && fn.arguments[0]
       const branch = callback?.body?.body?.[0]
       // Vue emits both SSR and VNode implementations. Only lower the push branch.
@@ -521,7 +521,7 @@ function component(name, spec, components, models, imports, resolve) {
       emit(named && !type ? '})' : '}')
     }
 
-    function conditional(entry, inner = scope) {
+    const conditional = (entry, inner = scope) => {
       if (identifier(entry, 'undefined')) return
 
       if (entry.type === 'ConditionalExpression') {
@@ -569,7 +569,7 @@ function component(name, spec, components, models, imports, resolve) {
     return childSlots.provide(table)
   }
 
-  function outlet(node, scope) {
+  const outlet = (node, scope) => {
     const [source, key, props, fallback] = node.arguments
     if (source.type !== 'MemberExpression' || !identifier(source.property, '$slots')) {
       throw new Error('Expected a slot outlet')
@@ -605,7 +605,7 @@ function component(name, spec, components, models, imports, resolve) {
     emit('})')
   }
 
-  function child(node, scope, selected?, routeParams?) {
+  const child = (node, scope, selected?, routeParams?) => {
     const [ref, props, slots, parent, slotted] = node.arguments
     const target = selected ?? children.get(ref.name)
     if (!target || !identifier(parent, '_parent') || (slotted && !(slotDepth && identifier(slotted, '_scopeId')))) {
@@ -670,7 +670,7 @@ function component(name, spec, components, models, imports, resolve) {
 
   // Compile a finite choice of targets. Every arm goes through prop and
   // slot checking, even if a particular request never selects it.
-  function dynamicComponent(node, scope, checking) {
+  const dynamicComponent = (node, scope, checking) => {
     const [, vnode, parent, slotted] = node.arguments
     if (!calls(vnode, '_createVNode') || !calls(vnode.arguments[0], '_resolveDynamicComponent')) {
       throw new Error('Expected a dynamic component')
@@ -678,7 +678,7 @@ function component(name, spec, components, models, imports, resolve) {
 
     const [selector, props, slots] = vnode.arguments
 
-    function select(value, local) {
+    const select = (value, local) => {
       current = value
       if (value.type === 'ConditionalExpression') {
         const guard = condition(value.test, local, models, imports)
@@ -733,7 +733,7 @@ function component(name, spec, components, models, imports, resolve) {
     select(selector.arguments[0], scope)
   }
 
-  function pushTemplate(arg, scope, checking) {
+  const pushTemplate = (arg, scope, checking) => {
     const parts = arg.quasis.map(part => part.value.cooked)
     if (parts.includes(null)) throw new Error('Invalid template literal')
     // Vue tests each push for comment-only content before choosing a fallback.
@@ -757,7 +757,7 @@ function component(name, spec, components, models, imports, resolve) {
     return possibleComments
   }
 
-  function renderList([source, callback], scope, checking, renderBody = statements) {
+  const renderList = ([source, callback], scope, checking, renderBody = statements) => {
     if (callback.type !== 'ArrowFunctionExpression') throw new Error('Expected a v-for callback')
     const [item, second, third] = callback.params
     const inner = new Map(scope)
@@ -765,7 +765,7 @@ function component(name, spec, components, models, imports, resolve) {
     const index = 'i' + n
     const aliases: { code: string; type: string; used?: boolean }[] = []
 
-    function bind(param, type, code) {
+    const bind = (param, type, code) => {
       if (param.type !== 'Identifier') throw new Error('Expected a simple v-for alias')
       const binding = { type, code }
       inner.set(param.name, binding)
@@ -837,7 +837,7 @@ function component(name, spec, components, models, imports, resolve) {
 
   // Once an unconditional push supplies content, the rest of the block
   // (including its loops) can write directly into the page.
-  function statements(nodes, scope, checking = slotDepth > 0) {
+  const statements = (nodes, scope, checking = slotDepth > 0) => {
     for (const node of nodes) {
       current = node.test ?? node
 
@@ -936,7 +936,7 @@ function component(name, spec, components, models, imports, resolve) {
   return { code: lines.join('\n'), contract, needsSuspense }
 }
 
-function lower({ records = {}, components = {}, modules = {}, pages }: Omit<CompileOptions, 'packageName'>) {
+const lower = ({ records = {}, components = {}, modules = {}, pages }: Omit<CompileOptions, 'packageName'>) => {
   if (pages) {
     for (const name of Object.keys(pages.components)) {
       if (Object.hasOwn(components, name)) throw new Error(`Conflicting page component ${name}`)
@@ -956,7 +956,7 @@ function lower({ records = {}, components = {}, modules = {}, pages }: Omit<Comp
   // registration order. Preserve registration order in generated source.
   const compiled = new Map()
 
-  function resolve(name) {
+  const resolve = name => {
     if (compiled.get(name)) return compiled.get(name)
     if (compiled.has(name)) throw new Error(`Recursive component ${name} is unsupported`)
     const spec = prepared[name]
@@ -976,7 +976,7 @@ function lower({ records = {}, components = {}, modules = {}, pages }: Omit<Comp
 }
 
 // Keep the single-file API for standalone compiler consumers and parity fixtures.
-export function compile({ packageName, ...options }: CompileOptions): string {
+export const compile = ({ packageName, ...options }: CompileOptions): string => {
   const { files, imports } = lower(options)
   const units = [...files.values()]
   const functions = units.flatMap(file => file.renders).join('\n\n')
@@ -1013,7 +1013,7 @@ ${functions}
   }
 }
 
-export function compileFiles({ packageName, importPath, ...options }: CompileOptions & { importPath: string }) {
+export const compileFiles = ({ packageName, importPath, ...options }: CompileOptions & { importPath: string }) => {
   const { files, imports } = lower(options)
   return splitFiles(packageName, importPath, files, imports)
 }

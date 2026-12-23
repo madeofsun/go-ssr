@@ -7,7 +7,7 @@ import { provideSetup, useSetup } from '@go-ssr/runtime/setup'
 
 // Exercise Vue's Suspense error handling without a DOM or a user-defined
 // onErrorCaptured hook. The dashboard also has a local fallback boundary.
-function mountPending() {
+const mountPending = () => {
   const { createApp } = createRenderer({
     createElement: () => ({}),
     createComment: () => ({}),
@@ -64,7 +64,7 @@ test('async parent completion order cannot swap nested setup results across inst
     '/1@row/0@cell:price': 42,
   }
 
-  async function render(snapshot) {
+  const render = async snapshot => {
     const gate = Promise.withResolvers()
     const Cell = {
       async setup() {

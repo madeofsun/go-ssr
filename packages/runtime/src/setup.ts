@@ -18,7 +18,7 @@ const guardedRoots = new WeakSet()
 
 // Suspense reports setup rejections even after unmount. Vue starts error
 // capture at the parent, so the async child cannot catch its own disposal.
-function guardDisposal() {
+const guardDisposal = () => {
   const { root } = getCurrentInstance()!
   if (guardedRoots.has(root)) return
   onErrorCaptured((error: unknown) => {
@@ -29,13 +29,13 @@ function guardDisposal() {
 
 // Install for each application. Copy the top level so that consuming a
 // hydration value never changes a caller's snapshot or another app.
-export function provideSetup(app: App, initial: Record<string, unknown> = {}) {
+export const provideSetup = (app: App, initial: Record<string, unknown> = {}) => {
   app.provide(scope, { path: '', next: 0, values: { ...initial } })
 }
 
 // Allocate instance paths synchronously so completion order cannot affect
 // the keys used by async children and error boundaries during hydration.
-function setupFrame(component: string) {
+const setupFrame = (component: string) => {
   const parent = inject(scope, null)
   const path = parent ? parent.path + '/' + parent.next++ + '@' + component : ''
   const values = parent?.values ?? {}
@@ -46,7 +46,7 @@ function setupFrame(component: string) {
 
 // Wrap the actual Vue onErrorCaptured callback. A server-side failure
 // selects the same fallback before the first render, without a new request.
-export function captureSetup(component: string, failed: Ref<boolean>, handle: () => false) {
+export const captureSetup = (component: string, failed: Ref<boolean>, handle: () => false) => {
   const frame = setupFrame(component)
   const key = frame.path + ':!failed'
   if (frame.values[key] === true) {
@@ -61,7 +61,7 @@ export function captureSetup(component: string, failed: Ref<boolean>, handle: ()
   }
 }
 
-export function useSetup(component: string) {
+export const useSetup = (component: string) => {
   guardDisposal()
   const { path, values } = setupFrame(component)
   const ctx = Routine.createContext()

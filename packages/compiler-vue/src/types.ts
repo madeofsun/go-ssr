@@ -8,12 +8,12 @@ export const allows = (type: string, variant: string) => type.split('|').include
 export const isArray = (type: string) => type.startsWith('[]') && !isOptional(type)
 export const isRecord = (type: string) => type.startsWith('*')
 
-export function field(name: string) {
+export const field = (name: string) => {
   if (typeof name !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]*$/.test(name)) throw new Error(`Invalid binding name: ${name}`)
   return name === 'id' ? 'ID' : name[0].toUpperCase() + name.slice(1)
 }
 
-export function union(types: string[]) {
+export const union = (types: string[]) => {
   const members = new Set(types.flatMap(t => t.split('|')).map(t => (t === 'int' ? 'float64' : t)))
   const bases = [...members].filter(t => !isLiteral(t))
   const [base] = bases
@@ -29,15 +29,15 @@ export function union(types: string[]) {
   return members.has('undefined') ? base + '|undefined' : base
 }
 
-export function goType(type: string) {
+export const goType = (type: string) => {
   if (isLiteral(type)) throw new Error('Declare a base type for a null or undefined initializer')
   return isOptional(type) && !isRecord(type) ? '*' + baseType(type) : baseType(type)
 }
 
-export function expect(
+export const expect = (
   value: { type: string; code: string; original?: { type: string; code: string } },
   type: string,
-): string {
+): string => {
   if (value.type === type) return value.code
   if (value.original?.type === type) return value.original.code
   if (type === 'float64' && value.type === 'int') return `float64(${value.code})`
@@ -53,7 +53,7 @@ export function expect(
 }
 
 // Interpolating a record or collection would require Vue's object serializer.
-export function optionalScalar(type: string) {
+export const optionalScalar = (type: string) => {
   if (!isOptional(type)) return false
   if (!scalarTypes.includes(baseType(type))) throw new Error(`Expected a scalar, got ${type}`)
   return true

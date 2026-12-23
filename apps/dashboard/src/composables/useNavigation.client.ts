@@ -7,27 +7,27 @@ import type { Portfolio, PortfolioQuery } from '../core/portfolio.go'
 type View = Partial<PortfolioQuery & Pick<Portfolio, 'filter' | 'hidden' | 'compared'>>
 
 // Match the first-value semantics of Go and shared middleware.
-function first(value: LocationQuery[string] | undefined) {
+const first = (value: LocationQuery[string] | undefined) => {
   return Array.isArray(value) ? value[0] : value
 }
 
-function range(query: LocationQuery) {
+const range = (query: LocationQuery) => {
   return first(query.range) || '6M'
 }
 
-export function useNavigation(load: (query: PortfolioQuery) => Promise<void>) {
+export const useNavigation = (load: (query: PortfolioQuery) => Promise<void>) => {
   const router = useRouter()
   const route = router.currentRoute
   const portfolio = usePortfolioStore()
   const { model } = storeToRefs(portfolio)
 
-  function reload() {
+  const reload = () => {
     return load({ page: model.value.page, range: range(route.value.query) })
   }
 
   // Write only public view options. The route watcher below also handles
   // Back and Forward, so a cancelled navigation never changes the store.
-  function navigate(options: View, replace = false) {
+  const navigate = (options: View, replace = false) => {
     const {
       page = model.value.page,
       filter = model.value.filter,
@@ -48,35 +48,35 @@ export function useNavigation(load: (query: PortfolioQuery) => Promise<void>) {
     })
   }
 
-  function visit(page: string, filter = 'All') {
+  const visit = (page: string, filter = 'All') => {
     model.value.drawer = false
     return navigate({ page, filter })
   }
 
-  function selectRange(range: string) {
+  const selectRange = (range: string) => {
     return navigate({ range })
   }
 
-  function filterBy(filter: string) {
+  const filterBy = (filter: string) => {
     return navigate({ filter })
   }
 
-  function togglePrivacy() {
+  const togglePrivacy = () => {
     return navigate({ hidden: !model.value.hidden })
   }
 
-  function compare(symbol: string) {
+  const compare = (symbol: string) => {
     const { compared } = model.value
     if (compared.includes(symbol)) void navigate({ compared: compared.filter(s => s !== symbol) })
     else if (compared.length < 3) void navigate({ compared: [...compared, symbol] })
   }
 
-  function clearComparison() {
+  const clearComparison = () => {
     return navigate({ compared: [] })
   }
 
   // A new summary or a history entry can refer to a retired symbol.
-  function pruneComparisons() {
+  const pruneComparisons = () => {
     if (portfolio.pruneComparisons()) void navigate({}, true)
   }
   watch(() => model.value.positions, pruneComparisons)

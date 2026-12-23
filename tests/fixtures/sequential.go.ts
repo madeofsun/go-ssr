@@ -13,7 +13,7 @@ export const lookup = defineQuery<Input, Item>('/api/item')
 
 const read = async (key: string) => await lookup({ key })
 
-export async function resolveName(key: string): Promise<string> {
+export const resolveName = async (key: string): Promise<string> => {
   const ctx = Task.CTX()
   const first = await read(key)
   if (ctx.cancelled) return 'cancelled'
@@ -21,7 +21,7 @@ export async function resolveName(key: string): Promise<string> {
   return first.name + ':' + second.name
 }
 
-export async function check(): Promise<boolean> {
+export const check = async (): Promise<boolean> => {
   return Task.CTX().cancelled
 }
 
@@ -30,12 +30,12 @@ export const ping = async (): Promise<void> => {
   await check()
 }
 
-export async function warm(): Promise<void> {
+export const warm = async (): Promise<void> => {
   await ping()
   await lookup({ key: 'warm' })
 }
 
-export async function optional(key: string) {
+export const optional = async (key: string) => {
   try {
     return await read(key)
   } catch {
@@ -43,7 +43,7 @@ export async function optional(key: string) {
   }
 }
 
-export async function recover(key: string): Promise<string> {
+export const recover = async (key: string): Promise<string> => {
   try {
     const item = await read(key)
     return item.name
@@ -55,7 +55,7 @@ export async function recover(key: string): Promise<string> {
   }
 }
 
-export async function retry(key: string): Promise<string> {
+export const retry = async (key: string): Promise<string> => {
   try {
     return await recover(key)
   } catch (error) {
@@ -67,7 +67,7 @@ export async function retry(key: string): Promise<string> {
   }
 }
 
-export async function resume(key: string): Promise<number> {
+export const resume = async (key: string): Promise<number> => {
   try {
     await read(key)
     if (key === 'zero') return 0
@@ -77,7 +77,7 @@ export async function resume(key: string): Promise<number> {
   return 42
 }
 
-export async function recoverVoid(key: string): Promise<void> {
+export const recoverVoid = async (key: string): Promise<void> => {
   try {
     await read(key)
   } catch {
