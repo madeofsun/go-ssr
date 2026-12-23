@@ -2,29 +2,38 @@
 
 **High-performance server-side rendering for frontend applications in Go.**
 
-go-ssr is a toolkit that compiles shared components and TypeScript into native
-Go functions. Serve fully rendered HTML from a Go HTTP handler and hydrate
-the same components in the browser. The production server runs without Node
-or a JavaScript engine.
+go-ssr is an **experimental** toolkit that compiles Vue components and shared
+TypeScript into native Go functions. Serve fully rendered HTML from a Go HTTP
+handler and hydrate the same components in the browser. The production server
+runs without Node or a JavaScript engine.
 
-> [!IMPORTANT]
-> **Temporary guidance while go-ssr is experimental.** Exclude `dist-go/`
-> from your linters and commit it to your app’s repository. Ask your coding
-> agents to [review the generated changes](docs/platform/integration.md#review-generated-go-temporary)
-> against your Vue and TypeScript sources. This can catch transpilation bugs
-> even when the Go code compiles.
+[Performance](#performance) · [How it works](#how-it-works) · [Limitations](#limitations) · [Integration guide](docs/platform/integration.md) · [Documentation](docs/README.md) · [Examples](#examples)
 
-**Vue is the first supported frontend library.** We chose Vue for its expressive
-template language and the way its SSR compiler translates templates into
-rendering operations. Those operations map directly to efficient Go code.
-For example, `v-for` becomes a Go loop and static HTML goes straight into a
-buffer. [Support for other frontend libraries is planned](ROADMAP.md#frontend-libraries).
+## Performance
 
-[Use go-ssr in your app](docs/platform/integration.md) · [Documentation](docs/README.md) · [Benchmarks](docs/performance/dashboard.md#dashboard-results) · [Examples](#examples)
+At 16 concurrent connections, the Go server handled **24–37× as many requests
+per second** as Vue SSR on Node, depending on the [dashboard page](docs/samples/dashboard.md).
+Both servers rendered each page from scratch. The benchmark verified that
+their response bodies matched byte for byte.
+
+| Metric across four routes | Vue SSR on Go | Vue SSR on Node |
+| --- | ---: | ---: |
+| Requests per second | 13,650–21,860 | 439–873 |
+| p95 response time | 1.69–2.92 ms | 32.09–55.89 ms |
+
+Each range spans the four route medians from three rounds on an Apple M1 Pro.
+One Go process (`GOMAXPROCS=4`) and one Node process used in-memory data.
+Timing includes HTTP and state serialization. It excludes upstream calls and
+browser hydration. [See the results by route and reproduce the benchmark](docs/performance/dashboard.md#dashboard-results).
 
 ## How it works
 
-Here’s how the [Vue integration](docs/vue/README.md) compiles a component named `Greeting.go.vue`.
+**Vue is the first supported frontend library.** We chose Vue because its
+expressive template language and SSR compiler make it easy to generate
+efficient Go code. A `v-for` over an array becomes a Go loop, and static HTML
+goes straight into a buffer. [Support for other frontend libraries is planned](ROADMAP.md#frontend-libraries).
+
+Consider a component named `Greeting.go.vue`.
 
 ```vue
 <script setup lang="ts">
@@ -52,30 +61,44 @@ For a full application, the toolkit connects both sides of the first page load.
 - **Render in Go.** Match routes, run middleware and fetch data in parallel using the HTTP request context. Serve HTML and embedded browser assets from one binary.
 - **Hydrate with Vue.** Restore Pinia stores and async component data from the response so the browser can skip duplicate requests.
 
-## Performance
+### Limitations
 
-The generated Go server handled **13,650 to 21,860 requests per second**
-across four pages of the [dashboard example](docs/samples/dashboard.md) at 16 concurrent
-connections. The benchmark checked that Go and Vue SSR on Node returned
-byte-for-byte identical responses. Both rendered each page from scratch.
+To render without a JavaScript engine, go-ssr supports **a subset of Vue and
+TypeScript** in the `.go.vue` and `.go.ts` code that generates the initial HTML.
+Adopting it in an existing app may mean rewriting render logic or moving parts
+of the UI to the browser.
 
-| Metric across four routes | Go SSR | Vue SSR on Node |
-| --- | ---: | ---: |
-| Requests per second | 13,650–21,860 | 439–873 |
-| p95 response time | 1.69–2.92 ms | 32.09–55.89 ms |
+- **Data types.** Use typed records with known fields and arrays of one element
+  type. The compiler rejects classes and TypeScript index signatures such as
+  `[key: string]: number`. Only records can be nullable.
+- **Render logic.** Use pure functions and avoid mutating data during rendering.
+  Only selected JavaScript operations and library calls have Go equivalents.
+  For example, use [`formatFixed(price, 2)`](docs/compiler/typescript.md#deterministic-formatting)
+  in place of `price.toFixed(2)`.
+- **Vue components.** Use `<script setup lang="ts">` and registered components.
+  The compiler rejects dynamic attribute names and component lookups by
+  arbitrary strings. For [async setup](docs/vue/async-setup.md), await a typed
+  loader in a top-level `const`.
 
-Each range spans the four route medians from three rounds on an Apple M1 Pro.
-One Go process (`GOMAXPROCS=4`) and one Node process used in-memory data.
-Timing includes HTTP and state serialization. It excludes upstream calls and
-browser hydration. [See the results by route and reproduce the benchmark](docs/performance/dashboard.md#dashboard-results).
+Browser handlers can still use regular JavaScript through
+[`$clientOnly`](docs/vue/client-only.md#browser-handlers-in-shared-components).
+Wrap widgets that depend on browser APIs or unsupported libraries in
+[`<ClientOnly>`](docs/vue/client-only.md#client-only-components). Only their
+fallback appears in the initial HTML.
+
+[Supported TypeScript](docs/compiler/typescript.md) · [Supported Vue templates](docs/vue/components.md#supported-templates) · [Vue compatibility matrix](tests/vue-ssr.md)
 
 ## Use go-ssr in your app
 
 Start with the [integration guide](docs/platform/integration.md) to pair the npm packages
-with the [Go module](go.mod). Use `.go.vue` and `.go.ts` for the
-[supported Vue](docs/vue/components.md) and [TypeScript](docs/compiler/typescript.md) code
-you want to compile. Keep browser-only widgets in regular `.vue` files
-behind [`<ClientOnly>`](docs/vue/client-only.md#client-only-components).
+with the [Go module](go.mod).
+
+> [!IMPORTANT]
+> **Temporary guidance while go-ssr is experimental.** Exclude `dist-go/`
+> from your linters and commit it to your app’s repository. Ask your coding
+> agents to [review the generated changes](docs/platform/integration.md#review-generated-go-temporary)
+> against your Vue and TypeScript sources. This can catch transpilation bugs
+> even when the Go code compiles.
 
 | Tool | Purpose |
 | --- | --- |
@@ -85,7 +108,7 @@ behind [`<ClientOnly>`](docs/vue/client-only.md#client-only-components).
 | [`@go-ssr/compiler`](packages/compiler) | Compile shared TypeScript modules independently of Vue. |
 | [Go HTTP platform](packages/platform/go) and [Go runtime](packages/runtime/go) | Serve pages with `net/http`, run loaders and render HTML. |
 
-[Vue compatibility matrix](tests/vue-ssr.md) · [Roadmap](ROADMAP.md)
+[Vue integration](docs/vue/README.md) · [Roadmap](ROADMAP.md)
 
 ## Examples
 
