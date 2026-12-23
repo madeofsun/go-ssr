@@ -14,6 +14,8 @@ import (
 	"vue-go-ssr/packages/runtime/go/data"
 )
 
+const portfolioAddr = "127.0.0.1:4182"
+
 func liveDashboard(client *data.Client) (http.Handler, error) {
 	mux, err := dashboardWithClient(nil, client)
 	if err != nil {

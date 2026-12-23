@@ -1611,10 +1611,12 @@ one with no added latency and one with waits of 20 ms for the summary and
 ### HTTP requests per second
 
 Run `npm run bench:dashboard` for the [dashboard benchmark](tests/rps/dashboard.mjs).
-Allow about 100 seconds after the builds. It compares a single production
+Allow about 6½ minutes after the builds. It compares a single production
 Node process running Vue and Vuetify SSR with the native dashboard binary
-using `GOMAXPROCS=4`. Both render the overview at `/` with eight holdings
-and a six-month chart. Each request includes fresh SSR, serialization of the
+using `GOMAXPROCS=4`. Both render Overview (`/`), Holdings (`/holdings`),
+Watchlist (`/watchlist`) and Transactions (`/transactions`) from the same
+eight-position portfolio. Only Overview includes the six-month chart.
+Each request includes fresh SSR, serialization of the
 hydration payload, page assembly and HTTP transfer. Fixture data and chart
 coordinates are already in memory. A [benchmark-only loader](apps/dashboard/platform/benchmark.go)
 keeps the separate service out of both timing windows. HTML is never cached.

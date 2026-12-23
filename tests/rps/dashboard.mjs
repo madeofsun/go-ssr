@@ -13,6 +13,13 @@ const [head, mount, tail] = template
   .replace('<!--teleport:#comparison-status-->', '')
   .split(/<!--app-(?:state|html)-->/)
 const fixture = JSON.parse(readFileSync('apps/portfolio-service/dist/data.json', 'utf8')).state
+const pages = [
+  { path: '/', label: 'Overview' },
+  { path: '/holdings', label: 'Holdings' },
+  { path: '/watchlist', label: 'Watchlist' },
+  { path: '/transactions', label: 'Transactions' },
+]
+
 const go = spawn('./dist/dashboard-rps', ['-addr', '127.0.0.1:0'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
 const output = createInterface({ input: go.stdout })
 const node = createServer()
@@ -24,15 +31,20 @@ try {
     }),
   ])
   // Use the fixture in Go field order so the full documents can be compared byte for byte.
-  const response = await fetch(origin)
-  assert.equal(response.status, 200)
-  const {
-    portfolio: { model: initial },
-  } = JSON.parse((await response.text()).match(/id="pinia-state">(.+?)<\/script>/)[1])
-  assert.deepEqual(initial, fixture)
+  const snapshots = new Map()
+  for (const { path, label } of pages) {
+    const response = await fetch(origin + path, { redirect: 'error' })
+    assert.equal(response.status, 200)
+    const {
+      portfolio: { model },
+    } = JSON.parse((await response.text()).match(/id="pinia-state">(.+?)<\/script>/)[1])
+    assert.deepEqual(model, { ...fixture, page: label, trend: label === 'Overview' ? fixture.trend : null })
+    snapshots.set(path, model)
+  }
 
   node.on('request', async (req, res) => {
-    if (req.url !== '/') return res.writeHead(404).end()
+    const initial = snapshots.get(req.url)
+    if (!initial) return res.writeHead(404).end()
     const state = { ...initial }
     const { html, stores } = await renderPage(state)
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -41,7 +53,7 @@ try {
   node.listen(0, '127.0.0.1')
   await once(node, 'listening')
   const servers = { Node: node.address().port, Go: Number(new URL(origin).port) }
-  await benchmark(servers, [{ path: '/', label: 'Dashboard' }], [1, 4, 16, 64])
+  await benchmark(servers, pages, [1, 4, 16, 64])
 } finally {
   node.close()
   go.kill()

@@ -25,8 +25,12 @@ func main() {
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		log.Fatal(err)
 	}
-	handler, err := dashboard(func(_ context.Context, _ core.PortfolioQuery) (*core.Portfolio, error) {
+	handler, err := dashboard(func(_ context.Context, query core.PortfolioQuery) (*core.Portfolio, error) {
 		state := fixture.State
+		state.Page = query.Page
+		if query.Page != "Overview" {
+			state.Trend = nil
+		}
 		return &state, nil
 	})
 	if err != nil {
