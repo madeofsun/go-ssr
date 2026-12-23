@@ -21,16 +21,12 @@ const emit = defineEmits<{
 <template>
   <VCard variant="flat" class="panel ledger">
     <div class="section-title ledger-top">
-      <h2>
-        {{ title }}<span class="count">{{ visible.length }}</span>
-      </h2>
+      <h2>{{ title }}<span class="count">{{ visible.length }}</span></h2>
       <div class="table-actions">
         <VBtn variant="text" class="filter" @click="emit('open', 'filter')"
           ><i class="ico sliders"></i>{{ model.filter === 'All' ? 'Filter' : model.filter }}</VBtn
         >
-        <VBtn variant="text" class="export" @click="emit('export')"
-          ><i class="ico download"></i>Export</VBtn
-        >
+        <VBtn variant="text" class="export" @click="emit('export')"><i class="ico download"></i>Export</VBtn>
       </div>
     </div>
     <Comparison
@@ -67,10 +63,7 @@ const emit = defineEmits<{
         <td>
           <button :class="['asset', { selected }]">
             <VAvatar :class="['token', asset.symbol]"><i></i></VAvatar>
-            <span
-              ><b>{{ asset.symbol }}</b
-              ><small>{{ asset.name }}</small></span
-            >
+            <span><b>{{ asset.symbol }}</b><small>{{ asset.name }}</small></span>
           </button>
         </td>
         <td>{{ asset.price }}</td>

@@ -1,7 +1,19 @@
-import { baseType, expect, field, goType, isArray, isLiteral, isOptional, isRecord, optionalScalar, union } from './types.mjs'
+import {
+  baseType,
+  expect,
+  field,
+  goType,
+  isArray,
+  isLiteral,
+  isOptional,
+  isRecord,
+  optionalScalar,
+  union,
+} from './types.mjs'
 import { branch, logical, member, predicate, presence } from './flow.mjs'
 import { arrayValue, objectValue } from './spread.mjs'
 import { failure, located } from './diagnostics.mjs'
+
 export { expect, field, goType } from './types.mjs'
 export const contextAccess = Symbol('routine context read')
 
@@ -13,7 +25,8 @@ export function storeMember(store, key, node) {
 }
 
 function readBinding(binding, node) {
-  if (binding.type === 'capturedStore') throw failure(node, 'Read Pinia before starting a concurrent task and capture the data instead.')
+  if (binding.type === 'capturedStore')
+    throw failure(node, 'Read Pinia before starting a concurrent task and capture the data instead.')
   if (binding.store) throw failure(node, 'Read a named Pinia state field or getter. A store is not a data record.')
   if (binding.type === 'storeFactory') throw failure(node, 'Call the Pinia store factory directly in setup.')
   binding.used = true
@@ -23,12 +36,18 @@ export function display(value, imports) {
   if (optionalScalar(value.type)) return `ssr.OptionalText(${value.code})`
   if (isLiteral(value.type)) return '""'
   if (value.type === 'int' || value.type === 'bool') imports.add('strconv')
+
   switch (value.type) {
-    case 'string': return value.code
-    case 'bool': return `strconv.FormatBool(${value.code})`
-    case 'int': return `strconv.Itoa(${value.code})`
-    case 'float64': return `ssr.NumberString(${value.code})`
-    default: throw new Error(`Cannot interpolate ${value.type}`)
+    case 'string':
+      return value.code
+    case 'bool':
+      return `strconv.FormatBool(${value.code})`
+    case 'int':
+      return `strconv.Itoa(${value.code})`
+    case 'float64':
+      return `ssr.NumberString(${value.code})`
+    default:
+      throw new Error(`Cannot interpolate ${value.type}`)
   }
 }
 
@@ -55,6 +74,7 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
   const sub = (child, hint) => expression(child, scope, models, imports, false, hint)
   const test = child => condition(child, scope, models, imports)
   const read = binding => scope.get(binding) ?? binding
+
   switch (node.type) {
     case 'TSNonNullExpression':
       throw new Error('Unsupported non-null assertion. Guard the value before reading it')
@@ -67,25 +87,37 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
           throw new Error('Caught errors may only be rethrown or checked with Routine.isCancelled or Routine.isTimeout')
         }
         if (binding.type === 'async') {
-          throw failure(node, `Immediately await ${node.name}(...) inside a shared async loader.`,
-            'Call the loader directly. To run it in a group, use an async () => await load(...) callback.')
+          throw failure(
+            node,
+            `Immediately await ${node.name}(...) inside a shared async loader.`,
+            'Call the loader directly. To run it in a group, use an async () => await load(...) callback.',
+          )
         }
         if (binding.type === 'outerContext') {
-          throw failure(node, 'Cannot capture a parent context. The child can be cancelled independently.',
-            'Read Routine.CTX().cancelled inside the task.')
+          throw failure(
+            node,
+            'Cannot capture a parent context. The child can be cancelled independently.',
+            'Read Routine.CTX().cancelled inside the task.',
+          )
         }
         if (binding.type === 'context' || binding.type === 'routine') {
-          throw failure(node, 'A routine context cannot escape its loader.',
-            'Pass data to the next loader. The compiler forwards the active context automatically.')
+          throw failure(
+            node,
+            'A routine context cannot escape its loader.',
+            'Pass data to the next loader. The compiler forwards the active context automatically.',
+          )
         }
+
         readBinding(binding, node)
         if (binding.ref) throw new Error(`Read ${node.name}.value in setup`)
         return read(binding)
       }
       if (node.name === 'undefined') return { type: 'undefined' }
       throw new Error(`Unknown identifier ${node.name}`)
-    case 'ArrayExpression': return arrayValue(node, sub, models, declared)
-    case 'ObjectExpression': return objectValue(node, sub, models, declared)
+    case 'ArrayExpression':
+      return arrayValue(node, sub, models, declared)
+    case 'ObjectExpression':
+      return objectValue(node, sub, models, declared)
     case 'StringLiteral':
       return { type: 'string', code: JSON.stringify(node.value) }
     case 'BooleanLiteral':
@@ -109,39 +141,63 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         if (!type) throw new Error(`Unknown field ${base}.${key}`)
         member = { type, code: 'value.' + field(key) }
       }
+
       const type = union([member.type, 'undefined'])
-      return { type, code: `func() ${goType(type)} { value := ${owner.code}; if value == nil { return nil }; return ${expect(member, type)} }()` }
+      return {
+        type,
+        code: `func() ${goType(type)} { value := ${owner.code}; if value == nil { return nil }; return ${expect(member, type)} }()`,
+      }
     }
     case 'MemberExpression': {
       if (node.computed) break
       const key = node.property.name
-      if (key === 'SSR' && node.object.type === 'MemberExpression' && !node.object.computed &&
-          node.object.property.name === 'env' && node.object.object.type === 'MetaProperty' &&
-          node.object.object.meta.name === 'import') return { type: 'bool', code: 'true' }
-      if (scope.has(contextAccess) && (node.object.type === 'Identifier'
-        ? scope.get(node.object.name)?.type === 'context'
-        : scope.get(contextAccess)(node.object))) {
+      if (
+        key === 'SSR' &&
+        node.object.type === 'MemberExpression' &&
+        !node.object.computed &&
+        node.object.property.name === 'env' &&
+        node.object.object.type === 'MetaProperty' &&
+        node.object.object.meta.name === 'import'
+      )
+        return { type: 'bool', code: 'true' }
+      if (
+        scope.has(contextAccess) &&
+        (node.object.type === 'Identifier'
+          ? scope.get(node.object.name)?.type === 'context'
+          : scope.get(contextAccess)(node.object))
+      ) {
         if (key !== 'cancelled') throw new Error('Only the read-only context.cancelled flag is supported')
         return { type: 'bool', code: '(ctx.Err() != nil)' }
       }
-      if (node.object.type === 'MemberExpression' && !node.object.computed &&
-          node.object.object.name === '_ctx' && node.object.property.name === '$slots') {
+      if (
+        node.object.type === 'MemberExpression' &&
+        !node.object.computed &&
+        node.object.object.name === '_ctx' &&
+        node.object.property.name === '$slots'
+      ) {
         return { type: 'bool', code: `slots.Has(${JSON.stringify(key)})` }
       }
+
       const local = node.object.type === 'Identifier' && scope.get(node.object.name)
-      const ownerStore = local || (node.object.type === 'MemberExpression' && !node.object.computed &&
-        node.object.object.name === '_ctx' && scope.get('_ctx')?.members?.get(node.object.property.name))
+      const ownerStore =
+        local ||
+        (node.object.type === 'MemberExpression' &&
+          !node.object.computed &&
+          node.object.object.name === '_ctx' &&
+          scope.get('_ctx')?.members?.get(node.object.property.name))
       if (ownerStore?.store) return read(storeMember(ownerStore, key, node))
       if (local?.ref && key === 'value') {
         local.ref.used = true
         return read(local.ref)
       }
+
       if (local?.members) {
         const member = local.members.get(key)
         if (!member) throw new Error(`Unknown template binding ${key}`)
         readBinding(member, node)
         return read(member)
       }
+
       const owner = sub(node.object)
       const { type, code } = owner
       if (type === 'router.Values') {
@@ -151,6 +207,7 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         if (isArray(type)) return { type: 'int', code: `len(${code})` }
         if (type === 'string') return { type: 'int', code: `ssr.StringLen(${code})` }
       }
+
       const fields = models.get(type)
       if (!fields || !Object.hasOwn(fields, key)) throw new Error(`Unknown field ${type}.${key}`)
       const target = code.startsWith('&') ? code.slice(1) : code
@@ -159,22 +216,40 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
     case 'CallExpression': {
       const fn = node.callee
       if (fn.type === 'Identifier' && scope.get(fn.name)?.type === 'async') {
-        throw failure(node, `Immediately await ${fn.name}(...). Pending calls cannot outlive their scope.`,
-          scope.get(fn.name).result === 'void' ? `Use await ${fn.name}(...) as a standalone statement.`
-            : `Use const value = await ${fn.name}(...) or return await ${fn.name}(...).`)
+        throw failure(
+          node,
+          `Immediately await ${fn.name}(...). Pending calls cannot outlive their scope.`,
+          scope.get(fn.name).result === 'void'
+            ? `Use await ${fn.name}(...) as a standalone statement.`
+            : `Use const value = await ${fn.name}(...) or return await ${fn.name}(...).`,
+        )
       }
+
       if (fn.object?.type === 'Identifier' && scope.get(fn.object.name)?.type === 'routine') {
         if (['parallel', 'sleep', 'withTimeout'].includes(fn.property.name)) {
-          throw failure(node, `Immediately await Routine.${fn.property.name}(...). Pending calls cannot outlive their scope.`,
-            `Use await ${fn.object.name}.${fn.property.name}(...) inside a shared async loader.`)
+          throw failure(
+            node,
+            `Immediately await Routine.${fn.property.name}(...). Pending calls cannot outlive their scope.`,
+            `Use await ${fn.object.name}.${fn.property.name}(...) inside a shared async loader.`,
+          )
         }
+
         if (fn.property.name === 'CTX') {
-          throw failure(node, 'A routine context cannot escape its loader.',
-            `Read ${fn.object.name}.CTX().cancelled inside the loader.`)
+          throw failure(
+            node,
+            'A routine context cannot escape its loader.',
+            `Read ${fn.object.name}.CTX().cancelled inside the loader.`,
+          )
         }
       }
-      if (fn.type === 'MemberExpression' && !fn.computed && fn.object.type === 'Identifier' &&
-          scope.get(fn.object.name)?.type === 'routine' && ['isCancelled', 'isTimeout'].includes(fn.property.name)) {
+
+      if (
+        fn.type === 'MemberExpression' &&
+        !fn.computed &&
+        fn.object.type === 'Identifier' &&
+        scope.get(fn.object.name)?.type === 'routine' &&
+        ['isCancelled', 'isTimeout'].includes(fn.property.name)
+      ) {
         const [arg] = node.arguments
         const error = arg?.type === 'Identifier' && scope.get(arg.name)
         if (error?.type !== 'caught' || node.arguments.length !== 1 || node.typeParameters) {
@@ -184,6 +259,7 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         const kind = fn.property.name === 'isCancelled' ? 'Canceled' : 'DeadlineExceeded'
         return { type: 'bool', code: `errors.Is(${error.code}, context.${kind})` }
       }
+
       if (fn.type === 'MemberExpression' && !fn.computed && fn.property.name === 'includes') {
         const list = sub(fn.object)
         if (list.type !== '[]string' || node.typeParameters || node.arguments.length !== 1) {
@@ -193,14 +269,21 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         imports.add('slices')
         return { type: 'bool', code: `slices.Contains(${list.code}, ${item})` }
       }
+
       if (fn.type === 'MemberExpression' && !fn.computed && fn.property.name === 'filter') {
         const list = sub(fn.object)
         const [callback] = node.arguments
-        if (!isArray(list.type) || node.arguments.length !== 1 ||
-            callback?.type !== 'ArrowFunctionExpression' || callback.async ||
-            callback.params.length !== 1 || callback.params[0].type !== 'Identifier') {
+        if (
+          !isArray(list.type) ||
+          node.arguments.length !== 1 ||
+          callback?.type !== 'ArrowFunctionExpression' ||
+          callback.async ||
+          callback.params.length !== 1 ||
+          callback.params[0].type !== 'Identifier'
+        ) {
           throw new Error('filter requires an array of records and a synchronous predicate')
         }
+
         const inner = new Map(scope)
         if (!models.has('*' + list.type.slice(2))) throw new Error('filter requires an array of records')
         const item = { type: '*' + list.type.slice(2), code: 'item' + scope.size }
@@ -209,29 +292,48 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         const keep = `func(${item.code} ${item.type}) bool { return ${check.code} }`
         return { type: list.type, code: `ssr.Filter(${list.code}, ${keep})` }
       }
-      if (fn.type !== 'Identifier' && !(fn.type === 'MemberExpression' &&
-          fn.object.name === '_ctx' && scope.get('_ctx')?.members?.get(fn.property.name)?.type === 'function')) {
-        throw failure(node, 'Unsupported expression: CallExpression. The compiler cannot verify the effects of this call.',
-          'Use a named pure helper with a checked implementation or move this call into platform code.')
+
+      if (
+        fn.type !== 'Identifier' &&
+        !(
+          fn.type === 'MemberExpression' &&
+          fn.object.name === '_ctx' &&
+          scope.get('_ctx')?.members?.get(fn.property.name)?.type === 'function'
+        )
+      ) {
+        throw failure(
+          node,
+          'Unsupported expression: CallExpression. The compiler cannot verify the effects of this call.',
+          'Use a named pure helper with a checked implementation or move this call into platform code.',
+        )
       }
+
       const target = sub(fn)
       if (target.type !== 'function' || target.params.length !== node.arguments.length || node.typeParameters) {
         throw new Error(`Unsupported function or argument count for ${target.code}`)
       }
+
       const args = node.arguments.map((arg, i) => expect(sub(arg, target.params[i]), target.params[i]))
       const code = `${target.code}(${args.join(', ')})`
-      if (target.code === 'ssr.FormatFixed') return { type: target.result, code, write: `out.Fixed(${args.join(', ')})` }
+      if (target.code === 'ssr.FormatFixed')
+        return { type: target.result, code, write: `out.Fixed(${args.join(', ')})` }
       return { type: target.result, code }
     }
     case 'AwaitExpression':
-      throw failure(node, 'Nested await is unsupported in a shared expression.',
-        'Use a separate const initializer, then read the result in the expression.')
+      throw failure(
+        node,
+        'Nested await is unsupported in a shared expression.',
+        'Use a separate const initializer, then read the result in the expression.',
+      )
     case 'ConditionalExpression': {
       const guard = test(node.test)
       const yes = expression(node.consequent, branch(scope, guard.yes), models, imports, asCondition, declared)
       const no = expression(node.alternate, branch(scope, guard.no), models, imports, asCondition, declared)
       const type = [yes, no].some(v => isLiteral(v.type) || isOptional(v.type))
-        ? union([yes.type, no.type]) : no.type === 'float64' ? no.type : yes.type
+        ? union([yes.type, no.type])
+        : no.type === 'float64'
+          ? no.type
+          : yes.type
       if (type === 'function') break
       const branches = `if ${guard.code} { return ${expect(yes, type)} }; return ${expect(no, type)}`
       return { type, branches, code: `func() ${goType(type)} { ${branches} }()` }
@@ -254,7 +356,8 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         const guard = test(node.argument)
         return { type: 'bool', code: `!(${guard.code})`, yes: guard.no, no: guard.yes }
       }
-      if (node.operator === '-') return { type: 'float64', code: `-ssr.Number(${expect(sub(node.argument), 'float64')})` }
+      if (node.operator === '-')
+        return { type: 'float64', code: `-ssr.Number(${expect(sub(node.argument), 'float64')})` }
       break
     case 'LogicalExpression': {
       if (node.operator === '&&' || node.operator === '||') {
@@ -265,11 +368,14 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         expect(right, 'bool')
         return logical(left, node.operator, right)
       }
+
       const value = sub(node.left)
       const left = value.original ?? value
       const base = baseType(left.type)
-      const right = isArray(base) && node.right.type === 'ArrayExpression' && !node.right.elements.length
-        ? { type: base, code: base + '{}' } : sub(node.right)
+      const right =
+        isArray(base) && node.right.type === 'ArrayExpression' && !node.right.elements.length
+          ? { type: base, code: base + '{}' }
+          : sub(node.right)
       if (isLiteral(left.type)) return right
       if (!isOptional(left.type)) throw new Error('Expected an optional value before ??')
       const type = union([base, right.type])
@@ -300,19 +406,25 @@ function evaluate(node, scope, models, imports, asCondition, declared) {
         }
         return { type: 'bool', code: op === '===' ? test : '!' + test }
       }
+
       if (op === '+' && left.type === 'string') {
         return { type: 'string', code: `(${left.code} + ${expect(right, 'string')})` }
       }
-      if (['int', 'float64'].includes(left.type) && ['int', 'float64'].includes(right.type) &&
-          ['+', '-', '*', '/', '===', '!==', '<', '>', '<=', '>='].includes(op)) {
+      if (
+        ['int', 'float64'].includes(left.type) &&
+        ['int', 'float64'].includes(right.type) &&
+        ['+', '-', '*', '/', '===', '!==', '<', '>', '<=', '>='].includes(op)
+      ) {
         const arithmetic = ['+', '-', '*', '/'].includes(op)
         const numeric = arithmetic || left.type !== right.type ? 'float64' : left.type
         const operator = op.length === 3 ? op.slice(0, 2) : op
         const a = expect(left, numeric)
         const code = `(${arithmetic ? 'ssr.Number(' + a + ')' : a} ${operator} ${expect(right, numeric)})`
+
         // Force JS rounding before Go can fuse a product with a later add or subtract.
         return { type: arithmetic ? 'float64' : 'bool', code: op === '*' ? 'float64' + code : code }
       }
+
       if (['===', '!=='].includes(op) && ['bool', 'string'].includes(left.type)) {
         return { type: 'bool', code: `(${left.code} ${op.slice(0, 2)} ${expect(right, left.type)})` }
       }

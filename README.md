@@ -76,6 +76,27 @@ running npm scripts. Check the active versions with `go version` and
 npx pnpm@10.18.3 install --frozen-lockfile
 ```
 
+Run Oxlint and Oxfmt from the workspace root to check the apps, packages,
+scripts and tests. Append a path to target one project, for example
+`npm run lint -- apps/dashboard`.
+
+```sh
+npm run lint       # Check JavaScript, TypeScript and Vue
+npm run lint:fix   # Apply available safe fixes
+npm run fmt:check  # Check formatting without writing files
+npm run fmt        # Format files in place
+```
+
+Use `type` for TypeScript declarations. Reserve `interface` for declaration
+merging, such as the [Vue Router augmentation](apps/dashboard/platform/router.ts).
+For those declarations, disable `typescript/consistent-type-definitions` on
+the specific line and explain why merging is needed.
+
+Oxfmt skips Markdown, the lockfile, generated output, JSON fixtures and
+expected HTML. Formatting a Vue component with scoped CSS can change its
+scope ID. Regenerate the affected app's Go files and [verify the HTML against
+Vue SSR](#what-must-match) after such changes.
+
 The browser tests use Playwright Chromium or locally installed Google Chrome.
 If neither is available, run `npx playwright install chromium`.
 
@@ -361,7 +382,7 @@ hydration, use the **Price change** slider to model a move between −20% and
 ### Unified data client
 
 Declare a query in a registered shared `.go.ts` module alongside the input
-and output interfaces. The [dashboard loader](apps/dashboard/src/core/portfolio.go.ts)
+and output types. The [dashboard loader](apps/dashboard/src/core/portfolio.go.ts)
 runs the two Overview queries in parallel. Holdings, Transactions and
 Watchlist only request the summary.
 
@@ -545,8 +566,8 @@ example performs two dependent GETs in order.
 ```ts
 import { defineQuery } from '@vue-go/runtime/data'
 
-export interface Input { key: string }
-export interface Item { name: string }
+export type Input = { key: string }
+export type Item = { name: string }
 export const lookup = defineQuery<Input, Item>('/api/item')
 
 const read = async (key: string) => await lookup({ key })
@@ -594,7 +615,7 @@ The loader needs the primary item. It can still render if the related lookup fai
 ```ts
 import { Routine } from '@vue-go/runtime/async'
 
-export interface Details { primary: Item, related: Item | null }
+export type Details = { primary: Item, related: Item | null }
 
 export async function loadDetails(key: string): Promise<Details> {
   return await Routine.parallel({
@@ -704,8 +725,8 @@ Return a replacement record from the helper. For a nested update, copy the
 changed record and its parent. Other tasks can keep reading the original.
 
 ```ts
-interface Row { name: string }
-interface Selection { row: Row }
+type Row = { name: string }
+type Selection = { row: Row }
 
 function rename(selection: Selection, name: string): Selection {
   return { ...selection, row: { ...selection.row, name } }
@@ -826,9 +847,10 @@ The following constraints apply to native code in `*.go.ts` and `*.go.vue`.
 Regular TypeScript files and browser handlers can use JavaScript APIs and Vite tooling.
 
 - Use `<script setup lang="ts">` with `defineProps<T>()`. The type can be an
-  inline record, a local interface or a named import. Declare types and helpers
+  inline record, a local type alias or a named import. Declare types and helpers
   before use. The project registers each shared module explicitly.
-- Model data with plain interfaces and arrays. The native compiler enforces
+- Define named records with non-generic object type aliases, for example
+  `type Book = { title: string }`. The native compiler enforces
   mutation restrictions regardless of TypeScript's optional `readonly` annotations.
   Class declarations, class expressions and constructor calls are forbidden.
   Put behavior in separate functions.
@@ -845,7 +867,7 @@ Regular TypeScript files and browser handlers can use JavaScript APIs and Vite t
   a final return. Examples include
   string formatting, arithmetic, ternaries and the record filter in
   [visibleBooks](apps/playground/src/core/reading.go.ts). Filter predicates must be
-  single-parameter expression arrows. Shared modules can export interfaces and
+  single-parameter expression arrows. Shared modules can export record types,
   pure functions, queries, [sequential loaders](#sequential-async-loaders),
   [parallel groups](#parallel-loaders) and [deadlines and delays](#deadlines-and-delays).
   Transitive imports are unsupported.
@@ -1082,7 +1104,7 @@ const visible = [...books, renamed]
 ```
 
 Objects use shallow Go struct copies. Record literals can also combine
-known fields from multiple inputs. Use an explicit interface annotation
+known fields from multiple inputs. Use an explicit type annotation
 when constructing a specific named model. A spread source must be present.
 Guard an optional array first or use `[...(books ?? [])]`.
 
@@ -1101,7 +1123,7 @@ Guard an optional array first or use `[...(books ?? [])]`.
 - Native code expands named fields in declaration order. TypeScript index
   signatures such as `[key: string]: unknown` cause a compilation error even
   when the record also declares named fields. Project dynamic input onto
-  an interface with explicit fields before rendering.
+  a record with explicit fields before rendering.
 
 ### Missing fields and null
 

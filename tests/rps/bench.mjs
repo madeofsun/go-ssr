@@ -11,7 +11,8 @@ const binary = './dist/rps'
 const reading = publicState(cases.find(c => c.name === 'reading').state)
 const large = {
   books: Array.from({ length: 1000 }, (_, i) => ({
-    ...reading.books[i % reading.books.length], id: String(i),
+    ...reading.books[i % reading.books.length],
+    id: String(i),
   })),
 }
 
@@ -19,13 +20,18 @@ const large = {
 // Only the SSR fragment is variable and must be rendered on every request.
 const template = readFileSync('apps/playground/dist/client/index.html', 'utf8')
 const [head, rest] = template.split('<!--app-html-->')
-const pages = Object.fromEntries(await Promise.all([reading, large].map(async state => {
-  const json = JSON.stringify(state).replaceAll('<', '\\u003c')
-  const { stores } = await renderPage(state)
-  const tail = rest.replace(/<!--(app|pinia)-state-->/g, (_, part) =>
-    part === 'app' ? json : JSON.stringify(stores).replaceAll('<', '\\u003c'))
-  return ['/' + state.books.length, { state, head, tail }]
-})))
+const pages = Object.fromEntries(
+  await Promise.all(
+    [reading, large].map(async state => {
+      const json = JSON.stringify(state).replaceAll('<', '\\u003c')
+      const { stores } = await renderPage(state)
+      const tail = rest.replace(/<!--(app|pinia)-state-->/g, (_, part) =>
+        part === 'app' ? json : JSON.stringify(stores).replaceAll('<', '\\u003c'),
+      )
+      return ['/' + state.books.length, { state, head, tail }]
+    }),
+  ),
+)
 
 const node = createServer(async (req, res) => {
   const page = pages[req.url]
@@ -43,14 +49,20 @@ try {
   go.stdin.end(JSON.stringify(pages))
   const [port] = await Promise.race([
     ready,
-    once(go, 'exit').then(() => { throw new Error('Go server exited before listening') }),
+    once(go, 'exit').then(() => {
+      throw new Error('Go server exited before listening')
+    }),
   ])
   node.listen(0, '127.0.0.1')
   await once(node, 'listening')
   const servers = { Node: node.address().port, Go: Number(port) }
-  await benchmark(servers, Object.entries(pages).map(([path, page]) => ({
-    path, label: `${page.state.books.length} books`,
-  })))
+  await benchmark(
+    servers,
+    Object.entries(pages).map(([path, page]) => ({
+      path,
+      label: `${page.state.books.length} books`,
+    })),
+  )
 } finally {
   node.close()
   go.kill()

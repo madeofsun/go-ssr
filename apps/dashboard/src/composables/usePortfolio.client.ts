@@ -1,6 +1,12 @@
 import { onScopeDispose, type Ref } from 'vue'
 import { Routine, type RoutineController } from '@vue-go/runtime/async'
-import { loadDashboard, loadPerformance, type Portfolio, type PortfolioQuery, type Position } from '../core/portfolio.go'
+import {
+  loadDashboard,
+  loadPerformance,
+  type Portfolio,
+  type PortfolioQuery,
+  type Position,
+} from '../core/portfolio.go'
 import { usePortfolioStore } from '../stores/portfolio.go'
 import { createPortfolioEdits, type Order } from '../core/portfolio.client'
 
@@ -31,16 +37,19 @@ export function usePortfolio(status: Ref<string>) {
     const ctx = Routine.createContext()
     pending = ctx
     status.value = kind
+
     let next: Portfolio | null
     try {
       next = await load(ctx)
     } catch {
       next = null
     }
+
     if (ctx.cancelled) return
     pending = undefined
     status.value = next ? '' : 'failed'
     if (!next) return
+
     snapshot = next
     applyEdits()
   }

@@ -1,10 +1,10 @@
-export interface RoutineContext {
+export type RoutineContext = {
   readonly cancelled: boolean
 }
 
-export interface RoutineController extends RoutineContext {
+export type RoutineController = {
   cancel(): void
-}
+} & RoutineContext
 
 export declare const Routine: {
   createContext(options?: { signal?: AbortSignal }): RoutineController
@@ -14,7 +14,7 @@ export declare const Routine: {
     ...args: Args
   ): Promise<T>
   parallel<T extends Record<string, () => Promise<unknown>>>(
-    tasks: T
+    tasks: T,
   ): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }>
   sleep(ms: number): Promise<void>
   withTimeout<T>(ms: number, task: () => Promise<T>): Promise<T>

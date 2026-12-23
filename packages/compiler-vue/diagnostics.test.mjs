@@ -35,19 +35,28 @@ test('Go and Vite report the same argument range in a nested callback', () => {
   assert.equal(native.filename, 'load.go.ts')
   assert.deepEqual(native.start, { line: 5, column: 27 })
   assert.deepEqual(native.end, { line: 5, column: 33 })
-  assert.equal(native.message, [
-    'load.go.ts:5:27: Expected a number of milliseconds',
-    "5 |       await Routine.sleep('slow')",
-    '  | ' + ' '.repeat(26) + '^^^^^^',
-    'help  Pass a whole number from 0 to 2147483647.',
-  ].join('\n'))
+  assert.equal(
+    native.message,
+    [
+      'load.go.ts:5:27: Expected a number of milliseconds',
+      "5 |       await Routine.sleep('slow')",
+      '  | ' + ' '.repeat(26) + '^^^^^^',
+      'help  Pass a whole number from 0 to 2147483647.',
+    ].join('\n'),
+  )
 })
 
 test('script, template and syntax errors use original file coordinates', () => {
-  const component = source => compile({ packageName: 'demo', components: {
-    Page: { filename: 'Page.go.vue', source },
-  } })
-  const setup = capture(() => component('<script setup lang="ts">\nconst a = 1 + missing\n</script><template><p/></template>'))
+  const component = source =>
+    compile({
+      packageName: 'demo',
+      components: {
+        Page: { filename: 'Page.go.vue', source },
+      },
+    })
+  const setup = capture(() =>
+    component('<script setup lang="ts">\nconst a = 1 + missing\n</script><template><p/></template>'),
+  )
   assert.deepEqual(setup.start, { line: 2, column: 15 })
   assert.match(setup.message, /\^{7}/)
   const template = capture(() => component('<template>\n  <div className="x"/>\n</template>'))
@@ -92,7 +101,7 @@ test('terminal colors preserve labels and respect NO_COLOR, TERM and redirection
   const diagnostic = capture(() => compile(input))
   const plain = formatDiagnostic(diagnostic, { isTTY: false })
   assert.equal(plain, 'error  ' + diagnostic.message)
-  assert.doesNotMatch(plain, /\x1b/)
+  assert.ok(!plain.includes('\x1b'))
   const tty = { isTTY: true }
   const colored = formatDiagnostic(diagnostic, tty)
   assert.equal(stripVTControlCharacters(colored), plain)
@@ -105,13 +114,27 @@ test('terminal colors preserve labels and respect NO_COLOR, TERM and redirection
 })
 
 test('generator exits unsuccessfully with one plain diagnostic and preserves unexpected errors', () => {
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
     import { compile, runGenerator } from './index.mjs'
     runGenerator(() => compile(${JSON.stringify(input)}))
-  `], { cwd: import.meta.dirname, encoding: 'utf8' })
+  `,
+    ],
+    { cwd: import.meta.dirname, encoding: 'utf8' },
+  )
   assert.equal(result.status, 1)
   assert.equal(result.stdout, '')
   assert.equal(result.stderr, 'error  ' + capture(() => compile(input)).message + '\n')
   const bug = new Error('compiler bug')
-  assert.throws(() => runGenerator(() => { throw bug }), error => error === bug)
+  assert.throws(
+    () =>
+      runGenerator(() => {
+        throw bug
+      }),
+    error => error === bug,
+  )
 })

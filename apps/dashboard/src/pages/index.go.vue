@@ -25,10 +25,7 @@ const emit = defineEmits<{
   <section class="summary" aria-label="Performance">
     <VCard variant="flat" class="panel balance">
       <div class="total-label">
-        Total balance<button
-          :aria-label="model.hidden ? 'Show balances' : 'Hide balances'"
-          @click="emit('privacy')"
-        >
+        Total balance<button :aria-label="model.hidden ? 'Show balances' : 'Hide balances'" @click="emit('privacy')">
           <i :class="['ico', model.hidden ? 'reveal' : 'eye']"></i>
         </button>
       </div>
@@ -37,8 +34,7 @@ const emit = defineEmits<{
       </div>
       <div v-if="model.trend" class="returns">
         <VChip class="change positive" variant="flat"><i class="ico up"></i>{{ model.trend.percent }}</VChip>
-        <strong v-if="!model.hidden">{{ model.trend.gain }}</strong
-        ><span>{{ model.trend.period }}</span>
+        <strong v-if="!model.hidden">{{ model.trend.gain }}</strong><span>{{ model.trend.period }}</span>
       </div>
       <div class="periods" aria-label="Performance period">
         <button
@@ -57,12 +53,7 @@ const emit = defineEmits<{
           </div>
         </div>
         <div class="plot">
-          <svg
-            viewBox="0 0 640 200"
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="Portfolio value over time"
-          >
+          <svg viewBox="0 0 640 200" preserveAspectRatio="none" role="img" aria-label="Portfolio value over time">
             <defs>
               <linearGradient id="wash" x1="0" x2="0" y1="0" y2="1">
                 <stop offset="0%" stop-color="#16af83" stop-opacity=".27" />
@@ -94,19 +85,12 @@ const emit = defineEmits<{
     <VCard variant="flat" class="panel allocation">
       <div class="section-title">
         <h2>Allocation</h2>
-        <VBtn
-          variant="text"
-          class="small-icon"
-          aria-label="Allocation details"
-          @click="emit('open', 'allocation')"
+        <VBtn variant="text" class="small-icon" aria-label="Allocation details" @click="emit('open', 'allocation')"
           ><i class="ico expand"></i
         ></VBtn>
       </div>
       <div class="ring" :style="{ background: model.donut }">
-        <div>
-          <strong>{{ heldCount }}</strong
-          ><span>Assets</span>
-        </div>
+        <div><strong>{{ heldCount }}</strong><span>Assets</span></div>
       </div>
       <div class="legend">
         <button

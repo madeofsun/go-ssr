@@ -5,13 +5,13 @@ export function download({ model: m, visible }: ReturnType<typeof usePortfolioSt
     m.page === 'Transactions'
       ? [
           ['Asset', 'Date', 'Action', 'Quantity', 'Price', 'Amount'],
-          ...m.trades.map((t) => [t.symbol, t.date, t.action, t.units, t.price, t.total]),
+          ...m.trades.map(t => [t.symbol, t.date, t.action, t.units, t.price, t.total]),
         ]
       : [
           ['Asset', 'Name', 'Price', 'Quantity', 'Market value', 'Day change'],
-          ...visible.map((a) => [a.symbol, a.name, a.price, a.units, a.value, a.change]),
+          ...visible.map(a => [a.symbol, a.name, a.price, a.units, a.value, a.change]),
         ]
-  const csv = rows.map((row) => row.map((v) => '"' + v.replaceAll('"', '""') + '"').join(',')).join('\r\n')
+  const csv = rows.map(row => row.map(v => '"' + v.replaceAll('"', '""') + '"').join(',')).join('\r\n')
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
   link.download = 'verdant-' + m.page.toLowerCase() + '.csv'

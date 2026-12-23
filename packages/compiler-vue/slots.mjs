@@ -26,9 +26,13 @@ export function slotContract(component, models) {
       fields[k] = type
       values.set(col, expect(value, type))
     }
+
     const type = pairs.length ? models.infer(fields) : null
-    if ((dynamic && scoped.size) || (dynamic && type && [...outlets.keys()].some(k => k !== null)) ||
-        (!dynamic && (dynamicType || (type && outlets.has(null))))) {
+    if (
+      (dynamic && scoped.size) ||
+      (dynamic && type && [...outlets.keys()].some(k => k !== null)) ||
+      (!dynamic && (dynamicType || (type && outlets.has(null))))
+    ) {
       throw new Error('Use separate components for dynamic and static scoped outlets')
     }
     if (outlets.has(slot) && outlets.get(slot) !== type) {
@@ -64,6 +68,7 @@ export function slotContract(component, models) {
       const entries = Array.from(table, ([key, fn]) => `${JSON.stringify(key)}: ${fn}`)
       return entries.length ? `ssr.NamedSlots[${dynamicType}]{${entries.join(', ')}}` : 'nil'
     }
+
     const plain = []
     const fields = []
     for (const [key, fn] of table) {
@@ -71,6 +76,7 @@ export function slotContract(component, models) {
       if (prop) fields.push(prop.id + ': ' + fn)
       else plain.push(`{Name: ${JSON.stringify(key)}, Render: ${fn}},`)
     }
+
     const slots = plain.length ? `ssr.Slots{\n${plain.join('\n')}\n}` : 'nil'
     if (!scoped.size) return slots
     if (plain.length) fields.unshift('Slots: ' + slots)
@@ -92,9 +98,17 @@ export function slotContract(component, models) {
   }
 
   return {
-    outlet, declaration, provide, scoped, namedProvider,
-    get dynamicType() { return dynamicType },
-    get type() { return dynamicType ? `ssr.NamedSlots[${dynamicType}]` : scoped.size ? name : 'ssr.Slots' },
+    outlet,
+    declaration,
+    provide,
+    scoped,
+    namedProvider,
+    get dynamicType() {
+      return dynamicType
+    },
+    get type() {
+      return dynamicType ? `ssr.NamedSlots[${dynamicType}]` : scoped.size ? name : 'ssr.Slots'
+    },
   }
 }
 

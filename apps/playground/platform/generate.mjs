@@ -3,7 +3,7 @@ import { compileFiles, runGenerator, writeGenerated } from '@vue-go/compiler-vue
 import { scanPages } from '@vue-go/compiler-vue/routing'
 
 const root = new URL('../', import.meta.url)
-const read = (filename) => readFileSync(new URL(filename, root), 'utf8')
+const read = filename => readFileSync(new URL(filename, root), 'utf8')
 
 function component(filename) {
   return { filename, source: read(filename) }

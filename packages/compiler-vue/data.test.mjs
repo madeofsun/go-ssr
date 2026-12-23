@@ -3,18 +3,20 @@ import test from 'node:test'
 import { compile } from './index.mjs'
 
 const source = `import { defineQuery } from '@vue-go/runtime/data'
-export interface Request { page: string; range: string }
-export interface Response { title: string }
+export type Request = { page: string; range: string }
+export type Response = { title: string }
 export const load = defineQuery<Request, Response>('/api/view')`
 
 function generate(module, setup = '') {
   return compile({
     packageName: 'demo',
     modules: { 'view.go.ts': module },
-    components: { App: {
-      filename: 'App.go.vue',
-      source: `<script setup lang="ts">${setup}</script><template><p>Demo</p></template>`,
-    } },
+    components: {
+      App: {
+        filename: 'App.go.vue',
+        source: `<script setup lang="ts">${setup}</script><template><p>Demo</p></template>`,
+      },
+    },
   })
 }
 
@@ -22,7 +24,10 @@ test('query binds the literal path, query fields and response type in Go', () =>
   const go = generate(source)
   assert.match(go, /const LoadPath = "\/api\/view"/)
   assert.match(go, /func Load\(ctx context.Context, client \*data.Client, params Request\) \(\*Response, error\)/)
-  assert.match(go, /data.Get\[Response\]\(ctx, client, LoadPath, url.Values\{"page": \{params.Page\}, "range": \{params.Range\}\}\)/)
+  assert.match(
+    go,
+    /data.Get\[Response\]\(ctx, client, LoadPath, url.Values\{"page": \{params.Page\}, "range": \{params.Range\}\}\)/,
+  )
 })
 
 for (const [from, to, failure] of [

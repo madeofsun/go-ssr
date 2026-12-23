@@ -13,6 +13,7 @@ export function referenceServer(loadState) {
     if (req.url.startsWith('/assets/')) return assets(req, res)
     const path = req.url.split('?')[0]
     if (path === '/') return res.writeHead(302, { Location: '/reading' }).end()
+
     try {
       const controller = new AbortController()
       res.once('close', () => controller.abort())

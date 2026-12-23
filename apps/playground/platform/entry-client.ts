@@ -7,6 +7,7 @@ const state: ReadingList = JSON.parse(document.getElementById('state')!.textCont
 const stores = JSON.parse(document.getElementById('pinia-state')!.textContent!)
 const navigation = createNavigation(createWebHistory(), stores)
 const app = createApp(state, navigation)
+
 try {
   await navigation.router.isReady()
   const route = navigation.router.currentRoute.value

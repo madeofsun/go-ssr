@@ -1,8 +1,14 @@
 import { defineQuery } from '@vue-go/runtime/data'
 import { Routine as Task } from '@vue-go/runtime/async'
 
-export interface Input { key: string }
-export interface Item { name: string }
+export type Input = {
+  key: string
+}
+
+export type Item = {
+  name: string
+}
+
 export const lookup = defineQuery<Input, Item>('/api/item')
 
 const read = async (key: string) => await lookup({ key })
@@ -55,7 +61,7 @@ export async function retry(key: string): Promise<string> {
   } catch (error) {
     try {
       return await resolveName('backup')
-    } catch (other) {
+    } catch {
       throw error
     }
   }
@@ -77,5 +83,6 @@ export async function recoverVoid(key: string): Promise<void> {
   } catch {
     return
   }
+
   await warm()
 }

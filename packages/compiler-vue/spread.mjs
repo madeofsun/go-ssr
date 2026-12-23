@@ -25,12 +25,13 @@ export function arrayValue(node, evaluate, models, declared) {
       parts.push({ spread, code: scalar ? code : '*(' + code + ')' })
     }
   }
+
   if (!type) throw new Error('Empty arrays require a declared element type')
   if (!parts.some(p => p.spread)) return { type, code: type + '{' + parts.map(p => p.code).join(', ') + '}' }
 
   // Evaluate inputs once, left to right, then allocate independent storage.
   const lines = parts.map(({ code }, i) => `part${i} := ${code}`)
-  const size = parts.map(({ spread }, i) => spread ? `len(part${i})` : '1').join(' + ')
+  const size = parts.map(({ spread }, i) => (spread ? `len(part${i})` : '1')).join(' + ')
   lines.push(`result := make(${type}, 0, ${size})`)
   parts.forEach(({ spread }, i) => lines.push(`result = append(result, part${i}${spread ? '...' : ''})`))
   return { type, code: `func() ${type} {\n${lines.join('\n')}\nreturn result\n}()` }
@@ -63,6 +64,7 @@ export function sourceFile(records = new Map()) {
       return type
     },
   }
+
   return { declarations, models, renders: [] }
 }
 
@@ -93,6 +95,7 @@ export function objectValue(node, evaluate, models, declared) {
       steps.push({ key, value })
     }
   }
+
   const first = steps[0]
   const same = first?.source && Object.keys(fields).every(k => Object.hasOwn(first.source, k))
   const type = target ? hint : same ? first.value.type : models.infer(fields)
@@ -103,6 +106,7 @@ export function objectValue(node, evaluate, models, declared) {
   for (const key of Object.keys(fields)) {
     if (!Object.hasOwn(result, key)) throw new Error(`Unknown record field ${key}`)
   }
+
   const lines = [`var result ${type.slice(1)}`]
   for (const { key, source, value } of steps) {
     if (!source) {

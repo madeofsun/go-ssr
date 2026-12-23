@@ -1,7 +1,7 @@
 import { defineQuery } from '@vue-go/runtime/data'
 import { Routine } from '@vue-go/runtime/async'
 
-export interface Position {
+export type Position = {
   symbol: string
   name: string
   group: string
@@ -10,7 +10,8 @@ export interface Position {
   change: number
   watched: boolean
 }
-export interface Asset {
+
+export type Asset = {
   symbol: string
   name: string
   group: string
@@ -22,7 +23,8 @@ export interface Asset {
   spark: string
   watched: boolean
 }
-export interface Trade {
+
+export type Trade = {
   id: string
   date: string
   action: string
@@ -31,13 +33,15 @@ export interface Trade {
   price: string
   total: string
 }
-export interface Segment {
+
+export type Segment = {
   name: string
   share: string
   color: string
   value: string
 }
-export interface Trend {
+
+export type Trend = {
   range: string
   path: string
   fill: string
@@ -49,7 +53,8 @@ export interface Trend {
   end: string
   samples: number[]
 }
-export interface Portfolio {
+
+export type Portfolio = {
   positions: Position[]
   cash: number
   balance: string
@@ -68,14 +73,20 @@ export interface Portfolio {
   unread: boolean
 }
 
-export interface PortfolioQuery {
+export type PortfolioQuery = {
   page: string
   range: string
 }
 
-export interface SummaryQuery { page: string }
-export interface TrendQuery { range: string }
-export interface PortfolioSummary {
+export type SummaryQuery = {
+  page: string
+}
+
+export type TrendQuery = {
+  range: string
+}
+
+export type PortfolioSummary = {
   positions: Position[]
   cash: number
   balance: string
@@ -114,9 +125,14 @@ export async function loadPerformance(range: string): Promise<Trend | null> {
 }
 
 function snapshot(summary: PortfolioSummary, params: PortfolioQuery, trend: Trend | null): Portfolio | null {
-  if (summary.page !== params.page || summary.positions.length === 0 || summary.assets.length !== summary.positions.length) {
+  if (
+    summary.page !== params.page ||
+    summary.positions.length === 0 ||
+    summary.assets.length !== summary.positions.length
+  ) {
     return null
   }
+
   return { ...summary, selectedRange: params.range, trend, filter: 'All', compared: [], hidden: false, drawer: false }
 }
 
@@ -125,6 +141,7 @@ export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio |
     const data = await requiredSummary(params.page)
     return snapshot(data, params, null)
   }
+
   const { summary, chart } = await Routine.parallel({
     summary: async () => await requiredSummary(params.page),
     chart: async () => await loadPerformance(params.range),
@@ -137,6 +154,7 @@ export async function loadDashboard(params: PortfolioQuery): Promise<Portfolio |
 export async function loadDashboardSequential(params: PortfolioQuery): Promise<Portfolio | null> {
   const summary = await requiredSummary(params.page)
   if (params.page !== 'Overview') return snapshot(summary, params, null)
+
   const chart = await loadPerformance(params.range)
   return snapshot(summary, params, chart)
 }

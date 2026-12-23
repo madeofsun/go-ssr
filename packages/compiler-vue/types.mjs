@@ -14,12 +14,13 @@ export function field(name) {
 }
 
 export function union(types) {
-  const members = new Set(types.flatMap(t => t.split('|')).map(t => t === 'int' ? 'float64' : t))
+  const members = new Set(types.flatMap(t => t.split('|')).map(t => (t === 'int' ? 'float64' : t)))
   const bases = [...members].filter(t => !isLiteral(t))
   const [base] = bases
   if (bases.length !== 1 || !(scalarTypes.includes(base) || isArray(base) || isRecord(base))) {
     throw new Error('Expected one base type with optional undefined or object null')
   }
+
   if (members.has('null')) {
     if (!isRecord(base)) throw new Error('Only objects can be nullable. Use ? for an optional field')
     if (members.has('undefined')) throw new Error('Choose an optional object or a nullable object, not both')
@@ -37,6 +38,7 @@ export function expect(value, type) {
   if (value.type === type) return value.code
   if (value.original?.type === type) return value.original.code
   if (type === 'float64' && value.type === 'int') return `float64(${value.code})`
+
   if (isOptional(type)) {
     if (isLiteral(value.type) && allows(type, value.type)) return `(${goType(type)})(nil)`
     if (value.type === baseType(type) && isRecord(type)) return value.code

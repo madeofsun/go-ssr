@@ -46,7 +46,10 @@ test('a different template compiles to executable Go matching Vue SSR', async t 
   </section>`
   const state = {
     title: '',
-    entries: [{ heading: '🌍<&', active: true }, { heading: 'other', active: false }],
+    entries: [
+      { heading: '🌍<&', active: true },
+      { heading: 'other', active: false },
+    ],
   }
   const expected = await renderToString(createSSRApp({ template, props: ['title', 'entries'] }, state))
   const dir = mkdtempSync(join(tmpdir(), 'vue-go-'))
@@ -54,7 +57,9 @@ test('a different template compiles to executable Go matching Vue SSR', async t 
   const generated = join(dir, 'list.go')
   writeFileSync(generated, generate(template))
   const file = join(dir, 'main.go')
-  writeFileSync(file, `package main
+  writeFileSync(
+    file,
+    `package main
     import "fmt"
     import "vue-go-ssr/go/ssr"
 
@@ -64,16 +69,24 @@ test('a different template compiles to executable Go matching Vue SSR', async t 
       renderList(&out, ListBindings{Entries: []Entry{{"🌍<&", true}, {"other", false}}})
       fmt.Print(out.String())
     }
-  `)
+  `,
+  )
   const html = execFileSync('go', ['run', file, generated], { encoding: 'utf8' })
   assert.equal(html, expected)
 })
 
 test('reject SFC CSS expressions separately from ordinary scoped CSS', () => {
   const source = '<template><p/></template><style scoped>p { color: v-bind(title) }</style>'
-  assert.throws(() => compile({ packageName: 'main', components: {
-    List: { filename: 'List.go.vue', source, bindings: { title: 'string' } },
-  } }), /CSS v-bind/)
+  assert.throws(
+    () =>
+      compile({
+        packageName: 'main',
+        components: {
+          List: { filename: 'List.go.vue', source, bindings: { title: 'string' } },
+        },
+      }),
+    /CSS v-bind/,
+  )
 })
 
 test('literal content cannot introduce unused Go imports or loop indices', () => {
@@ -139,11 +152,14 @@ for (const [source, error] of [
   ['<Other />', /Unknown component Other/],
 ]) {
   test(`reject ${source}`, () => {
-    assert.throws(() => generate(source), err => {
-      assert.match(err.message, /^List.go.vue:/)
-      assert.match(err.message, error)
-      return true
-    })
+    assert.throws(
+      () => generate(source),
+      err => {
+        assert.match(err.message, /^List.go.vue:/)
+        assert.match(err.message, error)
+        return true
+      },
+    )
   })
 }
 
@@ -157,18 +173,37 @@ for (const [outlet, param, error] of [
 ]) {
   test(`reject invalid slot binding ${param} for ${outlet}`, () => {
     const source = `<template><Child v-slot='${param}'>{{ props.missing }}</Child></template>`
-    assert.throws(() => compile({ packageName: 'main', components: {
-      Parent: { filename: 'Parent.go.vue', source },
-      Child: { filename: 'Child.go.vue', source: `<template>${outlet}</template>` },
-    } }), error)
+    assert.throws(
+      () =>
+        compile({
+          packageName: 'main',
+          components: {
+            Parent: { filename: 'Parent.go.vue', source },
+            Child: { filename: 'Child.go.vue', source: `<template>${outlet}</template>` },
+          },
+        }),
+      error,
+    )
   })
 }
 
 test('computed slot registration rejects incompatible outlet types', () => {
-  assert.throws(() => compile({ packageName: 'main', components: {
-    Parent: { filename: 'Parent.go.vue', bindings: { name: 'string' },
-      source: '<template><Child><template #[name]="{msg}">{{ msg }}</template></Child></template>' },
-    Child: { filename: 'Child.go.vue',
-      source: '<template><slot name="a" msg="hello"/><slot name="b" :msg="123"/></template>' },
-  } }), /single slot props shape/)
+  assert.throws(
+    () =>
+      compile({
+        packageName: 'main',
+        components: {
+          Parent: {
+            filename: 'Parent.go.vue',
+            bindings: { name: 'string' },
+            source: '<template><Child><template #[name]="{msg}">{{ msg }}</template></Child></template>',
+          },
+          Child: {
+            filename: 'Child.go.vue',
+            source: '<template><slot name="a" msg="hello"/><slot name="b" :msg="123"/></template>',
+          },
+        },
+      }),
+    /single slot props shape/,
+  )
 })

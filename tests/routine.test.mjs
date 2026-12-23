@@ -8,16 +8,22 @@ import { bindQuery, Routine } from '../packages/runtime/async.mjs'
 test('parallel joins siblings before reporting even a falsy first failure', async () => {
   const parent = Routine.createContext()
   const release = Promise.withResolvers()
-  let sibling, cleaned = false, settled = false
+  let sibling,
+    cleaned = false,
+    settled = false
   const group = Routine.parallel(parent, {
-    first: async () => { throw undefined },
+    first: async () => {
+      throw undefined
+    },
     second: async child => {
       sibling = child
       await release.promise // deliberately ignore cancellation
       cleaned = true
       throw new Error('later failure')
     },
-  }).finally(() => { settled = true })
+  }).finally(() => {
+    settled = true
+  })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(sibling.cancelled, true)
   assert.equal(parent.cancelled, false)
@@ -32,8 +38,15 @@ test('successful groups close their own scope and preserve key order', async () 
   const release = Promise.withResolvers()
   let scope
   const result = await Routine.parallel(root, {
-    z: async child => { scope = child; await release.promise; return 0 },
-    a: async () => { release.resolve(); return false },
+    z: async child => {
+      scope = child
+      await release.promise
+      return 0
+    },
+    a: async () => {
+      release.resolve()
+      return false
+    },
   })
   assert.deepEqual(Object.keys(result), ['z', 'a'])
   assert.deepEqual(result, { z: 0, a: false })
@@ -43,17 +56,25 @@ test('successful groups close their own scope and preserve key order', async () 
 
 test('parent cancellation stops parallel work even if a callback recovers', async () => {
   const root = Routine.createContext()
-  await assert.rejects(Routine.parallel(root, {
-    recover: async child => {
-      root.cancel()
-      assert.equal(child.cancelled, true)
-      return 'fallback'
-    },
-  }), { name: 'AbortError' })
+  await assert.rejects(
+    Routine.parallel(root, {
+      recover: async child => {
+        root.cancel()
+        assert.equal(child.cancelled, true)
+        return 'fallback'
+      },
+    }),
+    { name: 'AbortError' },
+  )
   let started = false
-  await assert.rejects(Routine.parallel(root, {
-    late: async () => { started = true },
-  }), { name: 'AbortError' })
+  await assert.rejects(
+    Routine.parallel(root, {
+      late: async () => {
+        started = true
+      },
+    }),
+    { name: 'AbortError' },
+  )
   assert.equal(started, false)
   await assert.rejects(Routine.parallel({}), /compiled shared loader/)
 })
@@ -62,10 +83,15 @@ test('sleep observes cancellation and releases its timer and abort listener', as
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const clear = t.mock.method(globalThis, 'clearTimeout')
   const root = Routine.createContext()
-  const signal = await Routine.run(root, bindQuery(async (_, signal) => signal))
+  const signal = await Routine.run(
+    root,
+    bindQuery(async (_, signal) => signal),
+  )
   await Routine.sleep(root, 0)
   let finished = false
-  const pending = Routine.sleep(root, 25).then(() => { finished = true })
+  const pending = Routine.sleep(root, 25).then(() => {
+    finished = true
+  })
   t.mock.timers.tick(24)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(finished, false)
@@ -104,7 +130,8 @@ test('timeouts wait for cleanup and keep the first cancellation reason', async t
   await assert.rejects(pending, { name: 'TimeoutError' })
   assert.deepEqual(trace, ['TimeoutError', 'cleaned', 'finished'])
   const nested = Routine.withTimeout(root, 5, async child =>
-    Routine.withTimeout(child, 100, async inner => Routine.sleep(inner, 1000)))
+    Routine.withTimeout(child, 100, async inner => Routine.sleep(inner, 1000)),
+  )
   t.mock.timers.tick(5)
   await assert.rejects(nested, { name: 'TimeoutError' })
   const cancelled = Routine.withTimeout(root, 50, async child => {
@@ -123,16 +150,27 @@ test('timeouts close on success and failure and reject invalid durations before 
   const clear = t.mock.method(globalThis, 'clearTimeout')
   const root = Routine.createContext()
   let scope
-  assert.equal(await Routine.withTimeout(root, 100, async child => {
-    scope = child
-    return 42
-  }), 42)
+  assert.equal(
+    await Routine.withTimeout(root, 100, async child => {
+      scope = child
+      return 42
+    }),
+    42,
+  )
   assert.equal(scope.cancelled, true)
   const failure = new Error('original')
-  await assert.rejects(Routine.withTimeout(root, 50, async () => { throw failure }), e => e === failure)
+  await assert.rejects(
+    Routine.withTimeout(root, 50, async () => {
+      throw failure
+    }),
+    e => e === failure,
+  )
   assert.equal(clear.mock.callCount(), 2)
   let started = false
-  const task = async () => { started = true }
+  const task = async () => {
+    started = true
+  }
+
   for (const ms of [-1, 0.5, Infinity, NaN, 2147483648]) {
     await assert.rejects(Routine.sleep(root, ms), RangeError)
     await assert.rejects(Routine.withTimeout(root, ms, task), RangeError)

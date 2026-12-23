@@ -6,5 +6,5 @@ import { cash, history, initial } from '../src/fixture.mjs'
 mkdirSync(new URL('../dist/', import.meta.url), { recursive: true })
 const state = portfolio(initial, cash, history)
 const total = initial.reduce((sum, asset) => sum + asset.price * asset.units, cash)
-const trends = Object.fromEntries(ranges.map((range) => [range, trend(total, range)]))
+const trends = Object.fromEntries(ranges.map(range => [range, trend(total, range)]))
 writeFileSync(new URL('../dist/data.json', import.meta.url), JSON.stringify({ state, trends }))

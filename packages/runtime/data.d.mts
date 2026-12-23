@@ -1,4 +1,4 @@
-export interface Query<Input, Output> {
+export type Query<Input, Output> = {
   (params: Input, signal?: AbortSignal): Promise<Output>
   readonly path: string
 }

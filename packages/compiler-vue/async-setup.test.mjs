@@ -9,8 +9,12 @@ import { provideSetup, useSetup } from '../runtime/setup.mjs'
 // onErrorCaptured hook. The dashboard also has a local fallback boundary.
 function mountPending() {
   const { createApp } = createRenderer({
-    createElement: () => ({}), createComment: () => ({}),
-    insert() {}, remove() {}, parentNode() {}, nextSibling() {},
+    createElement: () => ({}),
+    createComment: () => ({}),
+    insert() {},
+    remove() {},
+    parentNode() {},
+    nextSibling() {},
   })
   const pending = Promise.withResolvers()
   const errors = []
@@ -21,7 +25,9 @@ function mountPending() {
     return pending.promise
   })
   const Child = {
-    async setup() { await useSetup('child')('result', query) },
+    async setup() {
+      await useSetup('child')('result', query)
+    },
     render: () => null,
   }
   const app = createApp({ render: () => h(Suspense, null, { default: () => h(Child) }) })
@@ -52,9 +58,12 @@ test('even an AbortError reaches the app handler when setup is still active', as
 // A missed hydration key will attempt to run the deliberately absent loader.
 test('async parent completion order cannot swap nested setup results across instances or apps', async () => {
   const values = {
-    '/0@row:name': 'first', '/1@row:name': 'second',
-    '/0@row/0@cell:price': 0, '/1@row/0@cell:price': 42,
+    '/0@row:name': 'first',
+    '/1@row:name': 'second',
+    '/0@row/0@cell:price': 0,
+    '/1@row/0@cell:price': 42,
   }
+
   async function render(snapshot) {
     const gate = Promise.withResolvers()
     const Cell = {
@@ -77,8 +86,12 @@ test('async parent completion order cannot swap nested setup results across inst
     provideSetup(app, snapshot)
     return renderToString(app)
   }
+
   const expected = '<main><div>first<b>0</b></div><div>second<b>42</b></div></main>'
   const second = { ...values, '/1@row/0@cell:price': 59 }
-  assert.deepEqual(await Promise.all([render(values), render(second), render(values)]),
-    [expected, expected.replace('42', '59'), expected])
+  assert.deepEqual(await Promise.all([render(values), render(second), render(values)]), [
+    expected,
+    expected.replace('42', '59'),
+    expected,
+  ])
 })

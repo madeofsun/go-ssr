@@ -1,5 +1,15 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,10 +25,13 @@ function outputName(filename) {
   if (filename.startsWith('src/pages/') && filename.endsWith('.go.vue')) {
     filename = filename.slice(0, -'.go.vue'.length).split('/').map(pagePart).join('/') + '.go.vue'
   }
+
   // Go silently skips names starting with . or _ and treats some directories
   // specially. Keep source paths relative and unambiguous on every host.
-  if (!/^src\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.go\.(vue|ts)$/.test(filename) ||
-      filename.split('/').some(part => part.startsWith('_') || ['vendor', 'testdata'].includes(part))) {
+  if (
+    !/^src\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.go\.(vue|ts)$/.test(filename) ||
+    filename.split('/').some(part => part.startsWith('_') || ['vendor', 'testdata'].includes(part))
+  ) {
     throw new Error(`Expected a shared Go source under src/ with a Go-compatible path: ${filename}`)
   }
   return filename.slice(4).replace(/\.go\.(vue|ts)$/, '.$1.go')
@@ -39,6 +52,7 @@ package ${packageName}
 ${[...declarations, ...renders].join('\n\n')}
 `
   }
+
   // Resolve references with Go's parser, so a field, local or HTML string
   // that happens to share a name with a package never creates an import.
   const dir = mkdtempSync(join(tmpdir(), 'vue-go-files-'))
@@ -46,7 +60,9 @@ ${[...declarations, ...renders].join('\n\n')}
     const request = join(dir, 'input.json')
     writeFileSync(request, JSON.stringify({ sources, importPath, imports: [...imports, 'vue-go-ssr/go/ssr'] }))
     const result = execFileSync('go', ['run', linker, request], {
-      encoding: 'utf8', stdio: 'pipe', maxBuffer: 64 * 1024 * 1024,
+      encoding: 'utf8',
+      stdio: 'pipe',
+      maxBuffer: 64 * 1024 * 1024,
     })
     return new Map(Object.entries(JSON.parse(result)))
   } finally {
@@ -60,6 +76,7 @@ export function writeGenerated(directory, files, { check = false } = {}) {
   const root = directory instanceof URL ? fileURLToPath(directory) : directory
   const existing = new Map()
   const targets = new Set([...files.keys()].map(name => name.toLowerCase()))
+
   function scan(dir) {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const file = dir + entry.name
@@ -72,10 +89,12 @@ export function writeGenerated(directory, files, { check = false } = {}) {
       }
     }
   }
+
   if (existsSync(root)) {
     if (!lstatSync(root).isDirectory()) throw new Error('Expected dist-go to be a directory')
     scan('')
   }
+
   const changed = []
   for (const [name, code] of files) {
     if (name.split('/').some(part => !part || part === '.' || part === '..') || name.includes('\\')) {
@@ -84,11 +103,13 @@ export function writeGenerated(directory, files, { check = false } = {}) {
     if (existing.get(name) !== code) changed.push(name)
     existing.delete(name)
   }
+
   if (check) {
     const stale = [...changed, ...existing.keys()]
     if (stale.length) throw new Error(`Stale Go source: ${stale.join(', ')}. Run npm run generate`)
     return
   }
+
   // Prune first so a case-only rename works on case-insensitive filesystems.
   for (const name of existing.keys()) unlinkSync(join(root, name))
   for (const name of changed) {

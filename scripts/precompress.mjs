@@ -6,9 +6,9 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 
 const root = 'dist/client'
 const vite = JSON.parse(readFileSync(join(root, '.vite/manifest.json'), 'utf8'))
-const bundled = new Set(Object.values(vite).flatMap(entry => [
-  entry.file, ...(entry.css ?? []), ...(entry.assets ?? []),
-]))
+const bundled = new Set(
+  Object.values(vite).flatMap(entry => [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]),
+)
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const index = {}
 for (const file of readdirSync(join(root, 'assets'), { recursive: true, withFileTypes: true })) {
@@ -27,10 +27,14 @@ for (const file of readdirSync(join(root, 'assets'), { recursive: true, withFile
   if (!/\.(?:m?js|css|svg|txt|json|xml|wasm)$/i.test(name)) continue
   const br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } })
   const gzip = gzipSync(bytes, { level: 9 })
-  for (const [encoding, suffix, encoded] of [['br', '.br', br], ['gzip', '.gz', gzip]]) {
+  for (const [encoding, suffix, encoded] of [
+    ['br', '.br', br],
+    ['gzip', '.gz', gzip],
+  ]) {
     if (encoded.length >= bytes.length) continue
     writeFileSync(path + suffix, encoded)
     asset[encoding] = digest(encoded)
   }
 }
+
 writeFileSync(join(root, 'asset-index.json'), JSON.stringify(index))

@@ -11,6 +11,7 @@ export function useChartTooltip() {
     if (hovered) delete hovered.dataset.value
     hovered = undefined
   })
+
   return function hover(event: PointerEvent) {
     const chart = (event.target as Element).closest<HTMLElement>('.plot')
     if (!chart || portfolio.model.hidden) return
@@ -21,10 +22,7 @@ export function useChartTooltip() {
     hovered = chart
     const price = data.samples[Math.round(fraction * (data.samples.length - 1))]!
     chart.style.setProperty('--cursor', fraction * 100 + '%')
-    chart.style.setProperty(
-      '--tip',
-      Math.min(1 - 54 / rect.width, Math.max(54 / rect.width, fraction)) * 100 + '%',
-    )
+    chart.style.setProperty('--tip', Math.min(1 - 54 / rect.width, Math.max(54 / rect.width, fraction)) * 100 + '%')
     chart.dataset.value = money(price)
   }
 }

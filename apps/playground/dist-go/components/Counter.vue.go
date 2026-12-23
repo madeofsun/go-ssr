@@ -16,7 +16,7 @@ func RenderCounterWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeI
 	vCounter := view1.UseCounterStore(&out.Pinia)
 	out.WriteString("<div")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.ClassString("counter")}}, attrs), scopeIDs)
-	out.WriteString(" data-v-e027db8a><output aria-live=\"polite\" data-v-e027db8a>")
+	out.WriteString(" data-v-7f8d211b><output aria-live=\"polite\" data-v-7f8d211b>")
 	out.Text(ssr.NumberString(vCounter.State.Count))
 	out.WriteString(" ")
 	out.Text(func() string {
@@ -27,5 +27,5 @@ func RenderCounterWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeI
 	}())
 	out.WriteString(" · ")
 	out.Text(ssr.NumberString(vCounter.Minutes()))
-	out.WriteString(" min</output><button type=\"button\" data-v-e027db8a>Log 2 minutes</button></div>")
+	out.WriteString(" min</output><button type=\"button\" data-v-7f8d211b>Log 2 minutes</button></div>")
 }

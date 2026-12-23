@@ -23,14 +23,14 @@ func RenderReadingCardWith(out *ssr.Buffer, ctx ReadingCardBindings, attrs ssr.A
 			{Name: "--rule", Value: "2px"},
 		}},
 	}, attrs), scopeIDs)
-	out.WriteString(" data-v-d5f01ee2><header data-v-d5f01ee2>")
-	out.Slot(slots.Get("header"), "data-v-d5f01ee2-s", func() {
-		out.WriteString("<h1 data-v-d5f01ee2>Reading list</h1>")
+	out.WriteString(" data-v-175e6c56><header data-v-175e6c56>")
+	out.Slot(slots.Get("header"), "data-v-175e6c56-s", func() {
+		out.WriteString("<h1 data-v-175e6c56>Reading list</h1>")
 	})
-	out.Slot(slots.Get("actions"), "data-v-d5f01ee2-s", func() {
-		out.WriteString("<button type=\"button\" aria-pressed=\"false\" disabled data-v-d5f01ee2>Unread only</button>")
+	out.Slot(slots.Get("actions"), "data-v-175e6c56-s", func() {
+		out.WriteString("<button type=\"button\" aria-pressed=\"false\" disabled data-v-175e6c56>Unread only</button>")
 	})
 	out.WriteString("</header>")
-	out.Slot(slots.Get("default"), "data-v-d5f01ee2-s", nil)
+	out.Slot(slots.Get("default"), "data-v-175e6c56-s", nil)
 	out.WriteString("</main>")
 }

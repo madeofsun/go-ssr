@@ -13,12 +13,14 @@ import { scanPages } from '@vue-go/compiler-vue/routing'
 function project(t) {
   const root = mkdtempSync(join(tmpdir(), 'vue-pages-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
+
   function page(name, source = '<template><p>Page</p></template>') {
     const file = join(root, 'src/pages', name)
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, source)
     return file
   }
+
   return { root, page }
 }
 
@@ -26,25 +28,35 @@ test('Vue Router discovers Go pages and derives page paths, types and native out
   const { root, page } = project(t)
   page('index.go.vue')
   page('widget.vue')
-  page('catalog/[id].go.vue', `<route lang="json">{"name":"item","props":true}</route>
+  page(
+    'catalog/[id].go.vue',
+    `<route lang="json">{"name":"item","props":true}</route>
     <script setup lang="ts">defineProps<{ id: string }>()</script>
-    <template><h1>{{ id }}</h1></template>`)
+    <template><h1>{{ id }}</h1></template>`,
+  )
 
   const types = join(root, 'dist/typed-router.d.ts')
   const output = join(root, 'dist-go')
   const options = {
-    packageName: 'vueApp', importPath: 'example/dist-go',
-    components: { App: {
-      filename: 'src/App.go.vue',
-      source: `<script setup lang="ts">import { RouterView } from 'vue-router'</script>
+    packageName: 'vueApp',
+    importPath: 'example/dist-go',
+    components: {
+      App: {
+        filename: 'src/App.go.vue',
+        source: `<script setup lang="ts">import { RouterView } from 'vue-router'</script>
         <template><main><RouterView/></main></template>`,
-    } },
+      },
+    },
   }
   const pages = await scanPages({ root, check: true })
   assert.equal(existsSync(types), false)
-  assert.deepEqual(pages.routes.map(r => [r.name, r.segments, r.props]), [
-    ['/', [], false], ['item', ['catalog', ':id'], true],
-  ])
+  assert.deepEqual(
+    pages.routes.map(r => [r.name, r.segments, r.props]),
+    [
+      ['/', [], false],
+      ['item', ['catalog', ':id'], true],
+    ],
+  )
   const initial = compileFiles({ ...options, pages })
   assert.match(initial.get('App.vue.go'), /ID: out.Route.Params\["id"\]/)
   assert.match(initial.get('pages/catalog/param_id.vue.go'), /Source: src\/pages\/catalog\/\[id\]\.go\.vue/)
@@ -68,7 +80,11 @@ test('unsupported page conventions fail before emitting Go routes', async t => {
   for (const [filename, source, error] of [
     ['item-[id].go.vue', undefined, /Unsupported page segment/],
     ['[id]/[id].go.vue', undefined, /unique route parameters/],
-    ['index.go.vue', '<route lang="json">{"path":"/elsewhere"}</route><template><p/></template>', /Only a literal name/],
+    [
+      'index.go.vue',
+      '<route lang="json">{"path":"/elsewhere"}</route><template><p/></template>',
+      /Only a literal name/,
+    ],
     ['section/[id].go.vue', undefined, /Ambiguous route paths/],
   ]) {
     const { root, page } = project(t)
@@ -84,14 +100,18 @@ test('compiled outlets, params and links agree with Vue SSR across the page tree
     import { RouterLink, RouterView } from 'vue-router'
     ${script}
   </script><template>${template}</template>`
+
   function route(file, name, path, template, props = {}, children = []) {
-    const types = Object.entries(props).map(([key, type]) => `${key}: ${type}`).join('; ')
+    const types = Object.entries(props)
+      .map(([key, type]) => `${key}: ${type}`)
+      .join('; ')
     const script = types ? `defineProps<{ ${types} }>()` : ''
     const config = { name, props: !!types }
     page(file + '.go.vue', `<route lang="json">${JSON.stringify(config)}</route>${sfc(template, script)}`)
     const keys = Object.keys(props).map(key => key.replace('?', ''))
     return { ...config, path, component: { props: keys, template }, children }
   }
+
   // The reference uses explicit records, independent of the file scanner.
   const routes = [
     route('docs', 'docs', '/docs', '<section><RouterView/></section>', { 'topic?': 'string' }, [
@@ -103,19 +123,35 @@ test('compiled outlets, params and links agree with Vue SSR across the page tree
       route('docs/help/[[topic]]', 'help', 'help/:topic?', "<p>{{ topic ?? 'default' }}</p>", { 'topic?': 'string' }),
       route('docs/[...rest]', 'missing', ':rest(.*)', '<p>{{ rest }}</p>', { rest: 'string' }),
     ]),
-    route('files/[[...parts]]+', 'files', '/files/:parts(.*)*',
-      '<p><i v-for="part in (parts ?? [])" :key="part">{{ part }}</i></p>', { 'parts?': 'readonly string[]' }),
-    route('archive/[[...suffix]]', 'archive', '/archive/:suffix(.*)?',
-      "<p>{{ suffix ?? 'all' }}</p>", { 'suffix?': 'string' }),
-    route('trail/[...steps]+', 'trail', '/trail/:steps(.*)+',
-      '<p><i v-for="step in steps" :key="step">{{ step }}</i></p>', { steps: 'readonly string[]' }),
-    route('tags/[[tags]]+', 'tags', '/tags/:tags*',
-      '<p><i v-for="tag in (tags ?? [])" :key="tag">{{ tag }}</i></p>', { 'tags?': 'readonly string[]' }),
-    route('browse/[ids]+', 'browse', '/browse/:ids+',
-      '<p><i v-for="id in ids" :key="id">{{ id }}</i></p>', { ids: 'readonly string[]' }),
-    { path: '/:locale?', children: [
-      route('[[locale]]/search', 'search', 'search', "<p>{{ locale ?? 'any' }}</p>", { 'locale?': 'string' }),
-    ] },
+    route(
+      'files/[[...parts]]+',
+      'files',
+      '/files/:parts(.*)*',
+      '<p><i v-for="part in (parts ?? [])" :key="part">{{ part }}</i></p>',
+      { 'parts?': 'readonly string[]' },
+    ),
+    route('archive/[[...suffix]]', 'archive', '/archive/:suffix(.*)?', "<p>{{ suffix ?? 'all' }}</p>", {
+      'suffix?': 'string',
+    }),
+    route(
+      'trail/[...steps]+',
+      'trail',
+      '/trail/:steps(.*)+',
+      '<p><i v-for="step in steps" :key="step">{{ step }}</i></p>',
+      { steps: 'readonly string[]' },
+    ),
+    route('tags/[[tags]]+', 'tags', '/tags/:tags*', '<p><i v-for="tag in (tags ?? [])" :key="tag">{{ tag }}</i></p>', {
+      'tags?': 'readonly string[]',
+    }),
+    route('browse/[ids]+', 'browse', '/browse/:ids+', '<p><i v-for="id in ids" :key="id">{{ id }}</i></p>', {
+      ids: 'readonly string[]',
+    }),
+    {
+      path: '/:locale?',
+      children: [
+        route('[[locale]]/search', 'search', 'search', "<p>{{ locale ?? 'any' }}</p>", { 'locale?': 'string' }),
+      ],
+    },
     route('[...all]', 'fallback', '/:all(.*)', '<p>{{ all }}</p>', { all: 'string' }),
   ]
   const template = `<main>
@@ -131,28 +167,68 @@ test('compiled outlets, params and links agree with Vue SSR across the page tree
   </main>`
   // Move the guide's outlet to an ordinary component on the Go side.
   // This must render exactly like the inline outlet on the reference side.
-  page('docs/guide.go.vue', `<route lang="json">{"name":"guide"}</route>
-    ${sfc('<GuideFrame/>', "import GuideFrame from '../../components/GuideFrame.go.vue'")}`)
+  page(
+    'docs/guide.go.vue',
+    `<route lang="json">{"name":"guide"}</route>
+    ${sfc('<GuideFrame/>', "import GuideFrame from '../../components/GuideFrame.go.vue'")}`,
+  )
   const pages = await scanPages({ root, check: true })
-  const options = { pages, components: {
-    App: { filename: 'src/App.go.vue', source: sfc(template) },
-    GuideFrame: { filename: 'src/components/GuideFrame.go.vue', source: sfc('<article><RouterView/></article>') },
-  } }
+  const options = {
+    pages,
+    components: {
+      App: { filename: 'src/App.go.vue', source: sfc(template) },
+      GuideFrame: { filename: 'src/components/GuideFrame.go.vue', source: sfc('<article><RouterView/></article>') },
+    },
+  }
   const output = compileFiles({ ...options, packageName: 'vueApp', importPath: 'example/dist-go' })
-  for (const file of ['docs/guide.vue.go', 'docs/help/optional_param_topic.vue.go', 'docs/catchall_rest.vue.go',
-    'files/optional_list_catchall_parts.vue.go', 'browse/list_param_ids.vue.go', 'optional_param_locale/search.vue.go']) {
+
+  for (const file of [
+    'docs/guide.vue.go',
+    'docs/help/optional_param_topic.vue.go',
+    'docs/catchall_rest.vue.go',
+    'files/optional_list_catchall_parts.vue.go',
+    'browse/list_param_ids.vue.go',
+    'optional_param_locale/search.vue.go',
+  ]) {
     assert.ok(output.has('pages/' + file), file)
   }
 
-  const paths = ['/', '/docs', '/docs/', '/docs/guide', '/docs/guide/new', '/docs/guide/a%2Fb',
-    '/docs/guide/new/extra', '/docs/help', '/docs/help/a%2Fb', '/docs/help/', '/docs/x/y',
-    '/docs/%3Cb%3E/%E2%9C%93', '/Docs/guide', '/files', '/files/a%2Fb/c', '/files/a/b/c',
-    '/browse/one', '/browse/a/b%2Fc', '/search', '/en/search', '/a/b/search',
-    '/archive', '/archive/', '/archive/a/b', '/trail/', '/trail/a%2Fb/c', '/tags', '/tags/a/b']
+  const paths = [
+    '/',
+    '/docs',
+    '/docs/',
+    '/docs/guide',
+    '/docs/guide/new',
+    '/docs/guide/a%2Fb',
+    '/docs/guide/new/extra',
+    '/docs/help',
+    '/docs/help/a%2Fb',
+    '/docs/help/',
+    '/docs/x/y',
+    '/docs/%3Cb%3E/%E2%9C%93',
+    '/Docs/guide',
+    '/files',
+    '/files/a%2Fb/c',
+    '/files/a/b/c',
+    '/browse/one',
+    '/browse/a/b%2Fc',
+    '/search',
+    '/en/search',
+    '/a/b/search',
+    '/archive',
+    '/archive/',
+    '/archive/a/b',
+    '/trail/',
+    '/trail/a%2Fb/c',
+    '/tags',
+    '/tags/a/b',
+  ]
   const generated = join(root, 'generated.go')
   const runner = join(root, 'main.go')
   writeFileSync(generated, compile({ ...options, packageName: 'main' }))
-  writeFileSync(runner, `package main
+  writeFileSync(
+    runner,
+    `package main
     import ("encoding/json"; "os"; "vue-go-ssr/go/ssr")
     func main() {
       enc := json.NewEncoder(os.Stdout)
@@ -161,8 +237,11 @@ test('compiled outlets, params and links agree with Vue SSR across the page tree
         renderApp(&out)
         if err := enc.Encode(out.String()); err != nil { panic(err) }
       }
-    }`)
-  const html = execFileSync('go', ['run', runner, generated, ...paths], { encoding: 'utf8' }).trim().split('\n')
+    }`,
+  )
+  const html = execFileSync('go', ['run', runner, generated, ...paths], { encoding: 'utf8' })
+    .trim()
+    .split('\n')
   for (const [i, path] of paths.entries()) {
     const router = createRouter({ routes, history: createMemoryHistory(), strict: true, sensitive: true })
     const app = createSSRApp({ template }).use(router)

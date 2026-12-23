@@ -11,11 +11,18 @@ export function publicState({ books = [] }: { books?: readonly BookInput[] }): R
   if (!Array.isArray(books)) throw new TypeError('Expected an array of books')
   return {
     books: books.map(({ id, title, author, rating, read }) => {
-      if ((id != null && typeof id !== 'string') || (title != null && typeof title !== 'string') ||
-          (read != null && typeof read !== 'boolean') || (author != null && typeof author !== 'string') ||
-          (rating != null && typeof rating !== 'number')) throw new TypeError('Invalid book field')
+      if (
+        (id != null && typeof id !== 'string') ||
+        (title != null && typeof title !== 'string') ||
+        (read != null && typeof read !== 'boolean') ||
+        (author != null && typeof author !== 'string') ||
+        (rating != null && typeof rating !== 'number')
+      )
+        throw new TypeError('Invalid book field')
       return {
-        id: id ?? '', title: title ?? '', read: read ?? false,
+        id: id ?? '',
+        title: title ?? '',
+        read: read ?? false,
         ...(author == null ? {} : { author }),
         ...(rating == null ? {} : { rating }),
       }
@@ -38,7 +45,10 @@ export async function navigate(url: string, signal?: AbortSignal) {
   const { shelf, id } = params
   if (typeof shelf !== 'string') return { status: 404 } as const
   return {
-    status: 200, name: route.name, shelf, id,
+    status: 200,
+    name: route.name,
+    shelf,
+    id,
     async render(state: ReadingList) {
       const html = await renderToString(createApp(state, navigation))
       return { html, stores: navigation.pinia.state.value }

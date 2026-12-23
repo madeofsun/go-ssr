@@ -26,14 +26,20 @@ export function forms(value, imports) {
       if (isChoices(v)) throw new Error('Expected a scalar radio or true-value model')
       return `${model(v)}.Matches(${option(right)})`
     }
-    if (node.type === 'ConditionalExpression' && node.test.callee?.object?.name === 'Array' &&
-        node.test.callee.property.name === 'isArray' && calls(node.consequent, '_ssrLooseContain')) {
+
+    if (
+      node.type === 'ConditionalExpression' &&
+      node.test.callee?.object?.name === 'Array' &&
+      node.test.callee.property.name === 'isArray' &&
+      calls(node.consequent, '_ssrLooseContain')
+    ) {
       const [left, right] = node.consequent.arguments
       const v = value(left)
       if (isChoices(v)) return `ssr.Contains(${v.code}, ${option(right)})`
       if (calls(node.alternate, '_ssrLooseEqual')) return `${model(v)}.Matches(${option(right)})`
       return `${model(v)}.IncludeChecked()`
     }
+
     const v = value(node)
     if (isLiteral(v.type)) return 'false'
     if (isOptional(v.type) && baseType(v.type) === 'bool') return `ssr.OptionalFlag(${v.code})`
@@ -52,12 +58,19 @@ export function forms(value, imports) {
     const [assign, merge] = node.expressions
     const name = assign.left?.name
     const helper = merge.arguments?.[1]
-    if (node.expressions.length !== 2 || assign.operator !== '=' || !temps.has(name) ||
-        !calls(merge, '_mergeProps') || merge.arguments[0].name !== name ||
-        !calls(helper, '_ssrGetDynamicModelProps') || helper.arguments[0].name !== name) {
+    if (
+      node.expressions.length !== 2 ||
+      assign.operator !== '=' ||
+      !temps.has(name) ||
+      !calls(merge, '_mergeProps') ||
+      merge.arguments[0].name !== name ||
+      !calls(helper, '_ssrGetDynamicModelProps') ||
+      helper.arguments[0].name !== name
+    ) {
       throw new Error('Unsupported merged form binding')
     }
     return `ssr.ModelAttrs(${inputs(assign.right)}, ${model(value(helper.arguments[1]))})`
   }
+
   return { flag, dynamic, merged }
 }

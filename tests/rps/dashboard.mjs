@@ -16,20 +16,26 @@ const node = createServer()
 try {
   const [origin] = await Promise.race([
     once(output, 'line'),
-    once(go, 'exit').then(() => { throw new Error('Go dashboard exited before listening') }),
+    once(go, 'exit').then(() => {
+      throw new Error('Go dashboard exited before listening')
+    }),
   ])
   // Use the fixture in Go field order so the full documents can be compared byte for byte.
   const response = await fetch(origin)
   assert.equal(response.status, 200)
-  const { portfolio: { model: initial } } = JSON.parse((await response.text()).match(/id="pinia-state">(.+?)<\/script>/)[1])
+  const {
+    portfolio: { model: initial },
+  } = JSON.parse((await response.text()).match(/id="pinia-state">(.+?)<\/script>/)[1])
   assert.deepEqual(initial, fixture)
 
   node.on('request', async (req, res) => {
     if (req.url !== '/') return res.writeHead(404).end()
     const state = { ...initial }
     const { html, stores } = await renderPage(state)
-    const payload = JSON.stringify(stores).replace(/[<>&\u2028\u2029]/g,
-      c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+    const payload = JSON.stringify(stores).replace(
+      /[<>&\u2028\u2029]/g,
+      c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+    )
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.end(head + '<script type="application/json" id="pinia-state">' + payload + '</script>' + mount + html + tail)
   })

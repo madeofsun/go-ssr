@@ -4,26 +4,39 @@ import { loadDashboard, type Portfolio, type PortfolioQuery } from '../core/port
 
 export const usePortfolioStore = defineStore('portfolio', () => {
   const model = ref<Portfolio>({
-    positions: [], cash: 0, balance: '', assets: [], trades: [], segments: [], donut: '',
-    selectedRange: '6M', trend: null, ranges: [], page: 'Overview', filter: 'All',
-    compared: [], hidden: false, drawer: false, unread: false,
+    positions: [],
+    cash: 0,
+    balance: '',
+    assets: [],
+    trades: [],
+    segments: [],
+    donut: '',
+    selectedRange: '6M',
+    trend: null,
+    ranges: [],
+    page: 'Overview',
+    filter: 'All',
+    compared: [],
+    hidden: false,
+    drawer: false,
+    unread: false,
   })
 
   const heldCount = computed(() => model.value.assets.filter(item => item.units !== '0').length)
-  const comparison = computed(() =>
-    model.value.positions.filter(item => model.value.compared.includes(item.symbol)),
-  )
+  const comparison = computed(() => model.value.positions.filter(item => model.value.compared.includes(item.symbol)))
   const visible = computed(() => {
     const current = model.value
-    return current.assets.filter(item =>
-      (current.page === 'Watchlist' ? item.watched : item.units !== '0') &&
-      (current.filter === 'All' || item.group === current.filter),
+    return current.assets.filter(
+      item =>
+        (current.page === 'Watchlist' ? item.watched : item.units !== '0') &&
+        (current.filter === 'All' || item.group === current.filter),
     )
   })
 
   async function initialize(query: PortfolioQuery) {
     const next = await loadDashboard(query)
     if (!next) return false
+
     model.value = next
     return true
   }
@@ -42,12 +55,19 @@ export const usePortfolioStore = defineStore('portfolio', () => {
     const { positions, compared } = model.value
     const listed = compared.filter(symbol => positions.some(p => p.symbol === symbol))
     if (listed.length === compared.length) return false
+
     model.value.compared = listed
     return true
   })
 
   return {
-    model, heldCount, comparison, visible, initialize,
-    applySnapshot, visit, pruneComparisons,
+    model,
+    heldCount,
+    comparison,
+    visible,
+    initialize,
+    applySnapshot,
+    visit,
+    pruneComparisons,
   }
 })

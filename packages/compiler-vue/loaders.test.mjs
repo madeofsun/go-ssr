@@ -7,12 +7,17 @@ import test from 'node:test'
 import { compile } from './index.mjs'
 
 const source = readFileSync(new URL('../../tests/fixtures/sequential.go.ts', import.meta.url), 'utf8')
+
 function generate(module, setup = '') {
   return compile({
     packageName: 'example',
     modules: { 'load.go.ts': module },
-    components: { Page: { filename: 'Page.go.vue', source:
-      `<script setup lang="ts">${setup}</script><template><p>Demo</p></template>` } },
+    components: {
+      Page: {
+        filename: 'Page.go.vue',
+        source: `<script setup lang="ts">${setup}</script><template><p>Demo</p></template>`,
+      },
+    },
   })
 }
 
@@ -60,20 +65,29 @@ test('async setup only awaits typed, imported public loader results', () => {
   const load = setup => generate(source, "import { resolveName, ping } from './load.go'; " + setup)
   assert.match(load("const name = await resolveName('key')"), /ssr.Await/)
   assert.throws(() => load("const name = resolveName('key')"), /Immediately await/)
-  assert.throws(() => load("const name = await resolveName(1)"), /Expected string/)
+  assert.throws(() => load('const name = await resolveName(1)'), /Expected string/)
   assert.throws(() => load('const name = await ping()'), /public JSON data/)
   assert.throws(() => load('const name = await missing()'), /directly imported/)
   assert.throws(() => load('const name = await resolveName()'), /loader arguments/)
 })
 
 test('async setup requires a Suspense boundary on the exported render path', () => {
-  const page = template => compile({ packageName: 'example', modules: { 'load.go.ts': source },
-    components: {
-      App: { filename: 'App.go.vue', exported: true, source:
-        `<script setup lang="ts">import Child from './Child.go.vue'</script><template>${template}</template>` },
-      Child: { filename: 'Child.go.vue', source:
-        `<script setup lang="ts">import { check } from './load.go'; const stopped = await check()</script><template>{{ stopped }}</template>` },
-    } })
+  const page = template =>
+    compile({
+      packageName: 'example',
+      modules: { 'load.go.ts': source },
+      components: {
+        App: {
+          filename: 'App.go.vue',
+          exported: true,
+          source: `<script setup lang="ts">import Child from './Child.go.vue'</script><template>${template}</template>`,
+        },
+        Child: {
+          filename: 'Child.go.vue',
+          source: `<script setup lang="ts">import { check } from './load.go'; const stopped = await check()</script><template>{{ stopped }}</template>`,
+        },
+      },
+    })
   assert.throws(() => page('<Child/>'), /Suspense/)
   assert.match(page('<Suspense><Child/></Suspense>'), /ssr.Await/)
 })
@@ -100,7 +114,10 @@ for (const [body, failure] of [
   ['await Task.withTimeout(10, async (ctx) => key)', /callback with no parameters/],
   ['await Task.withTimeout(10, async () => read(key))', /Immediately await read/],
   ['const ctx = Task.CTX(); await Task.withTimeout(5, async () => ctx.cancelled)', /Cannot capture a parent/],
-  ['const item = await read(key); await Task.withTimeout(10, async () => { item.name = key })', /Shared data is read-only/],
+  [
+    'const item = await read(key); await Task.withTimeout(10, async () => { item.name = key })',
+    /Shared data is read-only/,
+  ],
   ['try { return key } finally { await Task.sleep(1) }', /Cannot await in finally/],
   ['const x: string = await Task.withTimeout(1, async () => 1)', /Expected string/],
   ['return await Task.parallel({})', /non-empty object/],
@@ -116,7 +133,10 @@ for (const [body, failure] of [
   ['return Task.parallel({ a: async () => key })', /Immediately await Routine.parallel/],
   ['const ctx = Task.CTX(); return await Task.parallel({ a: async () => ctx.cancelled })', /Cannot capture a parent/],
   ['return await Task.parallel({ a: async () => Task.CTX() })', /context cannot escape/],
-  ['const item = await read(key); await Task.parallel({ a: async () => { item.name = key } })', /Shared data is read-only/],
+  [
+    'const item = await read(key); await Task.parallel({ a: async () => { item.name = key } })',
+    /Shared data is read-only/,
+  ],
   ['const rows = [key]; await Task.parallel({ a: async () => { rows.push(key) } })', /push\(\) can mutate/],
   ['const { b } = await Task.parallel({ a: async () => key })', /Unknown parallel result/],
   ['const { ...rest } = await Task.parallel({ a: async () => key })', /without rest or defaults/],
@@ -144,10 +164,13 @@ for (const [body, failure] of [
   ['try { await read(key) } catch (e) {} finally { const kind = Task.isTimeout(e) }', /requires one caught error/],
 ]) {
   test('reject loader: ' + body, () => {
-    assert.throws(() => generate(source + `\nexport async function invalid(key: string) {\n  ${body}\n}`), error => {
-      assert.match(error.message, /^load\.go\.ts:\d+:\d+:/)
-      assert.match(error.message, failure)
-      return true
-    })
+    assert.throws(
+      () => generate(source + `\nexport async function invalid(key: string) {\n  ${body}\n}`),
+      error => {
+        assert.match(error.message, /^load\.go\.ts:\d+:\d+:/)
+        assert.match(error.message, failure)
+        return true
+      },
+    )
   })
 }

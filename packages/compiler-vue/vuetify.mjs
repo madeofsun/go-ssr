@@ -15,6 +15,7 @@ export function vuetifyProps(name, props, slots, attributes) {
   if (!keys.includes('default') || keys.some(key => key !== 'default' && key !== '_')) {
     throw new Error(`${name} requires a default slot only`)
   }
+
   let variant = ''
   const pairs = []
   if (!['NullLiteral', 'ObjectExpression'].includes(props.type)) {
@@ -29,6 +30,7 @@ export function vuetifyProps(name, props, slots, attributes) {
       }
     }
   }
+
   if (!variants[name].includes(variant)) throw new Error(`Unsupported or missing native ${name} variant`)
   return { variant, attrs: attributes.local(pairs) }
 }

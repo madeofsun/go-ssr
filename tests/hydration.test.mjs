@@ -22,7 +22,9 @@ before(async () => {
   await once(child, 'spawn')
   const [url] = await Promise.race([
     line,
-    once(child, 'exit').then(([code]) => { throw new Error('Go preview exited with ' + code) }),
+    once(child, 'exit').then(([code]) => {
+      throw new Error('Go preview exited with ' + code)
+    }),
   ])
   nativeURL = url
   browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
@@ -30,8 +32,7 @@ before(async () => {
 after(() => child?.kill())
 after(() => browser?.close())
 
-test('embedded playground assets negotiate compression and caching', () =>
-  checkEmbeddedAssets(nativeURL + '/reading'))
+test('embedded playground assets negotiate compression and caching', () => checkEmbeddedAssets(nativeURL + '/reading'))
 
 for (const { name, state } of cases) {
   test(`Vue hydration: ${name}`, async t => {
@@ -60,7 +61,9 @@ async function checkHydration(t, url, input) {
 
   // The parser finishes before the deferred client module executes.
   await page.addInitScript(() => {
-    window.print = () => { window.printRequested = true }
+    window.print = () => {
+      window.printRequested = true
+    }
     document.addEventListener('readystatechange', () => {
       if (document.readyState === 'interactive') {
         window.ssrNodes = [...document.querySelectorAll('#app *')]
@@ -71,17 +74,27 @@ async function checkHydration(t, url, input) {
   assert.equal(response.status(), 200)
   await page.waitForFunction(() => !!document.querySelector('#app').__vue_app__)
   const html = await render(state, new URL(url).pathname)
-  assert.ok((await response.text()).includes(`<div id="app">${html}</div>`),
-    'The HTTP response must contain the exact Vue SSR output')
+  assert.ok(
+    (await response.text()).includes(`<div id="app">${html}</div>`),
+    'The HTTP response must contain the exact Vue SSR output',
+  )
   assert.equal(await page.evaluate(() => window.injected), undefined)
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.getElementById('state').textContent)), state)
-  assert.ok(await page.evaluate(() => {
-    const current = document.querySelectorAll('#app *')
-    return current.length > 0 && current.length === window.ssrNodes.length &&
-      window.ssrNodes.every((node, i) => node.hasAttribute('data-print-fallback')
-        ? node.disabled && !node.isConnected && current[i].textContent === node.textContent
-        : node === current[i])
-  }), 'Only the client-only fallback may be replaced after hydration')
+  assert.ok(
+    await page.evaluate(() => {
+      const current = document.querySelectorAll('#app *')
+      return (
+        current.length > 0 &&
+        current.length === window.ssrNodes.length &&
+        window.ssrNodes.every((node, i) =>
+          node.hasAttribute('data-print-fallback')
+            ? node.disabled && !node.isConnected && current[i].textContent === node.textContent
+            : node === current[i],
+        )
+      )
+    }),
+    'Only the client-only fallback may be replaced after hydration',
+  )
 
   const titles = page.locator('li strong')
   const button = page.getByRole('button', { name: 'Unread only' })
@@ -96,14 +109,23 @@ async function checkHydration(t, url, input) {
   const list = card.locator('ul')
   assert.equal(await list.evaluate(el => getComputedStyle(el).borderTopWidth), '2px')
   assert.ok(await list.evaluate(el => el.getAttributeNames().some(name => /^data-v-\w+-s$/.test(name))))
-  assert.deepEqual(await titles.allTextContents(), state.books.map(book => book.title))
-  assert.deepEqual(await card.locator('.rating').allTextContents().then(values => values.map(v => v.trim())),
-    state.books.filter(book => book.rating != null).map(book => book.rating.toFixed(1) + ' / 5'))
+  assert.deepEqual(
+    await titles.allTextContents(),
+    state.books.map(book => book.title),
+  )
+  assert.deepEqual(
+    await card
+      .locator('.rating')
+      .allTextContents()
+      .then(values => values.map(v => v.trim())),
+    state.books.filter(book => book.rating != null).map(book => book.rating.toFixed(1) + ' / 5'),
+  )
   assert.equal(await button.isDisabled(), state.books.length === 0)
   // Two independent useCounterStore calls share state. The public
   // snapshot contains only the count, never computed values or actions.
-  assert.deepEqual(await page.locator('#pinia-state').evaluate(el => JSON.parse(el.textContent)),
-    { counter: { count: 0 } })
+  assert.deepEqual(await page.locator('#pinia-state').evaluate(el => JSON.parse(el.textContent)), {
+    counter: { count: 0 },
+  })
   const log = page.getByRole('button', { name: 'Log 2 minutes' })
   const output = card.locator('.counter output')
   const progress = page.getByRole('progressbar', { name: 'Reading sprints completed' })
@@ -135,7 +157,7 @@ async function checkHydration(t, url, input) {
     assert.equal(await print.getAttribute('title'), 'My <books>')
     await format.selectOption('numbered')
     const positions = card.locator('.position')
-    const numbers = books => books.map((_, i) => (i + 1) + '. ')
+    const numbers = books => books.map((_, i) => i + 1 + '. ')
     assert.deepEqual(await positions.allTextContents(), numbers(state.books))
     const author = card.locator('small:not(.rating)').first()
     const original = await author.elementHandle()
@@ -146,7 +168,10 @@ async function checkHydration(t, url, input) {
     assert.equal(await author.evaluate(el => getComputedStyle(el).display), 'block')
     await button.click()
     const unread = state.books.filter(book => !book.read)
-    assert.deepEqual(await titles.allTextContents(), unread.map(book => book.title))
+    assert.deepEqual(
+      await titles.allTextContents(),
+      unread.map(book => book.title),
+    )
     assert.deepEqual(await positions.allTextContents(), numbers(unread))
     assert.equal(await button.getAttribute('aria-pressed'), 'true')
     assert.equal(await heading.textContent(), 'Unread books')
@@ -158,7 +183,10 @@ async function checkHydration(t, url, input) {
     assert.equal(await positions.count(), 0)
     assert.equal(await accent(), '#25644f')
     assert.equal(await card.evaluate(el => el.classList.contains('filtered')), false)
-    assert.deepEqual(await titles.allTextContents(), state.books.map(book => book.title))
+    assert.deepEqual(
+      await titles.allTextContents(),
+      state.books.map(book => book.title),
+    )
   }
   assert.equal(await output.textContent(), '5 sprints · 10 min')
   assert.deepEqual(issues, [])
@@ -174,6 +202,7 @@ for (const mode of ['Vue', 'Go']) {
       await once(server, 'listening')
       origin = `http://127.0.0.1:${server.address().port}`
     }
+
     const page = await browser.newPage()
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
@@ -184,9 +213,12 @@ for (const mode of ['Vue', 'Go']) {
       if (m.location().url === origin + missing && m.text().includes('404')) return
       if (['warning', 'error'].includes(m.type())) issues.push(m.text())
     })
-    await page.addInitScript(() => document.addEventListener('readystatechange', () => {
-      if (document.readyState === 'interactive') window.heading = document.querySelector('h1')
-    }))
+    await page.addInitScript(() =>
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState === 'interactive') window.heading = document.querySelector('h1')
+      }),
+    )
+
     async function direct(path, title, status = 200) {
       const response = await page.goto(origin + path)
       assert.equal(response.status(), status)
@@ -208,7 +240,9 @@ for (const mode of ['Vue', 'Go']) {
     await direct('/escaping/books/a%22&%3Cb', cases.find(c => c.name === 'escaping').state.books[0].title)
     assert.equal(await page.evaluate(() => window.injected), undefined)
     await direct('/reading/books/9007199254740993', 'The Left Hand of Darkness')
-    await page.evaluate(() => { window.libraryNav = document.querySelector('nav') })
+    await page.evaluate(() => {
+      window.libraryNav = document.querySelector('nav')
+    })
     const listLink = page.getByRole('link', { name: 'Reading list' })
     assert.equal(await listLink.getAttribute('class'), 'router-link-active')
     assert.equal(await listLink.getAttribute('aria-current'), null)
@@ -243,6 +277,7 @@ for (const mode of ['Vue', 'Go']) {
     await page.waitForURL(origin + '/reading')
     assert.equal(await page.locator('h1').textContent(), 'Reading list')
     assert.deepEqual(issues, [])
+
     for (const path of ['/unknown', '/reading/', '/reading/Progress', '/reading/books', '/reading/books/missing']) {
       const response = await fetch(origin + path)
       assert.equal(response.status, 404, path)
@@ -265,6 +300,7 @@ for (const mode of ['Vue', 'Go']) {
       await once(server, 'listening')
       origin = `http://127.0.0.1:${server.address().port}`
     }
+
     for (const [path, status, location = null] of [
       ['/library', 302, '/reading'],
       ['/reading/progress/typo', 302, '/reading/progress'],
@@ -288,11 +324,12 @@ for (const mode of ['Vue', 'Go']) {
     })
     await page.goto(origin + '/reading/progress/unread')
     await page.waitForFunction(() => !!document.querySelector('#app').__vue_app__)
-    const push = target => page.evaluate(async path => {
-      const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router
-      const failure = await router.push(path)
-      return [!!failure, router.currentRoute.value.fullPath]
-    }, target)
+    const push = target =>
+      page.evaluate(async path => {
+        const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router
+        const failure = await router.push(path)
+        return [!!failure, router.currentRoute.value.fullPath]
+      }, target)
     assert.deepEqual(await push('/reading/progress/typo'), [false, '/reading/progress'])
     assert.deepEqual(await push('/reading/progress?requireGoal=1'), [true, '/reading/progress'])
     assert.deepEqual(await push('/empty'), [true, '/reading/progress'])

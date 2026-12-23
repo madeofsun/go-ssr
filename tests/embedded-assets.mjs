@@ -9,9 +9,13 @@ function request(url, headers = {}) {
       const chunks = []
       res.on('data', chunk => chunks.push(chunk))
       res.on('error', reject)
-      res.on('end', () => resolve({
-        status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks),
-      }))
+      res.on('end', () =>
+        resolve({
+          status: res.statusCode,
+          headers: res.headers,
+          body: Buffer.concat(chunks),
+        }),
+      )
     }).on('error', reject)
   })
 }
@@ -22,6 +26,7 @@ export async function checkEmbeddedAssets(url) {
   assert.doesNotMatch(page.headers['cache-control'] ?? '', /immutable/)
   assert.equal(page.headers['content-encoding'], undefined)
   const paths = [...page.body.toString().matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)]
+
   for (const ext of ['.js', '.css']) {
     const path = paths.find(([, filename]) => filename.endsWith(ext))?.[1]
     assert.ok(path, 'Missing ' + ext + ' in ' + url)

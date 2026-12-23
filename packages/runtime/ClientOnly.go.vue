@@ -3,7 +3,9 @@ import { onMounted, ref } from 'vue'
 
 defineOptions({ inheritAttrs: false })
 const mounted = ref(false)
-onMounted(() => { mounted.value = true })
+onMounted(() => {
+  mounted.value = true
+})
 </script>
 
 <template>

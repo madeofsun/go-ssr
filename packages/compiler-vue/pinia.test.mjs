@@ -21,25 +21,31 @@ function generate(script, template = '<div/>', source = counter, modules = {}) {
   return compile({
     packageName: 'main',
     modules: { 'src/stores/counter.go.ts': source, ...modules },
-    components: { App: {
-      filename: 'src/App.go.vue', exported: true,
-      source: `<script setup lang="ts">
+    components: {
+      App: {
+        filename: 'src/App.go.vue',
+        exported: true,
+        source: `<script setup lang="ts">
         import { useCounterStore as useCounter } from './stores/counter.go'
         ${script}
       </script><template>${template}</template>`,
-    } },
+      },
+    },
   })
 }
 
 test('direct access, aliased store refs and getters use the same per-render state', t => {
-  const code = generate(`
+  const code = generate(
+    `
     import { storeToRefs as refs } from 'pinia'
     import { computed } from 'vue'
     const a = useCounter()
     const b = useCounter()
     const { count: quantity, doubled } = refs(b)
     const total = computed(() => quantity.value + a.doubled)
-  `, '<button @click="a.increment()">{{ a.label }} {{ quantity }} {{ doubled }} {{ total }}</button>')
+  `,
+    '<button @click="a.increment()">{{ a.label }} {{ quantity }} {{ doubled }} {{ total }}</button>',
+  )
   assert.match(code, /vue-go-ssr\/go\/pinia/)
   assert.doesNotMatch(code, /increment|track\.client|record\(/)
   const dir = mkdtempSync(join(tmpdir(), 'vue-pinia-'))
@@ -47,7 +53,9 @@ test('direct access, aliased store refs and getters use the same per-render stat
   const file = join(dir, 'main.go')
   writeFileSync(file, code)
   const runner = join(dir, 'run.go')
-  writeFileSync(runner, `package main
+  writeFileSync(
+    runner,
+    `package main
     import "fmt"
     import "vue-go-ssr/go/ssr"
     func main() {
@@ -56,13 +64,19 @@ test('direct access, aliased store refs and getters use the same per-render stat
       RenderApp(&a)
       RenderApp(&b)
       fmt.Print(a.String(), b.String())
-    }`)
-  assert.equal(execFileSync('go', ['run', file, runner], { encoding: 'utf8' }),
-    '<button>&lt;new&gt; 7 14 21</button><button>&lt;start&gt; 2 4 6</button>')
+    }`,
+  )
+  assert.equal(
+    execFileSync('go', ['run', file, runner], { encoding: 'utf8' }),
+    '<button>&lt;new&gt; 7 14 21</button><button>&lt;start&gt; 2 4 6</button>',
+  )
 })
 
 test('a store can import a record from a later module and narrow a nullable field', () => {
-  const code = generate('const store = useCounter()', '<p>{{ store.title }}</p>', `
+  const code = generate(
+    'const store = useCounter()',
+    '<p>{{ store.title }}</p>',
+    `
     import type { Book } from '../core/model.go'
     import { defineStore as define } from 'pinia'
     import { ref as cell, computed as derive } from 'vue'
@@ -72,28 +86,54 @@ test('a store can import a record from a later module and narrow a nullable fiel
       const title = derive(() => book.value ? book.value.title : 'Choose')
       return { book, names, title }
     })
-  `, { 'src/core/model.go.ts': `
-    export interface Book { title: string }
-  ` })
+  `,
+    {
+      'src/core/model.go.ts': `
+    export type Book = { title: string }
+  `,
+    },
+  )
   assert.match(code, /Names\s+\[\]string/)
   assert.match(code, /state.Book != nil/)
 })
 
+test('a store can declare a local record type alongside its factory', () => {
+  const code = generate(
+    'const store = useCounter()',
+    '<p>{{ store.book?.title }}</p>',
+    `import { defineStore } from 'pinia'
+    import { ref } from 'vue'
+    type Book = { title: string }
+    export const useCounterStore = defineStore('reading', () => {
+      const book = ref<Book | null>(null)
+      return { book }
+    })`,
+  )
+  assert.match(code, /Book\s+\*Book/)
+})
+
 test('store IDs must be unique across the compiled app', () => {
-  assert.throws(() => generate('', '<div/>', counter, {
-    'src/stores/another.go.ts': counter.replace('useCounterStore', 'useOtherStore'),
-  }), /another\.go\.ts:4:\d+: Duplicate Pinia store ID counter/)
+  assert.throws(
+    () =>
+      generate('', '<div/>', counter, {
+        'src/stores/another.go.ts': counter.replace('useCounterStore', 'useOtherStore'),
+      }),
+    /another\.go\.ts:4:\d+: Duplicate Pinia store ID counter/,
+  )
 })
 
 test('store definitions belong under src/stores', () => {
-  assert.throws(() => compile({ packageName: 'demo', modules: { 'src/core/counter.go.ts': counter } }),
-    /src\/stores/)
+  assert.throws(() => compile({ packageName: 'demo', modules: { 'src/core/counter.go.ts': counter } }), /src\/stores/)
 })
 
 for (const [label, change, error] of [
   ['a dynamic ID', ["'counter'", 'id'], /literal Pinia store ID/],
   ['a prototype ID', ["'counter'", "'constructor'"], /literal Pinia store ID/],
-  ['an action without the marker', ['$clientOnly(() => { count.value++; record(count.value) })', '() => count.value++'], /Wrap browser actions/],
+  [
+    'an action without the marker',
+    ['$clientOnly(() => { count.value++; record(count.value) })', '() => count.value++'],
+    /Wrap browser actions/,
+  ],
   ['a mutation in a getter', ['count.value * 2', 'count.value++'], /read-only/],
   ['a browser-only dependency in state', ['ref(2)', 'ref(record(1))'], /cannot import client-only/],
   ['an async getter', ['computed(()', 'computed(async ()'], /synchronous/],
@@ -126,19 +166,28 @@ for (const [script, error] of [
 }
 
 test('Option Stores fail with a migration hint', () => {
-  assert.throws(() => generate('', '<div/>', `import { defineStore } from 'pinia'
-    export const useCounterStore = defineStore('old', { state: () => ({ count: 0 }) })`),
-    /Only Pinia Setup Stores.*\n.*\n.*\nhelp .*ref and computed/)
+  assert.throws(
+    () =>
+      generate(
+        '',
+        '<div/>',
+        `import { defineStore } from 'pinia'
+    export const useCounterStore = defineStore('old', { state: () => ({ count: 0 }) })`,
+      ),
+    /Only Pinia Setup Stores.*\n.*\n.*\nhelp .*ref and computed/,
+  )
 })
 
-const loaders = { 'src/core/load.go.ts': `
-  export interface Result { count: number; label: string }
+const loaders = {
+  'src/core/load.go.ts': `
+  export type Result = { count: number; label: string }
   export async function load(n: number): Promise<Result | null> {
     if (n < 0) return null
     return { count: n, label: 'ready' }
   }
   export async function twice(n: number) { return n * 2 }
-` }
+`,
+}
 
 function initialized(body, script = 'const store = useCounter()') {
   const source = `import { load, twice } from '../core/load.go'
@@ -165,9 +214,12 @@ test('an async action stages multiple refs, rejects invalid data, and initialize
   `)
   const dir = mkdtempSync(join(tmpdir(), 'pinia-init-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const file = join(dir, 'store.go'), runner = join(dir, 'main.go')
+  const file = join(dir, 'store.go'),
+    runner = join(dir, 'main.go')
   writeFileSync(file, code)
-  writeFileSync(runner, `package main
+  writeFileSync(
+    runner,
+    `package main
     import "context"
     import "fmt"
     import "vue-go-ssr/go/pinia"
@@ -180,7 +232,8 @@ test('an async action stages multiple refs, rejects invalid data, and initialize
       RenderApp(&out)
       if _, err := InitializeCounterStore(ctx, nil, &out.Pinia, 7); err != pinia.ErrStarted { panic("late write") }
       fmt.Print(out.String())
-    }`)
+    }`,
+  )
   assert.equal(execFileSync('go', ['run', file, runner], { encoding: 'utf8' }), '<p>ready 6 13</p>')
 })
 
@@ -206,6 +259,9 @@ for (const [body, problem] of [
 }
 
 test('components cannot invoke initialize during rendering', () => {
-  assert.throws(() => initialized('count.value = await twice(n)',
-    'const store = useCounter(); const data = await store.initialize(1)'), /directly imported shared loader/)
+  assert.throws(
+    () =>
+      initialized('count.value = await twice(n)', 'const store = useCounter(); const data = await store.initialize(1)'),
+    /directly imported shared loader/,
+  )
 })

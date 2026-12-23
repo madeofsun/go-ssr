@@ -42,6 +42,7 @@ export function captureSetup(component, failed, handle) {
     delete frame.values[key]
     failed.value = true
   }
+
   return error => {
     if (error === disposed) return false
     // Let the next ancestor handle an error in the fallback itself.
@@ -54,6 +55,7 @@ export function useSetup(component) {
   const { path, values } = setupFrame(component)
   const ctx = Routine.createContext()
   onScopeDispose(() => ctx.cancel())
+
   return async (binding, loader, ...args) => {
     const key = path + ':' + binding
     if (Object.hasOwn(values, key)) {
@@ -61,6 +63,7 @@ export function useSetup(component) {
       delete values[key]
       return result
     }
+
     try {
       return await Routine.run(ctx, loader, ...args)
     } catch (error) {

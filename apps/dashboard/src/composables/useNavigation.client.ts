@@ -28,11 +28,17 @@ export function useNavigation(load: (query: PortfolioQuery) => Promise<void>) {
   // Write only public view options. The route watcher below also handles
   // Back and Forward, so a cancelled navigation never changes the store.
   function navigate(options: View, replace = false) {
-    const { page = model.value.page, filter = model.value.filter, hidden = model.value.hidden,
-      compared = model.value.compared } = options
+    const {
+      page = model.value.page,
+      filter = model.value.filter,
+      hidden = model.value.hidden,
+      compared = model.value.compared,
+    } = options
     const period = options.range ?? range(route.value.query)
+
     return router.push({
-      name: page as RouteRecordName, replace,
+      name: page as RouteRecordName,
+      replace,
       query: {
         range: period === '6M' ? undefined : period,
         filter: filter === 'All' ? undefined : filter,
@@ -75,13 +81,17 @@ export function useNavigation(load: (query: PortfolioQuery) => Promise<void>) {
   }
   watch(() => model.value.positions, pruneComparisons)
 
-  watch(route, (to, from) => {
-    const { filter, hidden, compare } = to.query
-    portfolio.visit(String(to.name), first(filter) || 'All', first(compare)?.split(',') ?? [], first(hidden) === '1')
-    pruneComparisons()
-    // Keep the previous successful snapshot visible while a request is pending.
-    if (from && (from.name !== to.name || range(from.query) !== range(to.query))) void reload()
-  }, { flush: 'sync', immediate: true })
+  watch(
+    route,
+    (to, from) => {
+      const { filter, hidden, compare } = to.query
+      portfolio.visit(String(to.name), first(filter) || 'All', first(compare)?.split(',') ?? [], first(hidden) === '1')
+      pruneComparisons()
+      // Keep the previous successful snapshot visible while a request is pending.
+      if (from && (from.name !== to.name || range(from.query) !== range(to.query))) void reload()
+    },
+    { flush: 'sync', immediate: true },
+  )
 
   return { route, visit, selectRange, filterBy, togglePrivacy, compare, clearComparison, reload }
 }

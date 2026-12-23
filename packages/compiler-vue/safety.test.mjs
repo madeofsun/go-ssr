@@ -8,6 +8,7 @@ function checkBoth(filename, source, check) {
     : { modules: { [filename]: source } }
   const vite = vueGoBoundaries()
   vite.configResolved({ root: '/app', build: {} })
+
   for (const action of [
     () => compile({ packageName: 'demo', ...native }),
     () => vite.transform(source, '/app/' + filename),
@@ -46,8 +47,8 @@ for (const [write, message = /Shared data is read-only/, expected = write] of [
 ]) {
   test('check nested task effects before lowering ' + write, () => {
     const source = `import { Routine as Task } from '@vue-go/runtime/async'
-interface Row { title?: string, scores: number[] }
-interface Input { row: Row, rows: Row[] }
+type Row = { title?: string, scores: number[] }
+type Input = { row: Row, rows: Row[] }
 export async function inspect(input: Input, method: string) {
   const alias = input.row
   const shallow = { ...input }
@@ -117,12 +118,17 @@ ${body}
   const vite = vueGoBoundaries()
   vite.configResolved({ root: '/app', build: {} })
   const transform = body => vite.transform(source(body), '/app/Page.go.vue')
-  const generate = body => compile({ packageName: 'demo', components: {
-    Page: { filename: 'Page.go.vue', source: source(body) },
-  } })
+  const generate = body =>
+    compile({
+      packageName: 'demo',
+      components: {
+        Page: { filename: 'Page.go.vue', source: source(body) },
+      },
+    })
   const valid = flag + '\n' + hook
   assert.match(transform(valid).code, /capture\(__vueGoSetupCapture\("Page.go.vue", failed,/)
   assert.match(generate(valid), /out.Capture\("Page.go.vue", func\(vFailed bool\)/)
+
   for (const [body, message] of [
     [valid.replace('failed.value', 'props.failed.value'), /Expected onErrorCaptured/],
     [valid.replace('true', 'false'), /Expected onErrorCaptured/],

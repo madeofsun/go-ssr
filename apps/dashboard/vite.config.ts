@@ -26,9 +26,7 @@ export default defineConfig({
           '@fontsource-variable/inter/LICENSE',
         ]
         const source = licenses
-          .map(
-            (file) => file + '\n' + readFileSync(new URL('./node_modules/' + file, import.meta.url), 'utf8'),
-          )
+          .map(file => file + '\n' + readFileSync(new URL('./node_modules/' + file, import.meta.url), 'utf8'))
           .join('\n\n')
         this.emitFile({ type: 'asset', fileName: 'assets/NOTICES.txt', source })
       },

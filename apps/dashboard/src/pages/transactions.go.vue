@@ -18,9 +18,7 @@ const emit = defineEmits<{
   <VCard variant="flat" class="panel ledger">
     <div class="section-title ledger-top">
       <h2>Transaction history</h2>
-      <VBtn variant="text" class="export" @click="emit('export')"
-        ><i class="ico download"></i>Export</VBtn
-      >
+      <VBtn variant="text" class="export" @click="emit('export')"><i class="ico download"></i>Export</VBtn>
     </div>
     <VTable class="holdings activity">
       <thead>

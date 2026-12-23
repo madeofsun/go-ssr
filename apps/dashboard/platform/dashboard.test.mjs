@@ -14,6 +14,7 @@ import { renderPage } from '../dist/server/entry-server.js'
 const processes = []
 let databaseDir
 let origin, browser
+
 async function start(binary, args = []) {
   const server = spawn('./dist/' + binary, ['-addr', '127.0.0.1:0', ...args], {
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -28,6 +29,7 @@ async function start(binary, args = []) {
   ])
   return url
 }
+
 before(async () => {
   databaseDir = mkdtempSync(join(tmpdir(), 'portfolio-test-'))
   const service = await start('portfolio-service', ['-db', join(databaseDir, 'portfolio.db')])
@@ -51,23 +53,31 @@ after(async () => {
 
 async function checkHTML(html) {
   const stores = JSON.parse(html.match(/id="pinia-state">(.+?)<\/script>/)[1])
-  const { portfolio: { model: state } } = stores
+  const {
+    portfolio: { model: state },
+  } = stores
   assert.deepEqual(Object.keys(stores.portfolio), ['model'])
   assert.deepEqual(Object.keys(stores), ['portfolio'])
   assert.doesNotMatch(html, /id="portfolio"/)
+
   for (const key of ['visible', 'heldCount', 'comparison', 'dialog', 'ticker', 'status']) {
     assert.equal(Object.hasOwn(state, key), false, key)
   }
+
   const setup = JSON.parse(html.match(/id="setup-data">(.+?)<\/script>/)?.[1] ?? '{}')
   const { html: expected, teleports, stores: reference } = await renderPage(state, setup)
   assert.deepEqual(JSON.parse(JSON.stringify(reference)), stores)
-  const [actual, destination] = html.split('<div id="app">')[1].split('</div>\n  <div id="comparison-status" role="status" aria-atomic="true">')
-  const status = destination.split('</div>\n</body>')[0]
+
+  const [actual, destination] = html
+    .split('<div id="app">')[1]
+    .split(/<\/div>\s*<div id="comparison-status" role="status" aria-atomic="true">/)
+  const status = destination.split(/<\/div>\s*<\/body>/)[0]
   assert.deepEqual(status ? { '#comparison-status': status } : {}, teleports)
+
   if (actual !== expected) {
     let i = 0
     while (actual[i] === expected[i]) i++
-    const context = (s) => s.slice(Math.max(0, i - 25), i + 100)
+    const context = s => s.slice(Math.max(0, i - 25), i + 100)
     assert.fail(`First HTML difference at ${i}\nGo   ${context(actual)}\nVue  ${context(expected)}`)
   }
   return state
@@ -107,12 +117,16 @@ async function controlledDashboard(t, intercept) {
     if (/hydrat|mismatch|unhandled|AbortError/i.test(m.text())) errors.push(m.text())
   })
   const button = name => page.getByRole('button', { name, exact: true })
+
   return { url, page, requests, errors, button }
 }
 
 test('dashboard SSR keeps browser interactions and dialog content out of the server bundle', () => {
   const server = readFileSync(new URL('../dist/server/entry-server.js', import.meta.url), 'utf8')
-  assert.doesNotMatch(server, /DashboardDialog|createPortfolioEdits|applySnapshot\$|pruneComparisons\$|useNavigation|usePortfolio\(|Simulated trades last|Download holdings|Search by name or symbol/)
+  assert.doesNotMatch(
+    server,
+    /DashboardDialog|createPortfolioEdits|applySnapshot\$|pruneComparisons\$|useNavigation|usePortfolio\(|Simulated trades last|Download holdings|Search by name or symbol/,
+  )
 })
 
 test('embedded dashboard assets use the right encoding and cache policy', async () => {
@@ -154,7 +168,7 @@ for (const path of [
   })
 }
 
-test('standalone client and native responses before JS', async (t) => {
+test('standalone client and native responses before JS', async t => {
   const page = await browser.newPage({ javaScriptEnabled: false })
   t.after(() => page.close())
   await page.goto(origin + '/client')
@@ -169,6 +183,7 @@ test('standalone client and native responses before JS', async (t) => {
   assert.match(await page.locator('#comparison-status').textContent(), /Comparing 2 of 3/)
   assert.equal(await page.locator('.compare-toggle[aria-pressed=true]').count(), 2)
   assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
+
   for (const invalid of ['', 'AAPL,AAPL', 'AAPL,NVDA,BTC,ETH', 'AAPL&compare=BTC', 'UNKNOWN']) {
     assert.equal((await fetch(origin + '/?compare=' + invalid)).status, 400, invalid)
   }
@@ -227,9 +242,11 @@ test('partial SSR hydrates without refetch and retries only the missing chart', 
   page.on('request', req => {
     if (req.url().includes('/api/')) browserRequests.push(req.url())
   })
-  await page.addInitScript(() => document.addEventListener('readystatechange', () => {
-    if (document.readyState === 'interactive') window.fallback = document.querySelector('.chart-missing')
-  }))
+  await page.addInitScript(() =>
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState === 'interactive') window.fallback = document.querySelector('.chart-missing')
+    }),
+  )
   const response = await page.goto(url + '/?range=1Y&filter=Crypto')
   assert.equal(response.status(), 200)
   const html = await response.text()
@@ -289,6 +306,7 @@ test('changing ranges cancels a pending chart retry', { timeout: 10000 }, async 
   const stopped = Promise.withResolvers()
   const { url, page, button, errors } = await controlledDashboard(t, (req, res) => {
     if (req.url !== '/api/portfolio/trend?range=6M') return
+
     if (first) {
       first = false
       res.writeHead(503).end()
@@ -318,12 +336,14 @@ test('browser deadlines and required failures stop the pending chart at the serv
   const stopped = []
   const { url, page, button, errors } = await controlledDashboard(t, (req, res) => {
     if (mode === 'ok') return
+
     if (req.url.startsWith('/api/portfolio/trend?')) {
       // Do not reply. The abort must reach the upstream HTTP connection.
       stopped.push(once(res, 'close').then(() => req.url))
       if (mode === 'fail-summary') blocked.resolve()
       return true
     }
+
     if (mode === 'fail-summary') {
       blocked.promise.then(() => res.writeHead(503).end())
       return true
@@ -368,38 +388,53 @@ async function openPortfolio(t, path, options = {}) {
     const url = new URL(req.url())
     if (url.pathname.startsWith('/api/')) requests.push(url.pathname + url.search)
   })
-  await page.addInitScript(() => document.addEventListener('readystatechange', () => {
-    if (document.readyState !== 'interactive') return
-    window.initialNodes = [...document.querySelectorAll('#app *, #comparison-status *')]
-    const root = document.querySelector('#app > :first-child')
-    if (root) window.initialRootChildren = [...root.childNodes]
-  }))
+  await page.addInitScript(() =>
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState !== 'interactive') return
+      window.initialNodes = [...document.querySelectorAll('#app *, #comparison-status *')]
+      const root = document.querySelector('#app > :first-child')
+      if (root) window.initialRootChildren = [...root.childNodes]
+    }),
+  )
   const response = await page.goto(origin + path)
   assert.equal(response.status(), 200)
   await page.locator('.dashboard').waitFor()
+
   if (path !== '/client') {
     await checkHTML(await response.text())
-    assert.ok(await page.evaluate(() => {
-      const current = document.querySelectorAll('#app *, #comparison-status *')
-      return current.length > 0 && current.length === window.initialNodes.length &&
-        window.initialNodes.every((node, i) => node === current[i])
-    }), 'hydration must keep every server-rendered element')
-    assert.ok(await page.evaluate(() => {
-      const current = document.querySelector('#app > :first-child').childNodes
-      return current.length === window.initialRootChildren.length &&
-        window.initialRootChildren.every((node, i) => node === current[i])
-    }), 'hydration must keep the original root children, including conditional comments')
+    assert.ok(
+      await page.evaluate(() => {
+        const current = document.querySelectorAll('#app *, #comparison-status *')
+        return (
+          current.length > 0 &&
+          current.length === window.initialNodes.length &&
+          window.initialNodes.every((node, i) => node === current[i])
+        )
+      }),
+      'hydration must keep every server-rendered element',
+    )
+    assert.ok(
+      await page.evaluate(() => {
+        const current = document.querySelector('#app > :first-child').childNodes
+        return (
+          current.length === window.initialRootChildren.length &&
+          window.initialRootChildren.every((node, i) => node === current[i])
+        )
+      }),
+      'hydration must keep the original root children, including conditional comments',
+    )
     assert.deepEqual(requests, [])
   } else {
     assert.deepEqual([...requests].sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=6M'])
   }
+
   const button = name => page.getByRole('button', { name, exact: true })
   const settled = () => page.locator('.data-status').waitFor({ state: 'detached' })
   return { page, button, errors, requests, settled }
 }
 
 for (const path of ['/client', '/']) {
-  test('dashboard interactions ' + path, async (t) => {
+  test('dashboard interactions ' + path, async t => {
     const { page, button, requests, errors } = await openPortfolio(t, path, {
       viewport: { width: 1366, height: 900 },
     })
@@ -420,6 +455,7 @@ for (const path of ['/client', '/']) {
     // Vue removes the outgoing keyed rows at the end of the leave phase.
     await page.locator('tbody tr').nth(2).waitFor({ state: 'detached' })
     assert.equal(await page.locator('tbody tr').count(), 2)
+
     if (path === '/') {
       const params = new URL(page.url()).searchParams
       assert.equal(params.get('range'), '1M')
@@ -430,6 +466,7 @@ for (const path of ['/client', '/']) {
       await page.locator('tbody tr').nth(2).waitFor({ state: 'detached' })
       assert.equal(await page.locator('tbody tr').count(), 2)
     }
+
     const download = page.waitForEvent('download')
     await button('Export').click()
     const csv = readFileSync(await (await download).path(), 'utf8')
@@ -538,18 +575,18 @@ test('allocation and notifications navigate to filtered and complete holdings re
   assert.deepEqual(errors, [])
 })
 
-test('navigation displays new service data, cancels stale loads and recovers after failure', async (t) => {
+test('navigation displays new service data, cancels stale loads and recovers after failure', async t => {
   const page = await browser.newPage()
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
-  const button = (name) => page.getByRole('button', { name, exact: true })
+  const button = name => page.getByRole('button', { name, exact: true })
   let attempts = 0
   let release
-  const held = new Promise((resolve) => {
+  const held = new Promise(resolve => {
     release = resolve
   })
   t.after(() => release())
-  await page.route('**/api/portfolio/summary?*', async (route) => {
+  await page.route('**/api/portfolio/summary?*', async route => {
     const url = new URL(route.request().url())
     const response = await route.fetch()
     const json = await response.json()
@@ -565,7 +602,7 @@ test('navigation displays new service data, cancels stale loads and recovers aft
   const slow = page.waitForRequest('**/api/portfolio/summary?page=Holdings')
   await button('Holdings').click()
   const request = await slow
-  const canceled = page.waitForEvent('requestfailed', { predicate: (r) => r === request })
+  const canceled = page.waitForEvent('requestfailed', { predicate: r => r === request })
   await button('Watchlist').click()
   await canceled
   release()
@@ -584,6 +621,7 @@ for (const path of ['/?compare=AAPL,NVDA', '/client']) {
       await button('Compare AAPL').click()
       await button('Compare NVDA').click()
     }
+
     const slider = page.getByRole('slider', { name: /Price change/ })
     const apple = page.getByRole('article', { name: 'AAPL' })
     assert.equal(await slider.inputValue(), '5')
@@ -608,6 +646,7 @@ for (const path of ['/?compare=AAPL,NVDA', '/client']) {
     await button('Remove NVDA').click()
     await button('Compare ETH').click()
     assert.equal(await slider.inputValue(), '-20')
+
     if (path !== '/client') {
       assert.equal(new URL(page.url()).searchParams.get('compare'), 'AAPL,BTC,ETH')
       await page.goBack()
@@ -617,6 +656,7 @@ for (const path of ['/?compare=AAPL,NVDA', '/client']) {
       await button('Remove ETH').waitFor()
       assert.equal(await slider.inputValue(), '-20')
     } else assert.equal(page.url(), origin + '/client')
+
     await button('Clear all').click()
     assert.ok(await slider.isHidden())
     assert.equal(await page.locator('#comparison-status span').count(), 0)
@@ -632,11 +672,16 @@ test('comparison reuses current positions after a sale, navigation and reload', 
   await page.locator('.asset').filter({ hasText: 'Apple Inc.' }).click()
   await page.locator('.popup').getByText('Add transaction').click()
   await page.getByLabel('Transaction type').selectOption('Sell')
-  for (const [qty, message] of [['129', /more than you hold/], ['0.0000001', /6 decimal places/]]) {
+
+  for (const [qty, message] of [
+    ['129', /more than you hold/],
+    ['0.0000001', /6 decimal places/],
+  ]) {
     await page.getByLabel('Quantity').fill(qty)
     await button('Save transaction').click()
     assert.match(await page.getByRole('alert').innerText(), message)
   }
+
   await page.getByLabel('Quantity').fill('128')
   await button('Save transaction').click()
   await settled()
@@ -655,14 +700,24 @@ test('comparison reuses current positions after a sale, navigation and reload', 
 
 test('touch comparison controls stay reachable from small phones to desktop', async t => {
   const { page, button, errors } = await openPortfolio(t, '/holdings?compare=AAPL,NVDA,BTC', {
-    hasTouch: true, reducedMotion: 'reduce', viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    viewport: { width: 390, height: 844 },
   })
+
   for (const width of [320, 375, 381, 390, 430, 511, 600, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 })
-    assert.deepEqual(await page.evaluate(() =>
-      [document.documentElement, ...document.querySelectorAll('.v-table__wrapper, .projections, .scenario-head')]
-        .filter(el => el.scrollWidth > el.clientWidth).map(el => el.className)), [], 'overflow at ' + width)
+    assert.deepEqual(
+      await page.evaluate(() =>
+        [document.documentElement, ...document.querySelectorAll('.v-table__wrapper, .projections, .scenario-head')]
+          .filter(el => el.scrollWidth > el.clientWidth)
+          .map(el => el.className),
+      ),
+      [],
+      'overflow at ' + width,
+    )
   }
+
   await page.setViewportSize({ width: 390, height: 844 })
   await button('Remove BTC').tap()
   await button('Compare ETH').tap()
@@ -672,7 +727,12 @@ test('touch comparison controls stay reachable from small phones to desktop', as
 })
 
 test('all route, range, filter and masking combinations isolate concurrent SSR snapshots', async () => {
-  const routes = { '/': 'Overview', '/watchlist': 'Watchlist', '/holdings': 'Holdings', '/transactions': 'Transactions' }
+  const routes = {
+    '/': 'Overview',
+    '/watchlist': 'Watchlist',
+    '/holdings': 'Holdings',
+    '/transactions': 'Transactions',
+  }
   const filters = ['All', 'ETFs', 'Stocks', 'Crypto']
   const ranges = ['1W', '1M', '3M', '6M', '1Y', 'ALL']
   const selections = [[], ['AAPL'], ['BTC', 'ETH'], ['META', 'NVDA', 'VOO']]
@@ -680,24 +740,34 @@ test('all route, range, filter and masking combinations isolate concurrent SSR s
   for (const [i, range] of ranges.entries()) {
     for (const [j, filter] of filters.entries()) {
       // Interleave private and visible pages and vary the selection between requests.
-      const views = Object.entries(routes).flatMap(([route, page], k) => [false, true].map(hidden => ({
-        route, page, hidden, compared: selections[(i + j + k + Number(hidden)) % selections.length],
-      })))
-      await Promise.all(views.map(async ({ route, page, hidden, compared }) => {
-        const query = new URLSearchParams({ range, filter })
-        if (hidden) query.set('hidden', '1')
-        if (compared.length) query.set('compare', compared.join(','))
-        const response = await fetch(origin + route + '?' + query)
-        assert.equal(response.status, 200)
-        assert.equal(response.headers.get('cache-control'), 'no-store')
-        const state = await checkHTML(await response.text())
-        assert.deepEqual([state.page, state.selectedRange, state.filter, state.hidden, state.compared],
-          [page, range, filter, hidden, compared])
-        assert.equal(state.trend?.range, page === 'Overview' ? range : undefined)
-        comparisons++
-      }))
+      const views = Object.entries(routes).flatMap(([route, page], k) =>
+        [false, true].map(hidden => ({
+          route,
+          page,
+          hidden,
+          compared: selections[(i + j + k + Number(hidden)) % selections.length],
+        })),
+      )
+      await Promise.all(
+        views.map(async ({ route, page, hidden, compared }) => {
+          const query = new URLSearchParams({ range, filter })
+          if (hidden) query.set('hidden', '1')
+          if (compared.length) query.set('compare', compared.join(','))
+          const response = await fetch(origin + route + '?' + query)
+          assert.equal(response.status, 200)
+          assert.equal(response.headers.get('cache-control'), 'no-store')
+          const state = await checkHTML(await response.text())
+          assert.deepEqual(
+            [state.page, state.selectedRange, state.filter, state.hidden, state.compared],
+            [page, range, filter, hidden, compared],
+          )
+          assert.equal(state.trend?.range, page === 'Overview' ? range : undefined)
+          comparisons++
+        }),
+      )
     }
   }
+
   assert.equal(comparisons, 192)
 })
 
@@ -839,9 +909,11 @@ for (const failure of ['503', 'deadline']) {
       if (failure === '503') res.writeHead(503).end('private upstream error')
       return true
     })
-    await page.addInitScript(() => document.addEventListener('readystatechange', () => {
-      if (document.readyState === 'interactive') window.initialWeek = document.querySelector('.weekly-context strong')
-    }))
+    await page.addInitScript(() =>
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState === 'interactive') window.initialWeek = document.querySelector('.weekly-context strong')
+      }),
+    )
     const response = await page.goto(url + '/holdings?compare=AAPL')
     assert.equal(response.status(), 200)
     const html = await response.text()

@@ -7,7 +7,7 @@ function component(name, markup, extra = '') {
     import { ${name} } from 'vuetify/components'
     const emit = defineEmits<{ open: [] }>()
   </script><template><section>${markup}</section></template>${extra}`
-  return compile({packageName: 'main', components: { Demo: { filename: 'Demo.go.vue', source } }})
+  return compile({ packageName: 'main', components: { Demo: { filename: 'Demo.go.vue', source } } })
 }
 
 test('a named Vuetify component uses the paired Go renderer and drops client listeners', () => {
@@ -30,12 +30,19 @@ for (const [name, markup, failure] of [
 }
 
 test('a root VCard requires opting out of implicit attribute inheritance', () => {
-  const card = options => compile({ packageName: 'main', components: {
-    Demo: { filename: 'Demo.go.vue', source: `<script setup lang="ts">
+  const card = options =>
+    compile({
+      packageName: 'main',
+      components: {
+        Demo: {
+          filename: 'Demo.go.vue',
+          source: `<script setup lang="ts">
       import { VCard } from 'vuetify/components'
       ${options}
-    </script><template><VCard variant="flat" class="ledger">Card</VCard></template>` },
-  } })
+    </script><template><VCard variant="flat" class="ledger">Card</VCard></template>`,
+        },
+      },
+    })
   assert.throws(() => card(''), /explicit props/)
   assert.match(card('defineOptions({ inheritAttrs: false })'), /vuetify.VCard\(out, "flat"/)
 })

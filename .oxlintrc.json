@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["unicorn", "typescript", "oxc", "vue"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "typescript/consistent-type-definitions": ["error", "type"]
+  },
+  "overrides": [
+    {
+      "files": ["packages/compiler-vue/**/*.mjs"],
+      "rules": {
+        "vue/prefer-import-from-vue": "off"
+      }
+    }
+  ]
+}

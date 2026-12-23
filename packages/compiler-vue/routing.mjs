@@ -22,7 +22,9 @@ export function routing(root, collect) {
 
 export async function scanPages({ root, check = false }) {
   let pages
-  const options = routing(root, result => { pages = result })
+  const options = routing(root, result => {
+    pages = result
+  })
   if (check) options.dts = false
   await createRoutesContext(resolveOptions(options)).scanPages(false)
   return pages

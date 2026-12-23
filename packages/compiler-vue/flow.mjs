@@ -35,6 +35,7 @@ export function predicate(value) {
   if (isOptional(type) && (isRecord(type) || isArray(baseType(type)))) {
     return presence(value, true)
   }
+
   expect(value, 'bool')
   return value
 }

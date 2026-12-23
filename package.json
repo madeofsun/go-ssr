@@ -6,6 +6,10 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt --write",
+    "fmt:check": "oxfmt --check",
     "generate": "node apps/playground/platform/generate.mjs",
     "check:generated": "node apps/playground/platform/generate.mjs --check",
     "build": "npm --prefix apps/playground run build",
@@ -31,6 +35,8 @@
     "preview:portfolio": "./dist/portfolio-service"
   },
   "devDependencies": {
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
     "playwright": "^1.56.1"
   }
 }

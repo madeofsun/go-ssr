@@ -19,12 +19,25 @@ function location(route) {
   const { name, path, fullPath, params, query } = route
   // Go's RawQuery omits a bare trailing '?'. Keep empty required
   // catch-all parameters distinct from absent optional parameters.
-  return { name, path, fullPath: fullPath === path + '?' ? path : fullPath, params: values(params), query: values(query) }
+  return {
+    name,
+    path,
+    fullPath: fullPath === path + '?' ? path : fullPath,
+    params: values(params),
+    query: values(query),
+  }
 }
 
 function checkTarget(path) {
-  if (!path.startsWith('/') || path.startsWith('//') || /[\\#]|[^\x21-\x7e]/.test(path) ||
-      path.split('?')[0].split('/').some(part => ['.', '..'].includes(decodeURIComponent(part)))) {
+  if (
+    !path.startsWith('/') ||
+    path.startsWith('//') ||
+    /[\\#]|[^\x21-\x7e]/.test(path) ||
+    path
+      .split('?')[0]
+      .split('/')
+      .some(part => ['.', '..'].includes(decodeURIComponent(part)))
+  ) {
     throw new Error('Invalid internal redirect')
   }
 }
@@ -34,15 +47,18 @@ function checkTarget(path) {
 export function createNavigationGuard({ app, globals, resolve, signal }) {
   const chains = new WeakMap()
   let pending
+
   return async (to, from) => {
     pending?.cancel()
-    const ctx = pending = Routine.createContext({ signal, app })
+    const ctx = (pending = Routine.createContext({ signal, app }))
+
     try {
       const first = to.redirectedFrom ?? to
       const seen = chains.get(first) ?? new Set()
       const target = location(to)
       if (seen.has(target.fullPath) || seen.size > 10) throw new Error('Redirect loop or too many redirects')
       seen.add(target.fullPath)
+
       const previous = from.matched.length ? location(from) : undefined
       // Merged to.meta would discard a parent layout's middleware.
       const rules = new Set([...globals, ...to.matched.flatMap(record => record.meta.middleware ?? [])])
@@ -50,6 +66,7 @@ export function createNavigationGuard({ app, globals, resolve, signal }) {
         const result = await Routine.run(ctx, rule, target, previous)
         if (result === undefined || result === true) continue
         if (result === false) return false
+
         if (typeof result === 'string') checkTarget(result)
         const dest = resolve(result)
         checkTarget(dest.fullPath)

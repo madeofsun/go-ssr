@@ -11,18 +11,26 @@ async function bundle(t, side, files) {
   // Keep the temporary Vite app under the playground so its Vue runtime resolves.
   const root = mkdtempSync(join(import.meta.dirname, '.vue-boundary-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
+
   for (const [file, source] of Object.entries(files)) {
     const target = join(root, 'src', file)
     mkdirSync(dirname(target), { recursive: true })
     writeFileSync(target, source)
   }
+
   const entry = join(root, 'src', 'entry-' + side + '.ts')
   const boundaries = vueGoBoundaries()
   const result = await build({
-    configFile: false, root, logLevel: 'silent',
+    configFile: false,
+    root,
+    logLevel: 'silent',
     plugins: [boundaries, vue({ features: { componentIdGenerator: boundaries.api.componentIdGenerator } })],
-    build: { ssr: side === 'server' ? entry : false, write: false, minify: false,
-      rolldownOptions: { input: entry, preserveEntrySignatures: 'strict' } },
+    build: {
+      ssr: side === 'server' ? entry : false,
+      write: false,
+      minify: false,
+      rolldownOptions: { input: entry, preserveEntrySignatures: 'strict' },
+    },
   })
   return result.output.map(chunk => chunk.code).join('\n')
 }
@@ -57,12 +65,20 @@ test('SSR drops the local widget before resolving its import and keeps the fallb
   const code = await bundle(t, 'server', inputs)
   assert.match(code, /server-placeholder/)
   assert.doesNotMatch(code, /Missing\.go|client-marker/)
-  await assert.rejects(bundle(t, 'server', {
-    ...inputs, 'Page.go.vue': page.replace('<p>server-placeholder</p>', '<Editor/>'),
-  }), /Missing\.go\.vue/)
-  await assert.rejects(bundle(t, 'server', {
-    ...inputs, 'Page.go.vue': page.replace('Missing.go.vue', 'Missing.client.vue'),
-  }), /ClientOnly/)
+  await assert.rejects(
+    bundle(t, 'server', {
+      ...inputs,
+      'Page.go.vue': page.replace('<p>server-placeholder</p>', '<Editor/>'),
+    }),
+    /Missing\.go\.vue/,
+  )
+  await assert.rejects(
+    bundle(t, 'server', {
+      ...inputs,
+      'Page.go.vue': page.replace('Missing.go.vue', 'Missing.client.vue'),
+    }),
+    /ClientOnly/,
+  )
 })
 
 test('plain Vue components and their nested dependencies stay in the ClientOnly subtree', async t => {
@@ -93,62 +109,92 @@ test('plain Vue components and their nested dependencies stay in the ClientOnly 
   const client = await bundle(t, 'client', widgets)
   assert.match(client, /browser-toolbar/)
   assert.match(client, /browser-label/)
-  await assert.rejects(bundle(t, 'client', { ...widgets,
-    'Toolbar.vue': `<script setup>const emit$ = defineEmits(['save'])</script><template><button/></template>`,
-  }), /Toolbar\.vue:\d+:\d+: defineEmits requires a separate const emit/)
-  await assert.rejects(bundle(t, 'client', { ...widgets,
-    'Toolbar.vue': `<template><button @click="$emit('save')"/></template>`,
-  }), /Toolbar\.vue:\d+:\d+: \$emit is forbidden/)
-  await assert.rejects(bundle(t, 'client', { ...widgets,
-    'Editor.vue': `<script setup>import './private.server'</script><template><main/></template>`,
-  }), /client code cannot import server-only/)
+  await assert.rejects(
+    bundle(t, 'client', {
+      ...widgets,
+      'Toolbar.vue': `<script setup>const emit$ = defineEmits(['save'])</script><template><button/></template>`,
+    }),
+    /Toolbar\.vue:\d+:\d+: defineEmits requires a separate const emit/,
+  )
+  await assert.rejects(
+    bundle(t, 'client', { ...widgets, 'Toolbar.vue': `<template><button @click="$emit('save')"/></template>` }),
+    /Toolbar\.vue:\d+:\d+: \$emit is forbidden/,
+  )
+  await assert.rejects(
+    bundle(t, 'client', {
+      ...widgets,
+      'Editor.vue': `<script setup>import './private.server'</script><template><main/></template>`,
+    }),
+    /client code cannot import server-only/,
+  )
+
   for (const side of ['server', 'client']) {
-    await assert.rejects(bundle(t, side, {
-      ...widgets, 'Page.go.vue': sources['Page.go.vue'].replace('<p>server-placeholder</p>', '<TextEditor/>'),
-    }), /ClientOnly default slot/)
+    await assert.rejects(
+      bundle(t, side, {
+        ...widgets,
+        'Page.go.vue': sources['Page.go.vue'].replace('<p>server-placeholder</p>', '<TextEditor/>'),
+      }),
+      /ClientOnly default slot/,
+    )
   }
 })
 
 for (const side of ['server', 'client']) {
   test(`Vite ${side} enforces emit before stripping shared event handlers`, async t => {
-    const buildPage = source => bundle(t, side, {
-      [`entry-${side}.ts`]: "export { default } from './Page.go.vue'",
-      'Page.go.vue': source,
-    })
-    await assert.rejects(buildPage(`<script setup lang="ts">function save() { $clientOnly() }</script>
-      <template><button @click="save"/></template>`), /requires one inline function/)
+    const buildPage = source =>
+      bundle(t, side, {
+        [`entry-${side}.ts`]: "export { default } from './Page.go.vue'",
+        'Page.go.vue': source,
+      })
+    await assert.rejects(
+      buildPage(`<script setup lang="ts">function save() { $clientOnly() }</script>
+      <template><button @click="save"/></template>`),
+      /requires one inline function/,
+    )
     const bare = '<script setup lang="ts">defineEmits<{ save: [] }>()</script><template><p/></template>'
     await assert.rejects(buildPage(bare), /defineEmits requires a top-level const emit/)
     await assert.rejects(buildPage(`<template><button @click="$emit('save')"/></template>`), /\$emit is forbidden/)
   })
 
   test(`Vite ${side} rejects a renamed client function used in shared markup`, async t => {
-    await assert.rejects(bundle(t, side, {
-      [`entry-${side}.ts`]: "export { default } from './Page.go.vue'",
-      'Page.go.vue': `<script setup lang="ts">import { read as title } from './utils/read.go'</script>
+    await assert.rejects(
+      bundle(t, side, {
+        [`entry-${side}.ts`]: "export { default } from './Page.go.vue'",
+        'Page.go.vue': `<script setup lang="ts">import { read as title } from './utils/read.go'</script>
         <template><p>{{ title() }}</p></template>`,
-      'utils/read.go.ts': `export const read = $clientOnly(() => document.title)`,
-    }), /Page\.go\.vue:\d+:\d+: Browser-only binding title.*template → title/)
+        'utils/read.go.ts': `export const read = $clientOnly(() => document.title)`,
+      }),
+      /Page\.go\.vue:\d+:\d+: Browser-only binding title.*template → title/,
+    )
   })
 
   for (const filename of ['Plain.vue', 'Widget.client.vue', 'Container.server.vue']) {
     test(`Vite ${side} rejects ${filename} even from a platform entry`, async t => {
-      await assert.rejects(bundle(t, side, {
-        [`entry-${side}.ts`]: `export { default } from './${filename}'`,
-        [filename]: '<template><p/></template>',
-      }), /ClientOnly/)
+      await assert.rejects(
+        bundle(t, side, {
+          [`entry-${side}.ts`]: `export { default } from './${filename}'`,
+          [filename]: '<template><p/></template>',
+        }),
+        /ClientOnly/,
+      )
     })
   }
 }
 
 test('type-only and browser-only imports cannot bypass ClientOnly', async t => {
-  await assert.rejects(bundle(t, 'client', {
-    'entry-client.ts': "import type Widget from './Widget.vue'",
-  }), /ClientOnly/)
-  await assert.rejects(bundle(t, 'client', {
-    'entry-client.ts': "export { load } from './load.go'",
-    'load.go.ts': "export const load = $clientOnly(async () => { return await import('./Widget.vue?raw') })",
-  }), /ClientOnly/)
+  await assert.rejects(
+    bundle(t, 'client', {
+      'entry-client.ts': "import type Widget from './Widget.vue'",
+    }),
+    /ClientOnly/,
+  )
+  await assert.rejects(
+    bundle(t, 'client', {
+      'entry-client.ts': "export { load } from './load.go'",
+      'load.go.ts': "export const load = $clientOnly(async () => { return await import('./Widget.vue?raw') })",
+    }),
+    /ClientOnly/,
+  )
 })
 
 test('only the browser resolves event and lifecycle dependencies in mixed Vue and TS sources', async t => {
@@ -175,7 +221,8 @@ test('only the browser resolves event and lifecycle dependencies in mixed Vue an
   assert.match(server, /double\(/)
   assert.match(server, /emits: \["changed"\]/)
   assert.doesNotMatch(server, /increment|save-marker|report\.client|store\.client|window\.name/)
-  const client = await bundle(t, 'client', { ...sources,
+  const client = await bundle(t, 'client', {
+    ...sources,
     'store.client.ts': 'export default (key, n) => localStorage.setItem(key, String(n))',
     'report.client.ts': "export function report(name) { console.log('mounted-marker', name) }",
   })
@@ -184,14 +231,16 @@ test('only the browser resolves event and lifecycle dependencies in mixed Vue an
   assert.match(client, /mounted-marker/)
   assert.match(client, /increment/)
   const go = compile({
-    packageName: 'demo', components: { Page: { filename: 'Page.go.vue', source: sources['Page.go.vue'] } },
+    packageName: 'demo',
+    components: { Page: { filename: 'Page.go.vue', source: sources['Page.go.vue'] } },
     modules: { 'numbers.go.ts': sources['numbers.go.ts'] },
   })
   assert.doesNotMatch(go, /increment|save-marker|report|store\.client/)
 })
 
 test('ordinary shared TS can use JS libraries and Vite syntax without a Go pairing', async t => {
-  const code = await bundle(t, 'client', { ...files,
+  const code = await bundle(t, 'client', {
+    ...files,
     'common.ts': "import type { Data } from 'js-library'; console.log(import.meta.glob('./plain.ts'))",
     'plain.ts': "export class Title { value = 'ordinary'.toUpperCase() }; export const title = new Title()",
   })
@@ -205,12 +254,13 @@ for (const [source, error] of [
   ["import type { Data } from './common'", /must use a \*\.go\.ts/],
   ["import './private.server'", /shared code cannot import server-only/],
   ["import.meta.glob('./*.ts')", /explicit imports/],
-  ["export const load = (p: string) => import(p)", /literal module path/],
+  ['export const load = (p: string) => import(p)', /literal module path/],
 ]) {
   test(`native TS rejects ${source} in Vite`, async t => {
-    await assert.rejects(bundle(t, 'client', { ...files,
-      'entry-client.ts': "import './shared.go'", 'shared.go.ts': source,
-    }), error)
+    await assert.rejects(
+      bundle(t, 'client', { ...files, 'entry-client.ts': "import './shared.go'", 'shared.go.ts': source }),
+      error,
+    )
   })
 }
 
@@ -234,9 +284,9 @@ const timers = readFileSync(new URL('../../../tests/fixtures/timers.go.ts', impo
 test('a mutable helper parameter can alias a readonly property accepted by TypeScript', async t => {
   const { default: ts } = await import('typescript')
   const source = `import { Routine } from '@vue-go/runtime/async'
-interface Row { readonly title: string }
-interface MutableRow { title: string }
-interface Data { readonly row: Row }
+type Row = { readonly title: string }
+type MutableRow = { title: string }
+type Data = { readonly row: Row }
 function rename(row: MutableRow): string {
   row.title = "new"
   return row.title
@@ -252,16 +302,29 @@ export async function inspect(data: Data) {
   const file = join(dir, 'shared.go.ts')
   writeFileSync(file, source)
   const program = ts.createProgram([file], {
-    strict: true, noEmit: true, skipLibCheck: true, types: [],
-    module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ES2022,
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    types: [],
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    target: ts.ScriptTarget.ES2022,
   })
-  assert.deepEqual(ts.getPreEmitDiagnostics(program).map(d => d.messageText), [])
+  assert.deepEqual(
+    ts.getPreEmitDiagnostics(program).map(d => d.messageText),
+    [],
+  )
   const error = /shared\.go\.ts:6:3: Shared data is read-only/
   assert.throws(() => compile({ packageName: 'demo', modules: { 'shared.go.ts': source } }), error)
+
   for (const side of ['client', 'server']) {
-    await assert.rejects(bundle(t, side, {
-      [`entry-${side}.ts`]: "import './shared.go'", 'shared.go.ts': source,
-    }), error)
+    await assert.rejects(
+      bundle(t, side, {
+        [`entry-${side}.ts`]: "import './shared.go'",
+        'shared.go.ts': source,
+      }),
+      error,
+    )
   }
 })
 
@@ -288,20 +351,32 @@ test('$clientOnly preserves parameter and return types and never runs a handler 
   const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
   t.after(() => rmSync(dir, { force: true, recursive: true }))
   const file = join(dir, 'handlers.go.ts')
-  writeFileSync(file, '/// <reference types="@vue-go/runtime/macros" />\n' + handlers + `
+  writeFileSync(
+    file,
+    '/// <reference types="@vue-go/runtime/macros" />\n' +
+      handlers +
+      `
     const total: number = increment(2).total
     const text: Promise<string> = label('total')
     // @ts-expect-error the parameter must remain numeric
     increment('2')
     // @ts-expect-error the callback result must retain its shape
     const wrong: string = increment(1).total
-  `)
+  `,
+  )
   const { default: ts } = await import('typescript')
   const program = ts.createProgram([file], {
-    strict: true, noEmit: true, types: [],
-    module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ES2022,
+    strict: true,
+    noEmit: true,
+    types: [],
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    target: ts.ScriptTarget.ES2022,
   })
-  assert.deepEqual(ts.getPreEmitDiagnostics(program).map(d => d.messageText), [])
+  assert.deepEqual(
+    ts.getPreEmitDiagnostics(program).map(d => d.messageText),
+    [],
+  )
   const { read, increment, label } = await buildLoaders(t, 'client', handlers)
   assert.equal(read(), 0)
   assert.deepEqual(increment(3), { total: 3 })
@@ -314,9 +389,13 @@ test('$clientOnly preserves parameter and return types and never runs a handler 
 
 for (const side of ['client', 'server']) {
   test(`Vite ${side} preserves loader transforms alongside a browser-only export`, async t => {
-    const { Routine, check, refresh } = await buildLoaders(t, side, `
+    const { Routine, check, refresh } = await buildLoaders(
+      t,
+      side,
+      `
       export const refresh = $clientOnly(async () => { return await Promise.resolve('refreshed') })
-      ${sequential}`)
+      ${sequential}`,
+    )
     assert.equal(await Routine.run(Routine.createContext(), check), false)
     if (side === 'client') assert.equal(await refresh(), 'refreshed')
     else assert.equal(refresh, undefined)
@@ -343,7 +422,10 @@ for (const side of ['client', 'server']) {
     const b = Routine.createContext()
     const first = Routine.run(a, resolveName, 'slow')
     await started.promise
-    assert.deepEqual(calls.map(c => c.key), ['slow'])
+    assert.deepEqual(
+      calls.map(c => c.key),
+      ['slow'],
+    )
     assert.equal(await Routine.run(b, resolveName, 'fast'), 'fast+:fast++')
     assert.notEqual(calls[0].signal, calls[1].signal)
     assert.equal(calls[1].signal, calls[2].signal)
@@ -359,9 +441,15 @@ for (const side of ['client', 'server']) {
     b.cancel()
     await assert.rejects(Routine.run(b, resolveName, 'never'), { name: 'AbortError' })
     await assert.rejects(resolveName('direct'), /Routine.run/)
-    await assert.rejects(Routine.run(a, async () => true), /compiled/)
+    await assert.rejects(
+      Routine.run(a, async () => true),
+      /compiled/,
+    )
     assert.throws(() => Routine.CTX(), /compiled shared loader/)
-    assert.deepEqual(calls.map(c => c.key), ['slow', 'fast', 'fast+', 'warm', 'fail'])
+    assert.deepEqual(
+      calls.map(c => c.key),
+      ['slow', 'fast', 'fast+', 'warm', 'fail'],
+    )
   })
 
   test(`Vite ${side} preserves recovery, rethrow and cancellation at the loader boundary`, async t => {
@@ -523,7 +611,11 @@ for (const side of ['client', 'server']) {
     const group = Routine.run(root, groupDeadline)
     t.mock.timers.tick(10)
     await assert.rejects(group, { name: 'TimeoutError' })
-    for (const [ms, expected] of [[10, 'main:fallback'], [75, 'main:extra']]) {
+
+    for (const [ms, expected] of [
+      [10, 'main:fallback'],
+      [75, 'main:extra'],
+    ]) {
       const pending = Routine.run(root, partial, ms)
       const first = Math.min(ms, 50)
       t.mock.timers.tick(first)
@@ -547,10 +639,13 @@ for (const side of ['client', 'server']) {
   })
 
   test(`Vite ${side} rejects an unawaited call before bundling`, async t => {
-    await assert.rejects(bundle(t, side, {
-      [`entry-${side}.ts`]: "import './load.go'",
-      'load.go.ts': sequential.replace('await read(key)', 'read(key)'),
-    }), /Immediately await read/)
+    await assert.rejects(
+      bundle(t, side, {
+        [`entry-${side}.ts`]: "import './load.go'",
+        'load.go.ts': sequential.replace('await read(key)', 'read(key)'),
+      }),
+      /Immediately await read/,
+    )
   })
 }
 
@@ -568,31 +663,54 @@ test('Pinia actions and their dependencies only reach the browser bundle', async
   const server = await bundle(t, 'server', { ...files, 'entry-server.ts': entry })
   assert.match(server, /defineStore/)
   assert.doesNotMatch(server, /add|track|events\.client/)
-  const client = await bundle(t, 'client', { ...files, 'entry-client.ts': entry,
+  const client = await bundle(t, 'client', {
+    ...files,
+    'entry-client.ts': entry,
     'events.client.ts': "export function track(n: number) { console.log('track-event', n) }",
   })
   assert.doesNotMatch(client, /\$clientOnly/)
   assert.match(client, /track-event/)
+
   for (const side of ['server', 'client']) {
-    await assert.rejects(bundle(t, side, {
-      [`entry-${side}.ts`]: "import './demo.go'", 'demo.go.ts': store,
-    }), /src\/stores/)
-    await assert.rejects(bundle(t, side, {
-      [`entry-${side}.ts`]: entry,
-      'stores/demo.go.ts': `import { defineStore } from 'pinia'
+    await assert.rejects(
+      bundle(t, side, {
+        [`entry-${side}.ts`]: "import './demo.go'",
+        'demo.go.ts': store,
+      }),
+      /src\/stores/,
+    )
+    await assert.rejects(
+      bundle(t, side, {
+        [`entry-${side}.ts`]: entry,
+        'stores/demo.go.ts': `import { defineStore } from 'pinia'
         export const useDemoStore = defineStore('demo', { state: () => ({ n: 1 }) })`,
-    }), /Only Pinia Setup Stores/)
-    await assert.rejects(bundle(t, side, {
-      [`entry-${side}.ts`]: entry, 'stores/demo.go.ts': store.replace('ref(1)', 'ref(add())'),
-    }), /Browser-only action add/)
-    const duplicate = "import { defineStore } from 'pinia'; import { ref } from 'vue'; export const useOther = defineStore('demo', () => { const n = ref(0); return { n } })"
-    await assert.rejects(bundle(t, side, {
-      [`entry-${side}.ts`]: "import './stores/first.go'; import './stores/second.go'",
-      'stores/first.go.ts': duplicate, 'stores/second.go.ts': duplicate,
-    }), /Duplicate Pinia store ID demo/)
-    await assert.rejects(bundle(t, side, {
-      [`entry-${side}.ts`]: entry, 'stores/demo.go.ts': store.replace('$clientOnly(() => { n.value++; track(n.value) })', '() => n.value++'),
-    }), /Wrap browser actions/)
+      }),
+      /Only Pinia Setup Stores/,
+    )
+    await assert.rejects(
+      bundle(t, side, {
+        [`entry-${side}.ts`]: entry,
+        'stores/demo.go.ts': store.replace('ref(1)', 'ref(add())'),
+      }),
+      /Browser-only action add/,
+    )
+    const duplicate =
+      "import { defineStore } from 'pinia'; import { ref } from 'vue'; export const useOther = defineStore('demo', () => { const n = ref(0); return { n } })"
+    await assert.rejects(
+      bundle(t, side, {
+        [`entry-${side}.ts`]: "import './stores/first.go'; import './stores/second.go'",
+        'stores/first.go.ts': duplicate,
+        'stores/second.go.ts': duplicate,
+      }),
+      /Duplicate Pinia store ID demo/,
+    )
+    await assert.rejects(
+      bundle(t, side, {
+        [`entry-${side}.ts`]: entry,
+        'stores/demo.go.ts': store.replace('$clientOnly(() => { n.value++; track(n.value) })', '() => n.value++'),
+      }),
+      /Wrap browser actions/,
+    )
   }
 })
 

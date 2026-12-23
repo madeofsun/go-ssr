@@ -6,8 +6,17 @@ import { bindStore, compileStore, storeRefs } from './pinia.mjs'
 import { member } from './flow.mjs'
 import { union, isLiteral, isOptional } from './types.mjs'
 import { sourceFile } from './spread.mjs'
-import { recordCode } from './records.mjs'
-import { asyncModule, boundaryGraph, checkSource, clientOnly, dataModule, formatModule, routerModule, vuetifyModule } from './boundaries.mjs'
+import { isRecordDeclaration, recordCode } from './records.mjs'
+import {
+  asyncModule,
+  boundaryGraph,
+  checkSource,
+  clientOnly,
+  dataModule,
+  formatModule,
+  routerModule,
+  vuetifyModule,
+} from './boundaries.mjs'
 import { compileLoader, compileMiddleware, loaderEdits } from './loaders.mjs'
 import { variants } from './vuetify.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
@@ -18,19 +27,30 @@ function check(condition, message, node) {
 }
 
 function script(source, start) {
-  const { program } = babelParse(source, { sourceType: 'module', plugins: ['typescript'],
-    startLine: start?.line ?? 1, startColumn: (start?.column ?? 1) - 1, startIndex: start?.offset ?? 0 })
+  const { program } = babelParse(source, {
+    sourceType: 'module',
+    plugins: ['typescript'],
+    startLine: start?.line ?? 1,
+    startColumn: (start?.column ?? 1) - 1,
+    startIndex: start?.offset ?? 0,
+  })
   return program.body.filter(node => node.type !== 'EmptyStatement')
 }
 
 function typeOf(node, types) {
   switch (node?.type) {
-    case 'TSStringKeyword': return 'string'
-    case 'TSBooleanKeyword': return 'bool'
-    case 'TSNumberKeyword': return 'float64'
-    case 'TSNullKeyword': return 'null'
-    case 'TSUndefinedKeyword': return 'undefined'
-    case 'TSUnionType': return union(node.types.map(t => typeOf(t, types)))
+    case 'TSStringKeyword':
+      return 'string'
+    case 'TSBooleanKeyword':
+      return 'bool'
+    case 'TSNumberKeyword':
+      return 'float64'
+    case 'TSNullKeyword':
+      return 'null'
+    case 'TSUndefinedKeyword':
+      return 'undefined'
+    case 'TSUnionType':
+      return union(node.types.map(t => typeOf(t, types)))
     case 'TSTypeReference':
       if (types.has(node.typeName.name) && !node.typeParameters) return types.get(node.typeName.name)
       break
@@ -39,7 +59,10 @@ function typeOf(node, types) {
       break
     case 'TSArrayType': {
       const element = typeOf(node.elementType, types)
-      check(!isOptional(element) && (element.startsWith('*') || ['bool', 'float64', 'string'].includes(element)), 'Expected a scalar or record array')
+      check(
+        !isOptional(element) && (element.startsWith('*') || ['bool', 'float64', 'string'].includes(element)),
+        'Expected a scalar or record array',
+      )
       return '[]' + element.replace(/^\*/, '')
     }
   }
@@ -51,24 +74,37 @@ function record(name, members, env) {
   const fields = Object.create(null)
   const schema = Object.create(null)
   check(!models.has('*' + name), `Duplicate record ${name}`)
+
   for (const prop of members) {
-    check(prop.type !== 'TSIndexSignature', 'Dynamic index signatures are unsupported. Declare each field explicitly', prop)
-    check(prop.type === 'TSPropertySignature' && !prop.computed && prop.key.type === 'Identifier',
-      'Only named data properties are supported')
+    check(
+      prop.type !== 'TSIndexSignature',
+      'Dynamic index signatures are unsupported. Declare each field explicitly',
+      prop,
+    )
+    check(
+      prop.type === 'TSPropertySignature' && !prop.computed && prop.key.type === 'Identifier',
+      'Only named data properties are supported',
+    )
+
     const key = prop.key.name
     const type = typeOf(prop.typeAnnotation?.typeAnnotation, types)
     fields[key] = prop.optional ? union([type, 'undefined']) : type
     schema[key] = { field: field(key), type: fields[key] }
   }
+
   models.set('*' + name, fields)
   declarations.push(recordCode(name, schema, env.imports))
   return '*' + name
 }
 
-function readInterface(node, env, prefix) {
-  check(!node.extends && !node.typeParameters, 'Interface inheritance and generics are unsupported')
+function readRecord(node, env, prefix) {
+  check(!node.extends && !node.typeParameters, 'Record inheritance and generics are unsupported', node)
+  const alias = node.type === 'TSTypeAliasDeclaration'
+  check(!alias || node.typeAnnotation.type === 'TSTypeLiteral', 'Use an object type literal for a shared record', node)
+
   const name = node.id.name
-  const type = record(prefix + field(name), node.body.body, env)
+  const members = alias ? node.typeAnnotation.members : node.body.body
+  const type = record(prefix + field(name), members, env)
   env.types.set(name, type)
   return type
 }
@@ -76,12 +112,17 @@ function readInterface(node, env, prefix) {
 function singleReturn(statements) {
   const [ret, extra] = statements
   if (ret?.type === 'IfStatement' && !ret.alternate && statements.length === 2) {
-    const yes = ret.consequent.type === 'BlockStatement' && ret.consequent.body.length === 1
-      ? ret.consequent.body[0] : ret.consequent
-    check(yes.type === 'ReturnStatement' && yes.argument && extra.type === 'ReturnStatement' && extra.argument,
-      'Expected an early return followed by a return')
+    const yes =
+      ret.consequent.type === 'BlockStatement' && ret.consequent.body.length === 1
+        ? ret.consequent.body[0]
+        : ret.consequent
+    check(
+      yes.type === 'ReturnStatement' && yes.argument && extra.type === 'ReturnStatement' && extra.argument,
+      'Expected an early return followed by a return',
+    )
     return { type: 'ConditionalExpression', test: ret.test, consequent: yes.argument, alternate: extra.argument }
   }
+
   check(!extra && ret?.type === 'ReturnStatement' && ret.argument, 'Expected one pure return expression')
   return ret.argument
 }
@@ -104,8 +145,10 @@ function functionResult(fn, env, scope, declared) {
   for (const statement of statements) {
     if (statement.type !== 'VariableDeclaration') break
     const [decl] = statement.declarations
-    check(statement.kind === 'const' && statement.declarations.length === 1 &&
-      decl.id.type === 'Identifier' && decl.init, 'Expected one local const binding')
+    check(
+      statement.kind === 'const' && statement.declarations.length === 1 && decl.id.type === 'Identifier' && decl.init,
+      'Expected one local const binding',
+    )
     const annotation = decl.id.typeAnnotation?.typeAnnotation
     const explicit = annotation && typeOf(annotation, env.types)
     const value = initializer(decl.init, explicit, env, scope)
@@ -115,9 +158,10 @@ function functionResult(fn, env, scope, declared) {
     scope.set(decl.id.name, binding)
     locals.push({ binding, rhs: expect(value, type) })
   }
+
   const result = initializer(singleReturn(statements.slice(locals.length)), declared, env, scope)
   if (!locals.length) return result
-  const lines = locals.map(({ binding, rhs }) => binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`)
+  const lines = locals.map(({ binding, rhs }) => (binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`))
   const branches = [...lines, resultBody(result)].join('\n')
   return { type: result.type, branches, code: `func() ${goType(result.type)} {\n${branches}\n}()` }
 }
@@ -164,14 +208,26 @@ function importFormats(node, env) {
 function declareQuery(variable, env) {
   const { id, init } = variable
   const types = init.typeParameters?.params ?? []
-  check(id.type === 'Identifier' && !id.typeAnnotation && types.length === 2 &&
-    types.every(t => t.type === 'TSTypeReference'), 'Expected defineQuery<Input, Output> with two named records')
+  check(
+    id.type === 'Identifier' &&
+      !id.typeAnnotation &&
+      types.length === 2 &&
+      types.every(t => t.type === 'TSTypeReference'),
+    'Expected defineQuery<Input, Output> with two named records',
+  )
   const [input, output] = types.map(t => typeOf(t, env.types))
   const params = Object.entries(env.models.get(input))
-  check(params.every(([, type]) => type === 'string'), 'Query parameters must be required strings')
+  check(
+    params.every(([, type]) => type === 'string'),
+    'Query parameters must be required strings',
+  )
   const [route] = init.arguments
-  check(init.arguments.length === 1 && route.type === 'StringLiteral' &&
-    /^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(route.value), 'Expected a literal local /api/ path')
+  check(
+    init.arguments.length === 1 &&
+      route.type === 'StringLiteral' &&
+      /^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(route.value),
+    'Expected a literal local /api/ path',
+  )
   const name = field(id.name)
   env.scope.set(id.name, { type: 'async', query: true, code: name, params: [input], result: output })
   for (const symbol of [name, name + 'Path']) {
@@ -193,99 +249,153 @@ function sharedModule(filename, source, common) {
   const exports = new Map()
   const middleware = filename.startsWith('src/middleware/')
   let defineMiddleware, compiled
+
   for (const node of script(source)) {
-    diagnose(filename, source, () => {
-      if (middleware && node.type === 'ImportDeclaration' && node.source.value === routerModule) {
-        const [spec] = node.specifiers
-        check(node.specifiers.length === 1 && spec.imported?.name === 'defineRouteMiddleware' &&
-          spec.importKind !== 'type' && node.importKind !== 'type', 'Import defineRouteMiddleware directly', node)
-        defineMiddleware = spec.local.name
-        return
-      }
-      if (middleware && node.type === 'ExportDefaultDeclaration') {
-        const call = node.declaration
-        check(defineMiddleware && call.type === 'CallExpression' && call.callee.name === defineMiddleware &&
-          !call.typeParameters && call.arguments.length === 1, 'Export default defineRouteMiddleware(async (to, from) => { ... })', node)
-        const code = middlewareName(filename)
-        check(!env.functions.has(code), 'Conflicting middleware name ' + code, node)
-        env.functions.add(code)
-        compileMiddleware(call.arguments[0], code, env, t => typeOf(t, env.types))
-        compiled = true
-        return
-      }
-      if (node.type === 'ImportDeclaration' && (env.store || (middleware && node.source.value.startsWith('.')))) {
-        if (node.source.value === 'pinia' || node.source.value === 'vue') return
-        if (node.source.value === formatModule) return importFormats(node, env)
-        const target = path.join(path.dirname(filename), node.source.value)
-        const file = target.endsWith('.ts') ? target : target + '.ts'
-        const module = env.modules.get(file) ?? env.dependency?.(file)
-        check(node.specifiers.length, 'Use named imports', node)
-        for (const spec of node.specifiers) {
-          const value = module?.get(spec.imported?.name)
-          const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
-          if (typeOnly && typeof value === 'string') env.types.set(spec.local.name, value)
-          else if (!typeOnly && value?.type === 'async') env.scope.set(spec.local.name, value)
-          else if (middleware && !typeOnly && ['storeFactory', 'function'].includes(value?.type)) env.scope.set(spec.local.name, value)
-          else throw failure(spec, middleware ? 'Import a registered store, shared loader or presentation helper.' :
-            'Import a record with import type or a shared loader for initialize().')
-        }
-        return
-      }
-      if (node.type === 'ImportDeclaration' && node.source.value === asyncModule) {
-        const [spec] = node.specifiers
-        check(node.specifiers.length === 1 && spec.imported?.name === 'Routine' &&
-          spec.importKind !== 'type' && node.importKind !== 'type', 'Expected a named Routine import')
-        env.routine = spec.local.name
-        return
-      }
-      if (node.type === 'ImportDeclaration' && node.source.value === formatModule) return importFormats(node, env)
-      if (node.type === 'ImportDeclaration' && node.source.value === dataModule) {
-        const [spec] = node.specifiers
-        check(node.specifiers.length === 1 && spec.imported?.name === 'defineQuery' &&
-          spec.importKind !== 'type' && node.importKind !== 'type', 'Expected a named defineQuery import')
-        env.query = spec.local.name
-        return
-      }
-      const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node
-      check(decl, 'Expected a local declaration')
-      let value, name
-      if (decl.type === 'TSInterfaceDeclaration') {
-        name = decl.id.name
-        value = readInterface(decl, env, '')
-      } else {
-        const variable = decl.type === 'VariableDeclaration' && decl.kind === 'const' &&
-          decl.declarations.length === 1 && decl.declarations[0]
-        if (env.store && variable) {
-          exports.set(env.store.name, compileStore(env.store, env, typeOf, functionResult))
+    diagnose(
+      filename,
+      source,
+      () => {
+        if (middleware && node.type === 'ImportDeclaration' && node.source.value === routerModule) {
+          const [spec] = node.specifiers
+          check(
+            node.specifiers.length === 1 &&
+              spec.imported?.name === 'defineRouteMiddleware' &&
+              spec.importKind !== 'type' &&
+              node.importKind !== 'type',
+            'Import defineRouteMiddleware directly',
+            node,
+          )
+          defineMiddleware = spec.local.name
           return
         }
-        if (env.query && variable?.init?.type === 'CallExpression' && variable.init.callee.name === env.query) {
-          check(node !== decl, 'Queries must be exported constants')
-          return declareQuery(variable, env)
-        }
-        const arrow = variable && variable.id.type === 'Identifier' && variable.init?.type === 'ArrowFunctionExpression'
-        check(arrow || decl.type === 'FunctionDeclaration', 'Expected an interface, query, presentation function or async loader')
-        name = arrow ? variable.id.name : decl.id.name
-        const fn = arrow ? variable.init : decl
-        const code = (fn.async && node !== decl ? '' : 'shared') + field(name)
-        check(!env.functions.has(code) && !env.models.has('*' + code), `Duplicate shared function ${name}`)
-        env.functions.add(code)
-        if (fn.async) {
-          const loader = compileLoader(decl, fn, name, code, env, t => typeOf(t, env.types))
-          env.scope.set(name, loader)
-          if (node !== decl) exports.set(name, loader)
+
+        if (middleware && node.type === 'ExportDefaultDeclaration') {
+          const call = node.declaration
+          check(
+            defineMiddleware &&
+              call.type === 'CallExpression' &&
+              call.callee.name === defineMiddleware &&
+              !call.typeParameters &&
+              call.arguments.length === 1,
+            'Export default defineRouteMiddleware(async (to, from) => { ... })',
+            node,
+          )
+          const code = middlewareName(filename)
+          check(!env.functions.has(code), 'Conflicting middleware name ' + code, node)
+          env.functions.add(code)
+          compileMiddleware(call.arguments[0], code, env, t => typeOf(t, env.types))
+          compiled = true
           return
         }
-        value = pureFunction(fn, env, code)
-        env.scope.set(name, value)
-        env.declarations.push(`func ${code}${value.signature}`)
-      }
-      if (node !== decl) exports.set(name, value)
-    }, node)
+
+        if (node.type === 'ImportDeclaration' && (env.store || (middleware && node.source.value.startsWith('.')))) {
+          if (node.source.value === 'pinia' || node.source.value === 'vue') return
+          if (node.source.value === formatModule) return importFormats(node, env)
+          const target = path.join(path.dirname(filename), node.source.value)
+          const file = target.endsWith('.ts') ? target : target + '.ts'
+          const module = env.modules.get(file) ?? env.dependency?.(file)
+          check(node.specifiers.length, 'Use named imports', node)
+          for (const spec of node.specifiers) {
+            const value = module?.get(spec.imported?.name)
+            const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
+            if (typeOnly && typeof value === 'string') env.types.set(spec.local.name, value)
+            else if (!typeOnly && value?.type === 'async') env.scope.set(spec.local.name, value)
+            else if (middleware && !typeOnly && ['storeFactory', 'function'].includes(value?.type))
+              env.scope.set(spec.local.name, value)
+            else
+              throw failure(
+                spec,
+                middleware
+                  ? 'Import a registered store, shared loader or presentation helper.'
+                  : 'Import a record with import type or a shared loader for initialize().',
+              )
+          }
+          return
+        }
+
+        if (node.type === 'ImportDeclaration' && node.source.value === asyncModule) {
+          const [spec] = node.specifiers
+          check(
+            node.specifiers.length === 1 &&
+              spec.imported?.name === 'Routine' &&
+              spec.importKind !== 'type' &&
+              node.importKind !== 'type',
+            'Expected a named Routine import',
+          )
+          env.routine = spec.local.name
+          return
+        }
+
+        if (node.type === 'ImportDeclaration' && node.source.value === formatModule) return importFormats(node, env)
+        if (node.type === 'ImportDeclaration' && node.source.value === dataModule) {
+          const [spec] = node.specifiers
+          check(
+            node.specifiers.length === 1 &&
+              spec.imported?.name === 'defineQuery' &&
+              spec.importKind !== 'type' &&
+              node.importKind !== 'type',
+            'Expected a named defineQuery import',
+          )
+          env.query = spec.local.name
+          return
+        }
+
+        const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node
+        check(decl, 'Expected a local declaration')
+        let value, name
+        if (isRecordDeclaration(decl)) {
+          name = decl.id.name
+          value = readRecord(decl, env, '')
+        } else {
+          const variable =
+            decl.type === 'VariableDeclaration' &&
+            decl.kind === 'const' &&
+            decl.declarations.length === 1 &&
+            decl.declarations[0]
+
+          if (env.store && variable) {
+            exports.set(env.store.name, compileStore(env.store, env, typeOf, functionResult))
+            return
+          }
+          if (env.query && variable?.init?.type === 'CallExpression' && variable.init.callee.name === env.query) {
+            check(node !== decl, 'Queries must be exported constants')
+            return declareQuery(variable, env)
+          }
+
+          const arrow =
+            variable && variable.id.type === 'Identifier' && variable.init?.type === 'ArrowFunctionExpression'
+          check(
+            arrow || decl.type === 'FunctionDeclaration',
+            'Expected a record type, query, presentation function or async loader',
+          )
+          name = arrow ? variable.id.name : decl.id.name
+          const fn = arrow ? variable.init : decl
+          const code = (fn.async && node !== decl ? '' : 'shared') + field(name)
+          check(!env.functions.has(code) && !env.models.has('*' + code), `Duplicate shared function ${name}`)
+          env.functions.add(code)
+
+          if (fn.async) {
+            const loader = compileLoader(decl, fn, name, code, env, t => typeOf(t, env.types))
+            env.scope.set(name, loader)
+            if (node !== decl) exports.set(name, loader)
+            return
+          }
+
+          value = pureFunction(fn, env, code)
+          env.scope.set(name, value)
+          env.declarations.push(`func ${code}${value.signature}`)
+        }
+
+        if (node !== decl) exports.set(name, value)
+      },
+      node,
+    )
   }
+
   if (middleware && !compiled) {
     throw new Error(`${filename}: export default defineRouteMiddleware(async (to, from) => { ... })`)
   }
+
   return exports
 }
 
@@ -294,6 +404,7 @@ export function transformLoaders(filename, source, output = source, read, routes
   const records = new Map()
   const modules = new Map()
   const common = { modules, dependency, routes, imports: new Set(), functions: new Set() }
+
   // Vite transforms one module at a time. Resolve the same typed dependencies
   // as the standalone compiler without evaluating the imported JS.
   function dependency(file) {
@@ -305,6 +416,7 @@ export function transformLoaders(filename, source, output = source, read, routes
     modules.set(file, result)
     return result
   }
+
   sharedModule(filename, source, { ...common, ...sourceFile(records), edits })
   return edits.result()
 }
@@ -312,49 +424,79 @@ export function transformLoaders(filename, source, output = source, read, routes
 function readImport(node, env) {
   const source = node.source.value
   if (source === formatModule) return importFormats(node, env)
+
   if (source === clientOnly) {
     const [spec] = node.specifiers
-    check(node.specifiers.length === 1 && spec.type === 'ImportDefaultSpecifier' && spec.local.name === 'ClientOnly' &&
-      node.importKind !== 'type' && !env.components.ClientOnly, 'Import the runtime default as ClientOnly')
+    check(
+      node.specifiers.length === 1 &&
+        spec.type === 'ImportDefaultSpecifier' &&
+        spec.local.name === 'ClientOnly' &&
+        node.importKind !== 'type' &&
+        !env.components.ClientOnly,
+      'Import the runtime default as ClientOnly',
+    )
     env.clientOnly = true
     env.children.add('ClientOnly')
     return
   }
+
   const filename = path.join(path.dirname(env.filename), source)
   check(node.specifiers.length, 'Side-effect imports are unsupported')
   for (const spec of node.specifiers) {
     const name = spec.local.name
     const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
     if (source.endsWith('.vue')) {
-      check(!typeOnly && source.startsWith('.') && spec.type === 'ImportDefaultSpecifier' && env.components[name]?.filename === filename,
-        `Expected a registered component import: ${name}`)
+      check(
+        !typeOnly &&
+          source.startsWith('.') &&
+          spec.type === 'ImportDefaultSpecifier' &&
+          env.components[name]?.filename === filename,
+        `Expected a registered component import: ${name}`,
+      )
       env.children.add(name)
       continue
     }
+
     check(spec.type === 'ImportSpecifier', 'Expected named imports')
     const symbol = spec.imported.name
     if (source === 'vue-router') {
-      check(env.routes && !typeOnly && name === symbol && ['RouterLink', 'RouterView'].includes(name) && !env.components[name],
-        'Import RouterLink or RouterView directly and register a route table', spec)
+      check(
+        env.routes &&
+          !typeOnly &&
+          name === symbol &&
+          ['RouterLink', 'RouterView'].includes(name) &&
+          !env.components[name],
+        'Import RouterLink or RouterView directly and register a route table',
+        spec,
+      )
       env.router.add(name)
       continue
     }
+
     if (source === 'pinia') {
       check(!typeOnly && symbol === 'storeToRefs', 'Import storeToRefs from pinia in shared setup', spec)
       env.apis.set(name, symbol)
       continue
     }
+
     if (source === vuetifyModule) {
-      check(!typeOnly && name === symbol && Object.hasOwn(variants, name) && !env.components[name],
-        `Unsupported native Vuetify component: ${name}`)
+      check(
+        !typeOnly && name === symbol && Object.hasOwn(variants, name) && !env.components[name],
+        `Unsupported native Vuetify component: ${name}`,
+      )
       env.vuetify.add(name)
       continue
     }
+
     if (source === 'vue') {
-      check(!typeOnly && ['computed', 'ref', 'watch', 'onErrorCaptured'].includes(symbol), `Unsupported Vue API: ${symbol}`)
+      check(
+        !typeOnly && ['computed', 'ref', 'watch', 'onErrorCaptured'].includes(symbol),
+        `Unsupported Vue API: ${symbol}`,
+      )
       env.apis.set(name, symbol)
       continue
     }
+
     const module = env.modules.get(filename.endsWith('.ts') ? filename : filename + '.ts')
     const value = module?.get(symbol)
     check(source.startsWith('.') && value, `Unsupported import: ${symbol} from ${source}`)
@@ -370,9 +512,8 @@ function readImport(node, env) {
 function defineProps(call, alias, env) {
   const types = call.typeParameters?.params
   check(!env.props && types?.length === 1 && !call.arguments.length, 'Expected one type-only defineProps<T>()')
-  const type = types[0].type === 'TSTypeLiteral'
-    ? record(env.name + 'Props', types[0].members, env)
-    : typeOf(types[0], env.types)
+  const type =
+    types[0].type === 'TSTypeLiteral' ? record(env.name + 'Props', types[0].members, env) : typeOf(types[0], env.types)
   check(env.models.has(type), 'defineProps requires a record')
   env.props = type
   const value = { type, code: 'props' }
@@ -400,6 +541,7 @@ function immediateWatch(call, env) {
     check(source.type === 'ArrowFunctionExpression' && !source.params.length, 'Expected a zero-argument watch getter')
     input = functionResult(source, env, new Map(env.scope))
   }
+
   const scope = new Map(env.scope)
   const param = callback.params[0]
   if (param) scope.set(param.name, { type: input.type, code: 'watched' })
@@ -408,7 +550,9 @@ function immediateWatch(call, env) {
   const rhs = expect(value, ref.type)
   ref.uninitialized = false
   ref.used = true
-  env.locals.push({ statement: `${ref.code} = func(watched ${goType(input.type)}) ${goType(ref.type)} { return ${rhs} }(${input.code})` })
+  env.locals.push({
+    statement: `${ref.code} = func(watched ${goType(input.type)}) ${goType(ref.type)} { return ${rhs} }(${input.code})`,
+  })
 }
 
 // Keep Vue's top-level await in the SFC so its own compiler restores
@@ -426,19 +570,28 @@ export function transformSetup(filename, source, output = source) {
     js.appendLeft(capture.callback.start, `${prefix}Capture(${JSON.stringify(filename)}, ${capture.name}, `)
     js.appendRight(capture.callback.end, ')')
   }
+
   for (const statement of statements) {
     if (statement.type !== 'VariableDeclaration') continue
     for (const { id, init } of statement.declarations) {
       if (init?.type !== 'AwaitExpression') continue
       const call = init.argument
-      check(id.type === 'Identifier' && call.type === 'CallExpression' && call.callee.type === 'Identifier',
-        'Use const value = await loader(...) in async setup', init)
+      check(
+        id.type === 'Identifier' && call.type === 'CallExpression' && call.callee.type === 'Identifier',
+        'Use const value = await loader(...) in async setup',
+        init,
+      )
       if (!js.hasChanged()) {
         js.appendLeft(block.loc.start.offset, `import { useSetup as ${prefix}Use } from '@vue-go/runtime/setup'\n`)
         js.appendLeft(statement.start, `const ${prefix} = ${prefix}Use(${JSON.stringify(filename)})\n`)
       }
+
       const args = call.arguments.map(arg => source.slice(arg.start, arg.end))
-      js.overwrite(call.start, call.end, `${prefix}(${[JSON.stringify(id.name), call.callee.name, ...args].join(', ')})`)
+      js.overwrite(
+        call.start,
+        call.end,
+        `${prefix}(${[JSON.stringify(id.name), call.callee.name, ...args].join(', ')})`,
+      )
     }
   }
   if (js.hasChanged()) return { code: js.toString(), map: js.generateMap({ source: filename, hires: true }) }
@@ -449,27 +602,37 @@ function awaitSetup(init, id, code, env) {
   const loader = call.type === 'CallExpression' && call.callee.type === 'Identifier' && env.scope.get(call.callee.name)
   check(loader?.type === 'async' && !call.typeParameters, 'Await a directly imported shared loader in setup', init)
   const { result, params } = loader
-  check(result !== 'void' && !result.includes('undefined') && !result.includes('_spread'),
-    'Setup loaders must return public JSON data. Use a scalar, a named record, an array or a nullable object', init)
-  check(!id.typeAnnotation || typeOf(id.typeAnnotation.typeAnnotation, env.types) === result,
-    'Setup annotation must match the loader result', id)
+  check(
+    result !== 'void' && !result.includes('undefined') && !result.includes('_spread'),
+    'Setup loaders must return public JSON data. Use a scalar, a named record, an array or a nullable object',
+    init,
+  )
+  check(
+    !id.typeAnnotation || typeOf(id.typeAnnotation.typeAnnotation, env.types) === result,
+    'Setup annotation must match the loader result',
+    id,
+  )
   check(params.length === call.arguments.length, `Expected ${params.length} loader arguments`, call)
   const args = params.map((type, i) => expect(initializer(call.arguments[i], type, env, env.scope), type))
+
   if (!env.async) {
     env.async = true
     env.locals.push({ statement: `defer out.EnterSetup(${JSON.stringify(env.filename)})()` })
   }
+
   const run = `${loader.code}(${['ctx', 'client', ...args].join(', ')})`
   const body = result.startsWith('[]')
     ? `value, err := ${run}
        if value == nil { value = ${result}{} }
        return value, err`
     : 'return ' + run
-  env.locals.push({ statement: `${code} := ssr.Await(out, ${JSON.stringify(id.name)}, func(ctx context.Context, client *data.Client) (${goType(result)}, error) {
+  env.locals.push({
+    statement: `${code} := ssr.Await(out, ${JSON.stringify(id.name)}, func(ctx context.Context, client *data.Client) (${goType(result)}, error) {
     ${body}
   })
   if out.Err() != nil { return }
-  _ = ${code}` })
+  _ = ${code}`,
+  })
   const binding = constant(result, code)
   env.scope.set(id.name, binding)
   env.members.set(id.name, binding)
@@ -494,17 +657,26 @@ function setupDeclaration(node, env) {
     check(!name, 'Watch handles are unsupported')
     return immediateWatch(init, env)
   }
+
   if (callee === 'defineProps') return defineProps(init, name, env)
   if (callee === 'defineOptions') {
     const options = init.arguments[0]
     const option = options?.properties?.[0]
-    check(!name && env.inheritAttrs === undefined && init.arguments.length === 1 &&
-      options?.properties?.length === 1 && option.type === 'ObjectProperty' && !option.computed &&
-      option.key.name === 'inheritAttrs' && option.value.type === 'BooleanLiteral',
-      'Only defineOptions({ inheritAttrs: true | false }) is supported')
+    check(
+      !name &&
+        env.inheritAttrs === undefined &&
+        init.arguments.length === 1 &&
+        options?.properties?.length === 1 &&
+        option.type === 'ObjectProperty' &&
+        !option.computed &&
+        option.key.name === 'inheritAttrs' &&
+        option.value.type === 'BooleanLiteral',
+      'Only defineOptions({ inheritAttrs: true | false }) is supported',
+    )
     env.inheritAttrs = option.value.value
     return
   }
+
   check(name, 'Only const declarations and defineProps are allowed in setup')
   const code = 'v' + field(name)
   if (init.type === 'AwaitExpression') return awaitSetup(init, id, code, env)
@@ -516,19 +688,27 @@ function setupDeclaration(node, env) {
   } else {
     let expr = init
     if (api) {
-      check(init.arguments.length === 1 || (api === 'ref' && !init.arguments.length && init.typeParameters?.params.length === 1),
-        `${api} expects one argument or a typed empty ref`)
+      check(
+        init.arguments.length === 1 ||
+          (api === 'ref' && !init.arguments.length && init.typeParameters?.params.length === 1),
+        `${api} expects one argument or a typed empty ref`,
+      )
       expr = init.arguments[0]
       if (api === 'computed') {
         check(expr.type === 'ArrowFunctionExpression' && !expr.params.length, 'Expected computed(() => expression)')
       }
     }
+
     // Keep component references out of the data model. Only the selector
     // boolean needs storage in Go. Both targets remain known to the compiler.
     const choice = api === 'computed' ? expr.body : expr
     const imported = n => n.type === 'Identifier' && (env.children.has(n.name) || env.vuetify.has(n.name))
-    if ((!api || api === 'computed') && choice?.type === 'ConditionalExpression' &&
-        imported(choice.consequent) && imported(choice.alternate)) {
+    if (
+      (!api || api === 'computed') &&
+      choice?.type === 'ConditionalExpression' &&
+      imported(choice.consequent) &&
+      imported(choice.alternate)
+    ) {
       check(!id.typeAnnotation && !init.typeParameters, 'Infer the component choice from its two imports', id)
       const test = condition(choice.test, env.scope, env.models, env.imports)
       const lazy = api === 'computed'
@@ -537,12 +717,15 @@ function setupDeclaration(node, env) {
       env.locals.push({ binding, code, rhs: lazy ? `ssr.Computed(func() bool { return ${test.code} })` : test.code })
       return
     }
+
     const annotation = api ? init.typeParameters?.params[0] : id.typeAnnotation?.typeAnnotation
     const annotated = annotation && typeOf(annotation, env.types)
     const declared = expr ? annotated : union([annotated, 'undefined'])
-    const value = !expr ? { type: 'undefined' }
-      : api === 'computed' ? functionResult(expr, env, new Map(env.scope), declared)
-      : initializer(expr, declared, env, env.scope)
+    const value = !expr
+      ? { type: 'undefined' }
+      : api === 'computed'
+        ? functionResult(expr, env, new Map(env.scope), declared)
+        : initializer(expr, declared, env, env.scope)
     check(value.type !== 'function', 'Function aliases are unsupported')
     const type = declared ?? value.type
     check(!isLiteral(type), 'Declare a base type for a null or undefined initializer')
@@ -555,6 +738,7 @@ function setupDeclaration(node, env) {
       rhs = `ssr.Computed(func() ${goType(type)} { ${body} })`
     }
   }
+
   if (name === env.capture?.name) {
     check(api === 'ref' && binding.type === 'bool', 'Expected a boolean capture flag', id)
     env.capture.code = code
@@ -574,7 +758,10 @@ export function prepareScripts(components, modules, models, imports, routes) {
     imports.add('vue-go-ssr/go/router')
     unit.declarations.push(routeTable(routes, components))
   }
-  const stores = [], middleware = [], graph = boundaryGraph()
+
+  const stores = [],
+    middleware = [],
+    graph = boundaryGraph()
   for (const [file, original] of Object.entries(modules)) {
     const { source, store, routes: records } = checkSource(file, original, 'ts', graph)
     const unit = sourceFile(models)
@@ -588,6 +775,7 @@ export function prepareScripts(components, modules, models, imports, routes) {
     else if (file.startsWith('src/middleware/')) middleware.push({ file, source, unit })
     else shared.set(file, sharedModule(file, source, { ...common, ...unit }))
   }
+
   for (const { file, source, store, unit } of stores) {
     shared.set(file, sharedModule(file, source, { ...common, ...unit, store }))
   }
@@ -595,6 +783,7 @@ export function prepareScripts(components, modules, models, imports, routes) {
     if (!routes) throw new Error(`${file}: middleware requires a page tree`)
     sharedModule(file, source, { ...common, ...unit, routes })
   }
+
   const prepared = {}
   for (const [name, component] of Object.entries(components)) {
     const { source } = checkSource(component.filename, component.source, 'vue', graph)
@@ -611,10 +800,24 @@ export function prepareScripts(components, modules, models, imports, routes) {
       prepared[name] = { ...spec, bindings: spec.bindings ?? {} }
       continue
     }
+
     const env = {
-      ...common, ...unit, name, filename: spec.filename, components, modules: shared,
-      types: new Map(), scope: new Map(), members: new Map(), apis: new Map(),
-      routes, router: new Set(), children: new Set(), vuetify: new Set(), selectors: new Map(), locals: [],
+      ...common,
+      ...unit,
+      name,
+      filename: spec.filename,
+      components,
+      modules: shared,
+      types: new Map(),
+      scope: new Map(),
+      members: new Map(),
+      apis: new Map(),
+      routes,
+      router: new Set(),
+      children: new Set(),
+      vuetify: new Set(),
+      selectors: new Map(),
+      locals: [],
     }
     const statements = script(setup.content, setup.loc.start).filter(stmt => {
       if (!spec.macro) return true
@@ -623,15 +826,39 @@ export function prepareScripts(components, modules, models, imports, routes) {
     })
     env.capture = setupEffects(statements).capture
     for (const node of statements) {
-      diagnose(spec.filename, spec.original ?? spec.source, () => {
-        if (node.type === 'ImportDeclaration') readImport(node, env)
-        else if (node.type === 'TSInterfaceDeclaration') readInterface(node, env, name)
-        else setupDeclaration(node, env)
-      }, node)
+      diagnose(
+        spec.filename,
+        spec.original ?? spec.source,
+        () => {
+          if (node.type === 'ImportDeclaration') readImport(node, env)
+          else if (isRecordDeclaration(node)) readRecord(node, env, name)
+          else setupDeclaration(node, env)
+        },
+        node,
+      )
     }
+
     const { props, members, locals, children, inheritAttrs, vuetify } = env
-    prepared[name] = { ...spec, bindings: models.get(props) ?? {}, setup: { routes, router: env.router, props, members, locals, children, inheritAttrs, vuetify, clientOnly: env.clientOnly, selectors: env.selectors, async: env.async, capture: env.capture?.code } }
+    prepared[name] = {
+      ...spec,
+      bindings: models.get(props) ?? {},
+      setup: {
+        routes,
+        router: env.router,
+        props,
+        members,
+        locals,
+        children,
+        inheritAttrs,
+        vuetify,
+        clientOnly: env.clientOnly,
+        selectors: env.selectors,
+        async: env.async,
+        capture: env.capture?.code,
+      },
+    }
   }
+
   if (routes) bindOutlets(routes, prepared)
   return { files, prepared }
 }

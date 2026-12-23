@@ -16,7 +16,7 @@ async function start() {
   // Keep the standalone demo at /client while navigating the same pages.
   const standalone = location.pathname === '/client'
   const router = createDashboardRouter(standalone ? createMemoryHistory() : createWebHistory(), pinia)
-  if (standalone && await router.push({ name: 'Overview' })) throw new Error('Navigation blocked')
+  if (standalone && (await router.push({ name: 'Overview' }))) throw new Error('Navigation blocked')
   const mount = payload ? createSSRApp : createApp
   const app = mount(App).use(pinia).use(router)
   await router.isReady()

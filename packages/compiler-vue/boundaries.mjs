@@ -1,12 +1,20 @@
 import { isBuiltin } from 'node:module'
 import { posix as path } from 'node:path'
 import { babelParse, parse } from 'vue/compiler-sfc'
-import { clientOnly, clientOnlyContent, invalidClientMacro, plainVue, widgetImport, misplacedWidget } from './client-only.mjs'
+import {
+  clientOnly,
+  clientOnlyContent,
+  invalidClientMacro,
+  plainVue,
+  widgetImport,
+  misplacedWidget,
+} from './client-only.mjs'
 import { checkPiniaImport, inspectStore, registerStore } from './pinia.mjs'
 import { readRoutes } from './router.mjs'
 import { projectBrowser } from './browser.mjs'
 import { diagnose, failure } from './diagnostics.mjs'
 import { checkSharedOperation, setupEffects } from './safety.mjs'
+
 export { clientOnly }
 
 export const formatModule = '@vue-go/runtime/format'
@@ -16,7 +24,9 @@ export const dataModule = '@vue-go/runtime/data'
 export const vuetifyModule = 'vuetify/components'
 
 export const clean = id => id.replaceAll('\\', '/').split(/[?#]/)[0]
-const serverAPI = id => isBuiltin(id) || id.startsWith('node:') ||
+const serverAPI = id =>
+  isBuiltin(id) ||
+  id.startsWith('node:') ||
   ['vue/server-renderer', '@vue/server-renderer', '@vue-go/compiler-vue'].includes(id)
 
 export function side(filename) {
@@ -24,8 +34,9 @@ export function side(filename) {
   if (serverAPI(name)) return 'server'
   const parts = name.split('/')
   const file = parts.pop()
-  const matches = ['client', 'server'].filter(kind =>
-    parts.includes(kind) || file.split('.').includes(kind) || file.startsWith('entry-' + kind + '.'))
+  const matches = ['client', 'server'].filter(
+    kind => parts.includes(kind) || file.split('.').includes(kind) || file.startsWith('entry-' + kind + '.'),
+  )
   if (matches.length > 1) throw new Error(`${filename}:1:1: Conflicting client and server boundaries`)
   return matches[0] ?? (plainVue(name) ? 'client' : 'shared')
 }
@@ -63,6 +74,7 @@ export function checkEdge(filename, target, location, { resolved, browser, widge
     }
     if (!widget && !plainVue(filename)) throw misplacedWidget(location, target)
   }
+
   const from = browser ? 'client' : side(filename)
   const to = side(target)
   const fail = reason => {
@@ -72,10 +84,27 @@ export function checkEdge(filename, target, location, { resolved, browser, widge
   if (to !== 'shared' && to !== from) {
     fail(`${from} code cannot import ${to}-only module ${target}`)
   }
-  if (!browser && !resolved && nativeSource(filename) && !['vue', 'pinia', 'vue-router', formatModule, dataModule, asyncModule, routerModule, clientOnly, vuetifyModule].includes(target)) {
+
+  if (
+    !browser &&
+    !resolved &&
+    nativeSource(filename) &&
+    ![
+      'vue',
+      'pinia',
+      'vue-router',
+      formatModule,
+      dataModule,
+      asyncModule,
+      routerModule,
+      clientOnly,
+      vuetifyModule,
+    ].includes(target)
+  ) {
     if (!target.startsWith('.')) {
       fail(`Unsupported import: shared dependency ${target} needs a paired Go implementation`)
     }
+
     if (!/\.go(?:\.ts|\.vue)?$/.test(target)) {
       fail(`Unsupported import: ${target} must use a *.go.ts or *.go.vue source`)
     }
@@ -85,15 +114,21 @@ export function checkEdge(filename, target, location, { resolved, browser, widge
 // Browser exports have ordinary names. Check both ends of a named import
 // regardless of which module Vite visits first or how the import is aliased.
 export function boundaryGraph() {
-  const clients = new Set(), reads = new Map()
+  const clients = new Set(),
+    reads = new Map()
+
   function verify(key) {
     const read = reads.get(key)
     if (!read || !clients.has(key)) return
     diagnose(read.file, read.source, () => {
-      throw failure(read.spec, `Browser-only binding ${read.spec.local.name} is reachable during SSR via ${read.path.join(' → ')}.`,
-        'Use this import in $clientOnly(() => { ... }), a browser event or a lifecycle hook.')
+      throw failure(
+        read.spec,
+        `Browser-only binding ${read.spec.local.name} is reachable during SSR via ${read.path.join(' → ')}.`,
+        'Use this import in $clientOnly(() => { ... }), a browser event or a lifecycle hook.',
+      )
     })
   }
+
   return {
     storeIDs: new Map(),
     inspect(file, source, program, { browser, paths }) {
@@ -105,8 +140,13 @@ export function boundaryGraph() {
           clients.add(key)
           verify(key)
         }
-        if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type' ||
-            !stmt.source.value.startsWith('.') || !/\.go(?:\.ts)?$/.test(stmt.source.value)) continue
+        if (
+          stmt.type !== 'ImportDeclaration' ||
+          stmt.importKind === 'type' ||
+          !stmt.source.value.startsWith('.') ||
+          !/\.go(?:\.ts)?$/.test(stmt.source.value)
+        )
+          continue
         const base = path.join(path.dirname(file), stmt.source.value)
         for (const spec of stmt.specifiers) {
           const via = paths.get(spec.local.name)
@@ -129,6 +169,7 @@ export function checkSource(filename, source, requiredExtension, graph) {
 function inspectSource(filename, source, requiredExtension, graph) {
   const native = nativeSource(filename)
   const vue = filename.endsWith('.vue')
+
   if (native || requiredExtension) {
     const kind = side(filename)
     if (!plainVue(filename) && kind !== 'shared') throw new Error(`Cannot compile a ${kind}-only module as shared Go`)
@@ -136,26 +177,40 @@ function inspectSource(filename, source, requiredExtension, graph) {
       throw new Error(`Native compilation requires a *.go.${requiredExtension} file`)
     }
   }
+
   const blocks = []
   let initializers = new Set()
   const clientImports = new Set()
   let projection = { source }
   let clientContent = new Set()
   let emits, emitUse, store, routes
+
   if (vue) {
     const { descriptor, errors } = parse(source, { filename })
     if (errors.length) throw errors[0]
     if (native && descriptor.cssVars.length) {
-      throw failure(descriptor.styles.find(style => style.content.includes('v-bind')),
-        'SFC CSS v-bind() is forbidden.', 'Bind a CSS custom property with :style and read it with var().')
+      throw failure(
+        descriptor.styles.find(style => style.content.includes('v-bind')),
+        'SFC CSS v-bind() is forbidden.',
+        'Bind a CSS custom property with :style and read it with var().',
+      )
     }
-    if (descriptor.template?.ast && (!native || !descriptor.scriptSetup)) visitTemplate(descriptor.template.ast, !native)
+
+    if (descriptor.template?.ast && (!native || !descriptor.scriptSetup))
+      visitTemplate(descriptor.template.ast, !native)
     for (const block of [descriptor.script, descriptor.scriptSetup]) {
       if (!block) continue
       if (block.src) checkEdge(filename, block.src, block)
       const { line, column, offset } = block.loc.start
-      blocks.push({ code: block.content, startLine: line, startColumn: column - 1, startIndex: offset,
-        lang: block.lang, scriptSetup: block === descriptor.scriptSetup, template: descriptor.template })
+      blocks.push({
+        code: block.content,
+        startLine: line,
+        startColumn: column - 1,
+        startIndex: offset,
+        lang: block.lang,
+        scriptSetup: block === descriptor.scriptSetup,
+        template: descriptor.template,
+      })
     }
   } else blocks.push({ code: source })
 
@@ -184,6 +239,7 @@ function inspectSource(filename, source, requiredExtension, graph) {
         visitExpression(exp, browser || (prop.name === 'on' && exp === prop.exp))
       }
     }
+
     visitExpression(node.content, browser)
     for (const child of node.children ?? []) visitTemplate(child, browser || clientContent.has(child))
   }
@@ -195,6 +251,7 @@ function inspectSource(filename, source, requiredExtension, graph) {
       throw invalidClientMacro(location)
     }
     if (store?.actions.has(node)) browser = true
+
     if (vue) {
       if (node.type === 'Identifier' && node.name === '$emit') checkEmitter(node.name, location)
       if (node.callee?.name === 'emit') checkEmitter('emit', location)
@@ -207,13 +264,18 @@ function inspectSource(filename, source, requiredExtension, graph) {
         throw failure(location, 'defineEmits requires a top-level const emit binding.', emitHint)
       }
     }
+
     if (native && !browser) checkSharedOperation(node, location, initializers)
     if (native && !browser && (node.type === 'ClassDeclaration' || node.type === 'ClassExpression')) {
-      throw failure(location, 'Classes are forbidden in shared Go code. Use an interface and separate functions.')
+      throw failure(location, 'Classes are forbidden in shared Go code. Use a record type and separate functions.')
     }
     if (native && !browser && node.type === 'NewExpression') {
-      throw failure(location, 'Constructor calls are unsupported in shared Go code. Use a record literal or a paired helper.')
+      throw failure(
+        location,
+        'Constructor calls are unsupported in shared Go code. Use a record literal or a paired helper.',
+      )
     }
+
     let specifier
     if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)) {
       specifier = node.source
@@ -229,19 +291,21 @@ function inspectSource(filename, source, requiredExtension, graph) {
     }
     if (specifier?.type === 'StringLiteral') {
       if (specifier.value === 'pinia') checkPiniaImport(filename, node, native && !browser)
-      const widget = browser && node.type === 'ImportDeclaration' && filename.endsWith('.go.vue') &&
-        widgetImport(specifier.value)
+      const widget =
+        browser && node.type === 'ImportDeclaration' && filename.endsWith('.go.vue') && widgetImport(specifier.value)
       checkEdge(filename, specifier.value, location, { browser, widget })
       if (browser) clientImports.add(specifier.value)
     } else if (native && specifier) {
       throw failure(location, 'Expected a literal module path')
     }
+
     for (const child of Object.values(node)) {
       if (Array.isArray(child)) {
         for (const item of child) visit(item, templateExpression, browser)
       } else if (child?.type) visit(child, templateExpression, browser)
     }
   }
+
   for (const { code, lang, scriptSetup, template, ...position } of blocks) {
     const plugins = ['typescript']
     if (lang === 'tsx' || lang === 'jsx') plugins.push('jsx')
@@ -252,12 +316,19 @@ function inspectSource(filename, source, requiredExtension, graph) {
       clientContent = clientOnlyContent(program, template)
       visitTemplate(template.ast)
     }
+
     if (filename.endsWith('.go.ts')) {
       routes = readRoutes(filename, program)
       if (!routes) store = inspectStore(filename, program)
     }
     if (setup || filename.endsWith('.go.ts')) {
-      projection = projectBrowser(source, program, template, { setup, emits, forGo: !!requiredExtension, clientContent, store })
+      projection = projectBrowser(source, program, template, {
+        setup,
+        emits,
+        forGo: !!requiredExtension,
+        clientContent,
+        store,
+      })
       graph?.inspect(filename, source, program, projection)
       if (store?.initialize) initializers = new Set(store.initialize.writes.values())
       if (setup) initializers = setupEffects(program.body.filter(stmt => !projection.browser.has(stmt))).initializers
@@ -269,7 +340,8 @@ function inspectSource(filename, source, requiredExtension, graph) {
           const name = decl.id?.name ?? decl.declarations?.[0]?.id?.name
           const path = projection.paths.get(name)
           if (path?.length > 2 || path?.[0] === 'template') {
-            error.hint = 'SSR path ' + path.join(' → ') + '. ' + (error.hint ?? 'Move the operation into a browser handler.')
+            error.hint =
+              'SSR path ' + path.join(' → ') + '. ' + (error.hint ?? 'Move the operation into a browser handler.')
           }
           throw error
         }
@@ -278,6 +350,7 @@ function inspectSource(filename, source, requiredExtension, graph) {
       visit(program)
     }
   }
+
   if (emitUse && !emits) throw failure(emitUse, 'emit requires a defineEmits declaration.', emitHint)
   if (store && graph) registerStore(graph.storeIDs, filename, store.id)
   return { source: projection.source, clientSource: projection.clientSource ?? source, clientImports, store, routes }

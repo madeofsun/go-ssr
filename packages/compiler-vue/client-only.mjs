@@ -11,22 +11,32 @@ export function clientMacro(decl) {
   const { id, init } = decl.declarations[0]
   if (init?.type !== 'CallExpression' || init.callee.type !== 'Identifier' || init.callee.name !== '$clientOnly') return
   const [fn] = init.arguments
-  if (decl.kind !== 'const' || id.type !== 'Identifier' || init.arguments.length !== 1 ||
-      !['ArrowFunctionExpression', 'FunctionExpression'].includes(fn.type)) {
+  if (
+    decl.kind !== 'const' ||
+    id.type !== 'Identifier' ||
+    init.arguments.length !== 1 ||
+    !['ArrowFunctionExpression', 'FunctionExpression'].includes(fn.type)
+  ) {
     throw invalidClientMacro(init)
   }
   return init
 }
 
 export function invalidClientMacro(node) {
-  return failure(node, '$clientOnly requires one inline function in a separate const declaration.',
-    'Use const handle = $clientOnly(() => { ... }) in *.go.ts, <script setup> in *.go.vue or a Pinia Setup Store.')
+  return failure(
+    node,
+    '$clientOnly requires one inline function in a separate const declaration.',
+    'Use const handle = $clientOnly(() => { ... }) in *.go.ts, <script setup> in *.go.vue or a Pinia Setup Store.',
+  )
 }
 
 export function checkBinding(id) {
   if (id?.name?.endsWith('$')) {
-    throw failure(id, 'The trailing $ marker has been removed.',
-      'Use a plain variable name or wrap a browser function with const handle = $clientOnly(() => { ... }).')
+    throw failure(
+      id,
+      'The trailing $ marker has been removed.',
+      'Use a plain variable name or wrap a browser function with const handle = $clientOnly(() => { ... }).',
+    )
   }
 }
 
@@ -34,16 +44,20 @@ export const plainVue = file => file.endsWith('.vue') && !file.endsWith('.go.vue
 export const widgetImport = source => plainVue(source) && /^\.{1,2}\//.test(source) && !/[?#]/.test(source)
 
 export function misplacedWidget(node, name) {
-  return failure(node, name + ' may only be used as a component inside the ClientOnly default slot.',
-    'Use a default import and render it inside <ClientOnly>. Shared components and fallbacks must use a *.go.vue file.')
+  return failure(
+    node,
+    name + ' may only be used as a component inside the ClientOnly default slot.',
+    'Use a default import and render it inside <ClientOnly>. Shared components and fallbacks must use a *.go.vue file.',
+  )
 }
 
 // Only the runtime wrapper has special semantics. A local component named
 // ClientOnly must never be able to hide its slot expressions from SSR checks.
 export function clientOnlyContent(program, template) {
   const content = new Set()
-  const wrapper = program.body.find(node => node.type === 'ImportDeclaration' &&
-    node.importKind !== 'type' && node.source.value === clientOnly)
+  const wrapper = program.body.find(
+    node => node.type === 'ImportDeclaration' && node.importKind !== 'type' && node.source.value === clientOnly,
+  )
   if (!wrapper) return content
   const [spec] = wrapper.specifiers
   if (wrapper.specifiers.length !== 1 || spec.type !== 'ImportDefaultSpecifier' || spec.local.name !== 'ClientOnly') {
@@ -62,9 +76,11 @@ export function clientOnlyContent(program, template) {
         throw failure(prop, 'ClientOnly takes slots only. Pass props to the client component')
       }
     }
+
     let fallback = false
     for (const child of node.children) {
-      const slot = child.tag === 'template' && child.props.find(p => p.type === NodeTypes.DIRECTIVE && p.name === 'slot')
+      const slot =
+        child.tag === 'template' && child.props.find(p => p.type === NodeTypes.DIRECTIVE && p.name === 'slot')
       if (slot && (!slot.arg?.isStatic || !['default', 'fallback'].includes(slot.arg.content) || slot.exp)) {
         throw failure(slot, 'Expected #default or #fallback without slot props')
       }
@@ -75,6 +91,7 @@ export function clientOnlyContent(program, template) {
       } else content.add(child)
     }
   }
+
   template.ast?.children.forEach(inspect)
   return content
 }

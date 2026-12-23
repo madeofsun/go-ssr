@@ -2,14 +2,27 @@ import { defineQuery } from '@vue-go/runtime/data'
 import { Routine as Task } from '@vue-go/runtime/async'
 import { formatUTC as mark } from '@vue-go/runtime/format'
 
-export interface Key { key: string }
-export interface Row { name: string }
-export interface Pair { primary: Row, label: string }
+export type Key = {
+  key: string
+}
+
+export type Row = {
+  name: string
+}
+
+export type Pair = {
+  primary: Row
+  label: string
+}
+
 export const fetchRow = defineQuery<Key, Row>('/api/item')
 
 const readRow = async (key: string) => await fetchRow({ key })
 
-export interface Snapshot { readonly main: Row, readonly rows: readonly Row[] }
+export type Snapshot = {
+  readonly main: Row
+  readonly rows: readonly Row[]
+}
 
 function renamed(row: Row): Row {
   return { ...row, name: row.name + '!' }
@@ -48,7 +61,7 @@ export async function pairFor(key: string): Promise<Pair> {
 export async function withFallback(key: string): Promise<string> {
   const suffix = key + '-extra'
   const { main, extra: other } = await Task.parallel({
-    main: async () => (await readRow(key)),
+    main: async () => await readRow(key),
     extra: async () => {
       try {
         const nested = await Task.parallel({
@@ -69,7 +82,9 @@ export async function withFallback(key: string): Promise<string> {
 export async function afterFailure(key: string): Promise<string> {
   try {
     await Task.parallel({
-      left: async () => { await readRow(key) },
+      left: async () => {
+        await readRow(key)
+      },
       right: async () => await readRow(key + '-label'),
     })
     return 'ok'

@@ -16,16 +16,18 @@ function project(t) {
 test('nested sources render through Go packages with typed props, functions and scoped slots', t => {
   const { dir, output, importPath } = project(t)
   const files = compileFiles({
-    packageName: 'vueApp', importPath,
+    packageName: 'vueApp',
+    importPath,
     modules: {
       'src/shared/items.go.ts': `
-        export interface Item { readonly title: string }
+        export type Item = { readonly title: string }
         export function label(item: Item): string { return 'Title ' + item.title }
       `,
     },
     components: {
       App: {
-        filename: 'src/App.go.vue', exported: true,
+        filename: 'src/App.go.vue',
+        exported: true,
         source: `<script setup lang="ts">
           import Card from './components/list/Card.go.vue'
           import type { Item } from './shared/items.go'
@@ -50,7 +52,9 @@ test('nested sources render through Go packages with typed props, functions and 
   writeGenerated(output, files)
   writeGenerated(output, files, { check: true })
   const main = join(dir, 'main.go')
-  writeFileSync(main, `package main
+  writeFileSync(
+    main,
+    `package main
     import "fmt"
     import "vue-go-ssr/go/ssr"
     import "${importPath}"
@@ -59,9 +63,12 @@ test('nested sources render through Go packages with typed props, functions and 
       var out ssr.Buffer
       vueApp.RenderApp(&out, &shared.Item{Title: "<book>"})
       fmt.Print(out.String())
-    }`)
-  assert.equal(execFileSync('go', ['run', main], { encoding: 'utf8' }),
-    '<div>📖<section><!--[-->Title &lt;book&gt;<!--]--></section></div>')
+    }`,
+  )
+  assert.equal(
+    execFileSync('go', ['run', main], { encoding: 'utf8' }),
+    '<div>📖<section><!--[-->Title &lt;book&gt;<!--]--></section></div>',
+  )
 })
 
 test('identical inferred types and ClientOnly fallbacks never add reverse package imports', t => {
@@ -69,10 +76,12 @@ test('identical inferred types and ClientOnly fallbacks never add reverse packag
   const widgets = `import ClientOnly from '@vue-go/runtime/ClientOnly.go.vue'`
   const body = `<slot :title="'ok'"/><ClientOnly><template #fallback>Loading</template></ClientOnly>`
   const files = compileFiles({
-    packageName: 'vueApp', importPath,
+    packageName: 'vueApp',
+    importPath,
     components: {
       App: {
-        filename: 'src/App.go.vue', exported: true,
+        filename: 'src/App.go.vue',
+        exported: true,
         source: `<script setup lang="ts">${widgets}
           import Child from './parts/Child.go.vue'
         </script><template><div>${body}<Child/></div></template>`,
@@ -92,8 +101,9 @@ test('identical inferred types and ClientOnly fallbacks never add reverse packag
 test('checking is read-only and generation prunes obsolete compiler output only', t => {
   const { output, importPath } = project(t)
   const files = compileFiles({
-    packageName: 'vueApp', importPath,
-    modules: { 'src/old/Item.go.ts': 'export interface Item { readonly name: string }' },
+    packageName: 'vueApp',
+    importPath,
+    modules: { 'src/old/Item.go.ts': 'export type Item = { readonly name: string }' },
     components: {
       Item: { filename: 'src/Item.go.vue', source: '<template><p>ssr. json. fmt.</p></template>' },
     },
@@ -125,31 +135,45 @@ test('reject unsafe source paths and ambiguous Go filenames', () => {
   for (const file of ['../Escape', 'src/../Escape', 'src/_hidden', 'src/vendor/Item']) {
     assert.throws(() => compileFiles({ ...options, components: { App: component(file + '.go.vue') } }), /under src\//)
   }
-  assert.throws(() => compileFiles({ ...options, components: {
-    First: component('src/Item.go.vue'), Second: component('src/item.go.vue'),
-  } }), /Conflicting Go output/)
+
+  assert.throws(
+    () =>
+      compileFiles({
+        ...options,
+        components: {
+          First: component('src/Item.go.vue'),
+          Second: component('src/item.go.vue'),
+        },
+      }),
+    /Conflicting Go output/,
+  )
 })
 
 test('explain Go import cycles before writing a source tree', () => {
-  assert.throws(() => compileFiles({
-    packageName: 'vueApp', importPath: 'example/dist-go',
-    modules: { 'src/items.go.ts': 'export interface Item { readonly title: string }' },
-    components: {
-      App: {
-        filename: 'src/App.go.vue',
-        source: `<script setup lang="ts">
+  assert.throws(
+    () =>
+      compileFiles({
+        packageName: 'vueApp',
+        importPath: 'example/dist-go',
+        modules: { 'src/items.go.ts': 'export type Item = { readonly title: string }' },
+        components: {
+          App: {
+            filename: 'src/App.go.vue',
+            source: `<script setup lang="ts">
           import Card from './components/Card.go.vue'
           import type { Item } from './items.go'
           const props = defineProps<Item>()
         </script><template><Card :title="props.title"/></template>`,
-      },
-      Card: {
-        filename: 'src/components/Card.go.vue',
-        source: `<script setup lang="ts">
+          },
+          Card: {
+            filename: 'src/components/Card.go.vue',
+            source: `<script setup lang="ts">
           import type { Item } from '../items.go'
           const props = defineProps<Item>()
         </script><template><p>{{ props.title }}</p></template>`,
-      },
-    },
-  }), /Go import cycle.*move shared sources/)
+          },
+        },
+      }),
+    /Go import cycle.*move shared sources/,
+  )
 })

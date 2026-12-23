@@ -1,7 +1,7 @@
 import { defineRouteMiddleware } from '@vue-go/runtime/router'
 import { useCounterStore } from '../stores/counter.go'
 
-export default defineRouteMiddleware(async (to) => {
+export default defineRouteMiddleware(async to => {
   const shelf = to.params.shelf
   if (shelf === undefined) return false
 

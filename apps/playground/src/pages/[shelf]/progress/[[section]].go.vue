@@ -14,7 +14,7 @@ const props = defineProps<{
 }>()
 const finished = computed(() => props.books.filter(book => book.read))
 const unread = computed(() => props.section === 'unread')
-const selection = computed(() => unread.value ? props.books.filter(book => !book.read) : finished.value)
+const selection = computed(() => (unread.value ? props.books.filter(book => !book.read) : finished.value))
 </script>
 
 <template>
@@ -22,12 +22,19 @@ const selection = computed(() => unread.value ? props.books.filter(book => !book
     <h1>Reading progress</h1>
     <section class="summary">
       <h2>{{ finished.length }} of {{ books.length }} books finished</h2>
-      <progress v-if="books.length > 0" aria-label="Books finished" :max="books.length" :value="finished.length"></progress>
+      <progress
+        v-if="books.length > 0"
+        aria-label="Books finished"
+        :max="books.length"
+        :value="finished.length"
+      ></progress>
       <p v-else>Your reading list is empty.</p>
       <div v-if="books.length > 0" class="progress-filter">
         <strong>{{ unread ? 'Still to read' : 'Finished' }}</strong>
         <RouterLink v-if="unread" :to="{ name: 'progress' }">Show finished books</RouterLink>
-        <RouterLink v-else :to="{ name: 'progress', params: { shelf: props.shelf, section: 'unread' } }">Show unread books</RouterLink>
+        <RouterLink v-else :to="{ name: 'progress', params: { shelf: props.shelf, section: 'unread' } }"
+          >Show unread books</RouterLink
+        >
       </div>
       <ul v-if="selection.length > 0">
         <li v-for="book in selection" :key="book.id">

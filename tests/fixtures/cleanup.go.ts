@@ -2,8 +2,14 @@ import { defineQuery } from '@vue-go/runtime/data'
 import { Routine } from '@vue-go/runtime/async'
 import { formatUTC as mark } from '@vue-go/runtime/format'
 
-export interface Request { key: string }
-export interface Response { value: string }
+export type Request = {
+  key: string
+}
+
+export type Response = {
+  value: string
+}
+
 export const get = defineQuery<Request, Response>('/api/item')
 
 // The tests trace this paired synchronous helper on both targets. The
@@ -16,6 +22,7 @@ export async function nested(key: string): Promise<string> {
     } finally {
       mark(1)
     }
+
     const next = await get({ key: 'next' })
     return next.value
   } catch (error) {
@@ -39,5 +46,6 @@ export async function cleanupVoid(key: string): Promise<void> {
   } finally {
     mark(5)
   }
+
   await get({ key: 'last' })
 }

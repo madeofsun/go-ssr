@@ -22,6 +22,7 @@ test('browser query rejects invalid paths and unexpected response bodies', async
   for (const path of ['https://example.com', '/api/../view', '/api/view?x=1']) {
     assert.throws(() => defineQuery(path), /local/)
   }
+
   const load = defineQuery('/api/view')
   const responses = [
     new Response('private response', { status: 503 }),

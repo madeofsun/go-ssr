@@ -1,4 +1,4 @@
-export interface Book {
+export type Book = {
   readonly id: string
   readonly title: string
   readonly author?: string
@@ -6,11 +6,11 @@ export interface Book {
   readonly read: boolean
 }
 
-export interface ReadingList {
+export type ReadingList = {
   readonly books: readonly Book[]
 }
 
-export interface ShelfProps {
+export type ShelfProps = {
   readonly shelf: string
   readonly books: readonly Book[]
 }

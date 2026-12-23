@@ -16,7 +16,9 @@ export function discover(root) {
   const cases = []
   for (const pkg of ['compiler-ssr', 'server-renderer']) {
     const dir = join(root, 'packages', pkg, '__tests__')
-    const specs = readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.spec.ts')).sort()
+    const specs = readdirSync(dir, { recursive: true })
+      .filter(f => f.endsWith('.spec.ts'))
+      .sort()
     assert.ok(specs.length, `No tests under ${dir}`)
     for (const spec of specs) {
       const path = `${pkg}/__tests__/${spec}`
@@ -30,15 +32,19 @@ export function discover(root) {
         return node.quasis[0].value.cooked
       }
       // Vue repeats the same tests for each output API. Keep new modes visible for review.
-      const modes = program.body.filter(s => s.expression?.callee?.name === 'testRender')
+      const modes = program.body
+        .filter(s => s.expression?.callee?.name === 'testRender')
         .map(s => title(s.expression.arguments[0]))
       const trackedModes = modes.filter(mode => !nodeStreamModes.has(mode))
       const registrations = new Set()
+
       function labels(label, each) {
         const text = title(label)
         if (!each) return [text]
-        assert.ok(each.type === 'ArrayExpression' && each.elements.length && text.match(/%[sj]/g)?.length === 1,
-          `Review test format in ${path}`)
+        assert.ok(
+          each.type === 'ArrayExpression' && each.elements.length && text.match(/%[sj]/g)?.length === 1,
+          `Review test format in ${path}`,
+        )
         return each.elements.map(row => {
           const key = row?.type === 'ArrayExpression' ? row.elements[0] : row
           assert.ok(key, `Review test format in ${path}`)
@@ -47,12 +53,16 @@ export function discover(root) {
           else if (key.type === 'NullLiteral') value = null
           else if (key.type === 'Identifier' && key.name === 'undefined') value = undefined
           else {
-            assert.ok(['StringLiteral', 'NumericLiteral', 'BooleanLiteral'].includes(key.type), `Review test format in ${path}`)
+            assert.ok(
+              ['StringLiteral', 'NumericLiteral', 'BooleanLiteral'].includes(key.type),
+              `Review test format in ${path}`,
+            )
             value = key.value
           }
-          return text.replace(/%[sj]/, mode => mode === '%s' ? String(value) : String(JSON.stringify(value)))
+          return text.replace(/%[sj]/, mode => (mode === '%s' ? String(value) : String(JSON.stringify(value))))
         })
       }
+
       function visit(body, parents) {
         for (const statement of body) {
           const call = statement.expression
@@ -66,11 +76,16 @@ export function discover(root) {
             const method = factory.callee.property?.name
             if (method === 'each' && factory.arguments.length === 1) each = factory.arguments[0]
             else {
-              assert.ok(name === 'describe' && method === 'skipIf' && factory.arguments.length === 1 &&
-                source.slice(factory.arguments[0].start, factory.arguments[0].end) === '!global.gc',
-                `Review test format in ${path}`)
+              assert.ok(
+                name === 'describe' &&
+                  method === 'skipIf' &&
+                  factory.arguments.length === 1 &&
+                  source.slice(factory.arguments[0].start, factory.arguments[0].end) === '!global.gc',
+                `Review test format in ${path}`,
+              )
             }
           }
+
           registrations.add(call)
           for (const text of labels(label, each)) {
             const parts = [...parents, text]
@@ -79,6 +94,7 @@ export function discover(root) {
           }
         }
       }
+
       if (modes.length) {
         const suite = program.body.find(s => s.type === 'FunctionDeclaration' && s.id.name === 'testRender')
         const describe = suite.body.body.find(s => s.expression?.callee?.name === 'describe').expression
@@ -86,12 +102,14 @@ export function discover(root) {
       } else {
         visit(program.body, [])
       }
+
       // Count declarations separately from expanded table rows. A skipped
       // or unfamiliar registration must never disappear from the inventory.
       const count = source.match(/^\s*(?:test|it|describe)\s*[.(]/gm)?.length ?? 0
       assert.ok(count && registrations.size + (modes.length ? 1 : 0) === count, `Review test format in ${path}`)
     }
   }
+
   return cases
 }
 
@@ -115,26 +133,36 @@ function readMatrix(source) {
 
 function report(cases) {
   const lines = [
-    `# Vue ${version} SSR compatibility`, '',
+    `# Vue ${version} SSR compatibility`,
+    '',
     'Each row represents one upstream test in its output mode. The line number links to Vue.',
     'Node.js stream modes (`renderToNodeStream` and `pipeToNodeWritable`) are outside the',
-    'project scope. The matrix counts their shared tests once under `renderToString`.', '',
+    'project scope. The matrix counts their shared tests once under `renderToString`.',
+    '',
     'Passing means a unique [local template](../packages/compiler-vue/ssr-parity.test.mjs) exercises',
     'the behavior and must match Vue HTML in all four input states. Compiler rows compare',
-    'observable output. Vue itself checks JavaScript snapshots and internal helpers too.', '',
+    'observable output. Vue itself checks JavaScript snapshots and internal helpers too.',
+    '',
     'Unsupported means the native subset lacks part of the behavior or an equivalent test.',
     'Excluded means the case targets an API outside the native template compiler.',
     'Run `npm run test:parity` to validate the mapping and execute the comparisons.',
-    'See the [roadmap](../ROADMAP.md) for the update procedure.', '',
+    'See the [roadmap](../ROADMAP.md) for the update procedure.',
+    '',
     `<!-- inventory ${inventory(cases)} -->`,
   ]
   let last
   for (const row of cases) {
     if (row.path !== last) {
       last = row.path
-      lines.push('', `## ${row.path.replace('/__tests__/', '/')}`, '',
-        `<!-- spec ${row.hash} -->`, '',
-        '| Vue | Suite and case | Status | Local test or reason |', '| --- | --- | --- | --- |')
+      lines.push(
+        '',
+        `## ${row.path.replace('/__tests__/', '/')}`,
+        '',
+        `<!-- spec ${row.hash} -->`,
+        '',
+        '| Vue | Suite and case | Status | Local test or reason |',
+        '| --- | --- | --- | --- |',
+      )
     }
     lines.push(`| [L${row.line}](${url}${row.path}#L${row.line}) | \`${row.title}\` | ${row.status} | ${row.detail} |`)
   }
@@ -149,8 +177,12 @@ export function checkMatrix(templates, source = readFileSync(file, 'utf8')) {
   const mapped = new Set()
   const counts = { Passing: 0, Unsupported: 0, Excluded: 0 }
   assert.ok(rows.length && rows.every(r => r.hash), 'Missing Vue inventory')
-  assert.ok(source.includes(`<!-- inventory ${inventory(rows)} -->`), 'Vue inventory changed. Recheck upstream sources.')
+  assert.ok(
+    source.includes(`<!-- inventory ${inventory(rows)} -->`),
+    'Vue inventory changed. Recheck upstream sources.',
+  )
   assert.equal(new Set(rows.map(identity)).size, rows.length, 'Duplicate Vue test')
+
   for (const row of rows) {
     const id = identity(row)
     assert.equal(row.link, `${url}${row.path}#L${row.line}`, id)
@@ -165,18 +197,21 @@ export function checkMatrix(templates, source = readFileSync(file, 'utf8')) {
       assert.ok(row.detail !== 'Needs classification' && /^[A-Za-z].+ \S/.test(row.detail), `Missing reason: ${id}`)
     }
   }
+
   assert.ok(source === report(rows), 'Unexpected change to Vue matrix format or version')
   return counts
 }
 
 export function refresh(cases, source) {
   const previous = new Map(readMatrix(source).map(row => [identity(row), row]))
-  return report(cases.map(row => {
-    const old = previous.get(identity(row))
-    // Shared fixtures or assertions may change without a test being renamed.
-    const status = old?.hash === row.hash ? old.status : 'Review'
-    return { ...row, status, detail: old?.detail ?? 'Needs classification' }
-  }))
+  return report(
+    cases.map(row => {
+      const old = previous.get(identity(row))
+      // Shared fixtures or assertions may change without a test being renamed.
+      const status = old?.hash === row.hash ? old.status : 'Review'
+      return { ...row, status, detail: old?.detail ?? 'Needs classification' }
+    }),
+  )
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

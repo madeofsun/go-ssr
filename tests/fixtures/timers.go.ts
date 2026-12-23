@@ -2,8 +2,14 @@ import { Routine as Task } from '@vue-go/runtime/async'
 import { defineQuery } from '@vue-go/runtime/data'
 import { formatUTC as mark } from '@vue-go/runtime/format'
 
-export interface TimerKey { key: string }
-export interface TimerRow { name: string }
+export type TimerKey = {
+  key: string
+}
+
+export type TimerRow = {
+  name: string
+}
+
 export const fetchTimedRow = defineQuery<TimerKey, TimerRow>('/api/item')
 
 export const delay = async (ms: number) => await Task.sleep(ms)
@@ -42,7 +48,7 @@ export async function partial(ms: number): Promise<string> {
     },
     extra: async () => {
       try {
-        const label = await Task.withTimeout((ms), async () => {
+        const label = await Task.withTimeout(ms, async () => {
           await delay(50)
           return 'extra'
         })

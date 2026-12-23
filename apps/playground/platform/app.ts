@@ -7,24 +7,32 @@ import App from '../src/App.go.vue'
 import type { ReadingList } from '../src/core/reading.go'
 
 declare module 'vue-router' {
+  // oxlint-disable-next-line typescript/consistent-type-definitions -- Merge with Vue Router's RouteMeta.
   interface RouteMeta {
     middleware?: readonly Middleware[]
   }
 }
 
 const files = import.meta.glob<Middleware>('../src/middleware/*.global.go.ts', { eager: true, import: 'default' })
-const globals = Object.keys(files).sort().map(file => files[file]!)
+const globals = Object.keys(files)
+  .sort()
+  .map(file => files[file]!)
 
 export function createNavigation(history: RouterHistory, stores?: Record<string, StateTree>, signal?: AbortSignal) {
   const pinia = createPinia()
   if (stores) pinia.state.value = stores
   const router = createRouter({ routes, history, strict: true, sensitive: true })
   const app = { pinia, router }
-  router.beforeEach(createNavigationGuard({
-    app, globals, signal,
-    // Redirects supply their own params, independent of the previous route.
-    resolve: target => router.resolve(target as RouteLocationRaw, START_LOCATION),
-  }))
+  router.beforeEach(
+    createNavigationGuard({
+      app,
+      globals,
+      signal,
+      // Redirects supply their own params, independent of the previous route.
+      resolve: target => router.resolve(target as RouteLocationRaw, START_LOCATION),
+    }),
+  )
+
   return app
 }
 

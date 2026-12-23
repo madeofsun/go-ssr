@@ -1,16 +1,25 @@
 import { allows, baseType, goType, isArray, isOptional, isRecord } from './types.mjs'
 
+export function isRecordDeclaration(node) {
+  return node.type === 'TSTypeAliasDeclaration' || node.type === 'TSInterfaceDeclaration'
+}
+
 // The generated struct is the public JSON shape. Only optional properties get
 // omitempty, so an explicit zero or empty list survives the round trip.
 export function recordCode(name, fields, imports) {
-  const struct = [], arrays = [], checks = [], encode = []
+  const struct = [],
+    arrays = [],
+    checks = [],
+    encode = []
   let scalarOnly = true
+
   for (const [key, { field, type }] of Object.entries(fields)) {
     const optional = allows(type, 'undefined')
     const tag = `\`json:"${key}${optional ? ',omitempty' : ''}"\``
     const base = baseType(type)
     struct.push(`${field} ${goType(type)} ${tag}`)
     if (isRecord(base) || isArray(base)) scalarOnly = false
+
     if (isArray(base)) {
       const element = base.slice(2)
       arrays.push(`${field} ssr.ArrayInput[${element}] ${tag}`)
@@ -39,22 +48,29 @@ ${struct.join('\n')}
   imports.add('fmt')
   const decode = [
     `if bytes.Equal(bytes.TrimSpace(data), []byte("null")) { return fmt.Errorf("expected a ${name} object") }`,
-    `type plain ${name}`, 'var next plain',
+    `type plain ${name}`,
+    'var next plain',
   ]
-  if (arrays.length) decode.push(`in := struct {
+  if (arrays.length)
+    decode.push(`in := struct {
 *plain
 ${arrays.join('\n')}
 }{plain: &next}`)
   decode.push(
     `if err := json.Unmarshal(data, &${arrays.length ? 'in' : 'next'}); err != nil { return err }`,
-    ...checks, `*v = ${name}(next)`, 'return nil',
+    ...checks,
+    `*v = ${name}(next)`,
+    'return nil',
   )
-  const marshal = encode.length ? `
+  const marshal = encode.length
+    ? `
 func (v ${name}) MarshalJSON() ([]byte, error) {
 ${encode.join('\n')}
 type plain ${name}
 return json.Marshal(plain(v))
-}` : ''
+}`
+    : ''
+
   return `${declaration}
 
 func (v *${name}) UnmarshalJSON(data []byte) error {

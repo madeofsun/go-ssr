@@ -1,6 +1,6 @@
 type Values = Readonly<Record<string, string | undefined>>
 
-export interface RouteLocation {
+export type RouteLocation = {
   readonly name: string
   readonly path: string
   readonly fullPath: string
@@ -8,13 +8,13 @@ export interface RouteLocation {
   readonly query: Values
 }
 
-type Destination = string | { name: string, params?: Record<string, string | readonly string[] | undefined> }
+type Destination = string | { name: string; params?: Record<string, string | readonly string[] | undefined> }
 type Result = void | boolean | Destination
 export type Middleware = (to: RouteLocation, from: RouteLocation | undefined) => Promise<Result>
 
 export declare function defineRouteMiddleware(body: Middleware): Middleware
 
-interface Route {
+type Route = {
   name?: string | symbol | null | undefined
   path: string
   fullPath: string

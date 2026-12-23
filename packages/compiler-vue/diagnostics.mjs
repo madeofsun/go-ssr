@@ -20,12 +20,14 @@ function position(pos) {
 }
 
 function plain(text) {
-  return stripVTControlCharacters(text).replaceAll('\t', '  ').replace(/[\x00-\x1f\x7f]/g, ' ')
+  // oxlint-disable-next-line no-control-regex -- Strip remaining ASCII controls from terminal output.
+  const controls = /[\x00-\x1f\x7f]/g
+  return stripVTControlCharacters(text).replaceAll('\t', '  ').replace(controls, ' ')
 }
 
 function render(diagnostic, color) {
   const { filename, start, end, reason, hint, sourceLine } = diagnostic
-  const paint = (code, text) => color ? `\x1b[${code}m${text}\x1b[0m` : text
+  const paint = (code, text) => (color ? `\x1b[${code}m${text}\x1b[0m` : text)
   const label = String(start.line)
   const before = plain(sourceLine.slice(0, start.column - 1))
   const stop = end.line === start.line ? end.column - 1 : sourceLine.length

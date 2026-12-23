@@ -14,7 +14,10 @@ export async function renderPage(initialState: Portfolio, setup?: Record<string,
   const router = createDashboardRouter(createMemoryHistory(), pinia)
   const failure = await router.push({ name: initialState.page as RouteRecordName })
   if (failure) throw failure
-  const app = createSSRApp(App).use(pinia).use(router).use(createVuetify({ ssr: true }))
+  const app = createSSRApp(App)
+    .use(pinia)
+    .use(router)
+    .use(createVuetify({ ssr: true }))
   provideSetup(app, setup)
   const context: SSRContext = {}
   const html = await renderToString(app, context)

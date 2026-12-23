@@ -50,17 +50,23 @@ const keys = $clientOnly((event: KeyboardEvent) => {
     event.preventDefault()
     open('search')
   }
+
   if (event.key === 'Escape') portfolio.model.drawer = false
 })
 
 onMounted(() => {
   window.addEventListener('keydown', keys)
-  watch(nav.route, () => { dialog.value = '' })
-  watch(() => portfolio.model.positions, positions => {
-    if (positions.some(p => p.symbol === ticker.value)) return
-    ticker.value = positions[0]!.symbol
-    if (dialog.value === 'asset' || dialog.value === 'trade') dialog.value = ''
+  watch(nav.route, () => {
+    dialog.value = ''
   })
+  watch(
+    () => portfolio.model.positions,
+    positions => {
+      if (positions.some(p => p.symbol === ticker.value)) return
+      ticker.value = positions[0]!.symbol
+      if (dialog.value === 'asset' || dialog.value === 'trade') dialog.value = ''
+    },
+  )
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', keys)
@@ -99,9 +105,7 @@ onUnmounted(() => {
           <h3>Markets</h3>
           <div class="index"><span>S&amp;P 500</span><strong>6,204.95</strong><small>+0.52%</small></div>
           <div class="index"><span>Nasdaq</span><strong>20,369.73</strong><small>+0.47%</small></div>
-          <div class="index">
-            <span>Dow Jones</span><strong>44,094.77</strong><small class="red">−0.18%</small>
-          </div>
+          <div class="index"><span>Dow Jones</span><strong>44,094.77</strong><small class="red">−0.18%</small></div>
         </div>
         <div class="contours"></div>
         <button class="profile" @click="open('profile')">
@@ -127,19 +131,10 @@ onUnmounted(() => {
             <VBtn variant="text" class="search" aria-label="Search assets" @click="open('search')"
               ><i class="ico magnify"></i><span>Search assets</span><kbd>⌘ K</kbd></VBtn
             >
-            <VBtn
-              variant="text"
-              class="square bell"
-              aria-label="Notifications"
-              @click="open('notifications')"
-            >
+            <VBtn variant="text" class="square bell" aria-label="Notifications" @click="open('notifications')">
               <i class="ico notify"></i><b v-if="model.unread"></b>
             </VBtn>
-            <VBtn
-              variant="flat"
-              class="primary-btn"
-              aria-label="Add transaction"
-              @click="open('trade')"
+            <VBtn variant="flat" class="primary-btn" aria-label="Add transaction" @click="open('trade')"
               ><i class="ico plus"></i><span>Add transaction</span></VBtn
             >
           </div>
