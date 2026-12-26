@@ -125,7 +125,12 @@ or `v-model`. A missing optional string renders empty content.
 - Undeclared attributes fall through to a single root element or component.
   Multiple roots receive no automatic attributes. Use
   `defineOptions({ inheritAttrs: false })` with `v-bind="$attrs"` to choose
-  a different target. Typed records also support [object binding](../compiler/typescript.md#object-array-and-prop-spread).
+  a different target. When a child declares a matching string, number or
+  Boolean prop, it receives the typed value. A bare Boolean prop such as
+  `<Child disabled />` means true. Declare required props on the wrapper
+  and bind them explicitly on the child. Do the same for records, arrays
+  or incompatible prop types across outlets.
+  Typed records also support [object binding](../compiler/typescript.md#object-array-and-prop-spread).
 - The [attribute runtime](../../packages/runtime/go/ssr/attrs.go) keeps source order. Later attributes
   override earlier ones, classes combine and later style properties win on
   matching keys. Templates accept class strings, boolean maps and nested arrays,

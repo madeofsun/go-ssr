@@ -12,6 +12,66 @@ type Attribute struct {
 	Value    string
 	Style    Style
 	Omit     bool
+	prop     any
+}
+
+// A wrapper may render the same attributes at a native outlet and at a
+// component outlet. Keep the typed value until the receiving props are known.
+type forwardedProp[T formScalar] struct {
+	name  string
+	value *T
+}
+
+func ForwardProp[T formScalar](name, original, htmlName string, value *T, boolean bool) Attribute {
+	attr := Attribute{Name: htmlName, Original: original, prop: forwardedProp[T]{name, value}}
+	if value == nil {
+		attr.Omit = true
+		return attr
+	}
+
+	model := Scalar(*value)
+	if boolean {
+		attr.Omit = !model.IncludeChecked()
+	} else {
+		attr.Value = model.text
+	}
+	return attr
+}
+
+// TakeProp consumes a prop from this outlet only. A later explicit binding
+// wins even though the earlier inherited attribute must still be removed.
+func TakeProp[T formScalar](attrs *Attrs, name string, fallback *T, override bool) *T {
+	// Kebab and camel spellings are distinct attribute keys but can both
+	// address the same prop. Consume both, retaining the last value.
+	var remaining Attrs
+	for i, attr := range *attrs {
+		prop, ok := attr.prop.(forwardedProp[T])
+		if !ok || prop.name != name {
+			if remaining != nil {
+				remaining = append(remaining, attr)
+			}
+			continue
+		}
+
+		if remaining == nil {
+			remaining = make(Attrs, i, len(*attrs)-1)
+			copy(remaining, (*attrs)[:i])
+		}
+		if override {
+			fallback = prop.value
+		}
+	}
+	if remaining != nil {
+		*attrs = remaining
+	}
+	return fallback
+}
+
+// A bare Boolean prop casts to true only at the component outlet. A native
+// outlet using the same $attrs still receives the original string.
+func (a Attribute) WithValue(value string) Attribute {
+	a.Value = value
+	return a
 }
 
 func (a Attribute) WithName(original string) Attribute {

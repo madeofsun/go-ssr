@@ -158,6 +158,7 @@ export const attributes = (scope, models, imports) => {
   }
 
   const entry = (key, expr, inSlot) => {
+    if (expr.forwarded) return expr.forwarded
     const name = attrName(key)
     const prefix = `Name: ${quote(name)}` + (key === name ? '' : `, Original: ${quote(key)}`)
     if (name === 'class') return `{${prefix}, Value: ${classes(expr)}}`

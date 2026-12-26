@@ -13,5 +13,8 @@ func renderPageWatchlist(out *ssr.Buffer) {
 }
 
 func RenderPageWatchlistWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
-	view1.RenderAssetLedgerWith(out, &view1.AssetLedgerProps{Title: "Watchlist", Weekly: false}, scopeIDs.Apply(attrs), nil, ssr.Scope{})
+	outletAttrs0 := scopeIDs.Apply(attrs)
+	outletProp1 := ssr.TakeProp(&outletAttrs0, "title", ssr.Some[string]("Watchlist"), true)
+	outletProp2 := ssr.TakeProp(&outletAttrs0, "weekly", ssr.Some[bool](false), true)
+	view1.RenderAssetLedgerWith(out, &view1.AssetLedgerProps{Title: *outletProp1, Weekly: *outletProp2}, outletAttrs0, nil, ssr.Scope{})
 }

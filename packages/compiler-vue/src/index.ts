@@ -10,6 +10,7 @@ import {
   expression,
   field,
   goPackages,
+  goType,
   isArray,
   isLiteral,
   isOptional,
@@ -17,7 +18,7 @@ import {
   recordFields,
   validateSourcePath,
 } from '@go-ssr/compiler/core'
-import { isBooleanAttr, isSVGTag, camelize, capitalize } from '@vue/shared'
+import { isBooleanAttr, isSVGTag, camelize, capitalize, hyphenate } from '@vue/shared'
 import { attributes, attrName, properties } from './attributes.js'
 import { forms } from './forms.js'
 import { prepareScripts } from './setup.js'
@@ -57,6 +58,18 @@ const calls = (node, name) => node?.type === 'CallExpression' && identifier(node
 // Vue casts absent Boolean props to false. An explicitly bound undefined
 // stays undefined. Nested record fields never undergo prop casting.
 const booleanDefault = type => allows(type, 'undefined') && baseType(type) === 'bool'
+
+const forwardedScalar = (type: string) => ['string', 'bool', 'float64'].includes(baseType(type))
+
+const forwardedAttribute = (key: string, type: string, code: string, target: string) => {
+  const prop = camelize(key)
+  if (!forwardedScalar(type) || ['class', 'style'].includes(prop)) {
+    throw new Error(`Unsupported forwarded prop ${prop}. Declare it on ${target} and bind it explicitly`)
+  }
+  const name = attrName(key)
+  if (!isOptional(type)) code = `ssr.Some[${type}](${code})`
+  return `ssr.ForwardProp(${quote(prop)}, ${quote(key)}, ${quote(name)}, ${code}, ${isBooleanAttr(name)})`
+}
 
 const renderParameters = (name, setup) => {
   if (!setup) return { input: ', ctx ' + name + 'Bindings', pass: ', ctx' }
@@ -110,6 +123,8 @@ const component = (name, spec, components, models, imports, resolve, development
   const textareas = new Set()
   let loop = 0
   let spread = 0
+  let outletID = 0
+  const forwarded = new Map<string, string | null>()
   let pending = ''
 
   const emit = line => {
@@ -159,11 +174,25 @@ const component = (name, spec, components, models, imports, resolve, development
     return pairs
   }
 
+  // Discover prop names through chains of wrappers before compiling their
+  // callers. Conflicting outlets matter only when a caller supplies that key.
+  const forward = (key: string, type: string | null) => {
+    if (Object.hasOwn(spec.bindings, key)) return
+    if (forwarded.has(key) && forwarded.get(key) !== type) {
+      forwarded.set(key, null)
+    } else {
+      forwarded.set(key, type)
+    }
+  }
+
   // Vue only inserts _attrs at fallthrough roots. Explicit $attrs works
   // independently of inheritAttrs and preserves its position in v-bind.
   const inputs = (node, scope, target?, direct = false, routeParams?) => {
     const required = new Map(Object.entries<string>(target ? components[target].bindings : {}))
-    const args = new Map()
+    const args = new Map<string, string>()
+    const downstream: Map<string, string | null> = target ? resolve(target).forwarded : new Map()
+    const explicit = new Map<string, string>()
+    let inherits = false
     scope = new Map(scope)
     const attrs = attributes(scope, models, imports)
     let inherited = 'nil'
@@ -175,6 +204,10 @@ const component = (name, spec, components, models, imports, resolve, development
       let part
       if (identifier(group, '_attrs')) {
         part = setup?.inheritAttrs === false ? 'nil' : 'attrs'
+        if (part === 'attrs') {
+          inherits = true
+          explicit.clear()
+        }
         if (direct && group === groups.at(-1)) {
           trailingScope = true
         } else {
@@ -187,6 +220,8 @@ const component = (name, spec, components, models, imports, resolve, development
         !group.computed
       ) {
         part = 'attrs'
+        inherits = true
+        explicit.clear()
       } else {
         const extra: [string, object][] = []
         const bindings: SpreadBinding[] = []
@@ -200,13 +235,29 @@ const component = (name, spec, components, models, imports, resolve, development
           }
           if (prop === 'className') throw new Error('Use class or :class instead of className')
 
-          if (target && required.has(prop)) {
-            const type = required.get(prop)!
-            const v = expression(expr, scope, models, imports, false, type)
+          if (target && (required.has(prop) || downstream.has(prop))) {
+            const type = required.get(prop) ?? downstream.get(prop)
+            if (!type) throw new Error(`Conflicting forwarded prop types for ${prop}`)
+            const booleanLiteral =
+              baseType(type) === 'bool' &&
+              expr.type === 'StringLiteral' &&
+              (expr.value === '' || expr.value === hyphenate(prop))
+            const v = booleanLiteral
+              ? { type: 'bool', code: 'true' }
+              : expression(expr, scope, models, imports, false, type)
             let code = expect(v, type)
+            if (!required.has(prop)) {
+              let forwarded = forwardedAttribute(key, type, code, target)
+              if (booleanLiteral && !isBooleanAttr(attrName(key))) {
+                forwarded += `.WithValue(${quote(expr.value)})`
+              }
+              extra.push([key, { forwarded, optionalKey: expr.optionalKey }])
+              continue
+            }
+            explicit.set(prop, expr.optionalKey ? `${expr.optionalKey} == nil` : 'false')
             if (expr.optionalKey && args.has(prop)) throw new Error(`Ambiguous optional spread field ${prop}`)
             if (expr.optionalKey && booleanDefault(type)) code = `ssr.Some(ssr.OptionalFlag(${code}))`
-            if (args.has(prop)) overwritten.push(args.get(prop))
+            if (args.has(prop)) overwritten.push(args.get(prop)!)
             args.set(prop, code)
           } else {
             extra.push([key, expr])
@@ -232,6 +283,11 @@ const component = (name, spec, components, models, imports, resolve, development
 
       if (required.has(key)) {
         args.set(key, expect({ type, code }, required.get(key)!))
+      } else if (downstream.has(key)) {
+        const propType = downstream.get(key)
+        if (!propType) throw new Error(`Conflicting forwarded prop types for ${key}`)
+        const value = expect({ type, code }, propType)
+        fallthrough.push([key, { forwarded: forwardedAttribute(key, propType, value, target) }])
       } else if (components[target].setup?.inheritAttrs !== false) {
         // Undeclared params on layouts fall through to the root element.
         // Vue's SSR attribute renderer omits array values.
@@ -250,6 +306,25 @@ const component = (name, spec, components, models, imports, resolve, development
     if (missing.length) throw new Error(`Missing props for ${target}: ${missing.join(', ')}`)
     for (const [key, type] of required) {
       if (!args.has(key) && booleanDefault(type)) args.set(key, 'ssr.Some(false)')
+    }
+
+    if (inherits && target) {
+      for (const [key, type] of downstream) forward(key, type)
+      const local = 'outletAttrs' + outletID++
+      for (const [key, type] of required) {
+        if (Object.hasOwn(spec.bindings, key)) continue
+        forward(key, type)
+        if (!forwardedScalar(type)) continue
+        if (inherited !== local) {
+          emit(`${local} := ${inherited}`)
+          inherited = local
+        }
+        let fallback = args.get(key) ?? `(${goType(type)})(nil)`
+        if (!isOptional(type)) fallback = `ssr.Some[${type}](${fallback})`
+        const value = 'outletProp' + outletID++
+        emit(`${value} := ssr.TakeProp(&${local}, ${quote(key)}, ${fallback}, ${explicit.get(key) ?? 'true'})`)
+        args.set(key, isOptional(type) ? value : '*' + value)
+      }
     }
 
     return { args: Array.from(args, ([key, code]) => `${field(key)}: ${code}`), inherited, trailingScope }
@@ -840,7 +915,7 @@ const component = (name, spec, components, models, imports, resolve, development
     `func render${name}With(out *ssr.Buffer${input}, attrs ssr.Attrs, slots ${contract.type}, scopeIDs ssr.Scope) {`,
   )
 
-  return { code: lines.join('\n'), contract, needsSuspense }
+  return { code: lines.join('\n'), contract, needsSuspense, forwarded }
 }
 
 const lower = ({

@@ -161,6 +161,13 @@ const examples = {
   ValueAttrs:
     '<div :title="note" :data-count="amount" :aria-hidden="flag"><i :title="alias" :data-x="amount" :aria-checked="flag"/></div>',
   ValueFlags: '<input :checked="flag" :disabled="flag"><input :readonly="flag"/>',
+  ForwardedProps: '<ForwardLabel label="Read more" title="ok"/><ForwardLabel :label="note"/><ForwardLabel/>',
+  ForwardedExplicit: '<ManualForward label="Read more"/><ManualForward/>',
+  ForwardedOverride: '<OverrideForward label="parent"/><OverrideForward/>',
+  ForwardedMixed: '<MixedForward flag/><MixedForward flag="flag"/><MixedForward :flag="false"/>',
+  ForwardedNames: '<NameForward line-label="first" lineLabel="last" title="extra"/>',
+  ForwardedBoolean:
+    '<BooleanBox flag/><ForwardBoolean flag/><ForwardBoolean :flag="false"/><ForwardBoolean :flag="flag"/>',
   ValueBooleanProps:
     '<BooleanBox/><BooleanBox :flag="undefined"/><BooleanBox :flag="false"/><BooleanBox :flag="flag"/>',
   ValueLiteral:
@@ -538,6 +545,36 @@ const children = {
     script: 'type Classes = { class: string }; defineProps<{obj: Classes}>()',
     template: '<div v-bind="obj"/>',
   },
+  ForwardLabel: {
+    script: "import OptionalBox from './OptionalBox.go.vue'",
+    template: '<OptionalBox/>',
+  },
+  ManualForward: {
+    inheritAttrs: false,
+    script: "import OptionalBox from './OptionalBox.go.vue'",
+    template: '<OptionalBox v-bind="$attrs"/><OptionalBox v-bind="$attrs" label="local"/>',
+  },
+  OverrideForward: {
+    script: "import ForwardLabel from './ForwardLabel.go.vue'",
+    template: '<ForwardLabel label="local"/>',
+  },
+  MixedForward: {
+    script: "import BooleanBox from './BooleanBox.go.vue'",
+    template: '<BooleanBox v-bind="$attrs"/><span v-bind="$attrs"/>',
+  },
+  NameForward: {
+    script: "import LineBox from './LineBox.go.vue'",
+    template: '<LineBox/>',
+  },
+  LineBox: {
+    props: ['lineLabel'],
+    script: 'defineProps<{lineLabel?:string}>()',
+    template: '<i>{{ lineLabel }}</i>',
+  },
+  ForwardBoolean: {
+    script: "import BooleanBox from './BooleanBox.go.vue'",
+    template: '<BooleanBox/>',
+  },
   BooleanBox: {
     props: { flag: Boolean },
     script: 'defineProps<{flag?:boolean}>()',
@@ -737,7 +774,7 @@ before(async () => {
   )
 
   for (const [name, { template, script = '', inheritAttrs }] of Object.entries(children)) {
-    const setup = inheritAttrs === false ? 'defineOptions({inheritAttrs: false})' : script
+    const setup = inheritAttrs === false ? script + '\ndefineOptions({inheritAttrs: false})' : script
     components[name] = {
       filename: name + '.go.vue',
       source: `<script setup lang="ts">${setup}</script><template>${template}</template>`,
