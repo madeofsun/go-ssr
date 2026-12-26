@@ -107,9 +107,10 @@ Watchlist only request the summary.
 | `/api/portfolio/summary?page=Overview` | 2 s | Cancel any pending chart request. SSR returns 502 for a service error or 504 on timeout. A browser refresh keeps the previous data and offers **Retry**. |
 | `/api/portfolio/trend?range=6M` | 500 ms | Show balances and holdings with `trend: null`. Keep the selected range and offer **Retry chart**, which requests only the chart. |
 
-The chart handles its own deadline outside the timeout callback. An aborted
-navigation or failed sibling cancels the enclosing task, so the catch block
-rethrows in that case.
+On Overview, the 2 s deadline encloses the group so the handler can distinguish
+its expiry from a parallel failure. The chart has its own 500 ms deadline.
+`Routine.result` captures a chart failure while preserving cancellation from
+navigation or a failed summary.
 
 ```ts
 import { defineQuery } from '@go-ssr/runtime/data'
@@ -122,15 +123,10 @@ const requiredSummary = async (page: string) => {
   return await Routine.withTimeout(2000, async () => await loadSummary({ page }))
 }
 
-export const loadPerformance = async (range: string): Promise<Trend | null> => {
-  try {
-    const trend = await Routine.withTimeout(500, async () => await loadTrend({ range }))
-    if (trend.range !== range || trend.samples.length === 0 || trend.path === '') return null
-    return trend
-  } catch (error) {
-    if (Routine.CTX().cancelled) throw error
-    return null
-  }
+const fetchTrend = async (range: string): Promise<Trend | null> => {
+  const trend = await Routine.withTimeout(500, async () => await loadTrend({ range }))
+  if (trend.range !== range || trend.samples.length === 0 || trend.path === '') return null
+  return trend
 }
 
 export const loadDashboard = async (params: PortfolioQuery): Promise<PortfolioSnapshot> => {
@@ -138,11 +134,13 @@ export const loadDashboard = async (params: PortfolioQuery): Promise<PortfolioSn
     const data = await requiredSummary(params.page)
     return await snapshot(data, params, null)
   }
-  const { summary, chart } = await Routine.parallel({
-    summary: async () => await requiredSummary(params.page),
-    chart: async () => await loadPerformance(params.range),
+  return await Routine.withTimeout(2000, async () => {
+    const { summary, chart } = await Routine.parallel({
+      summary: async () => await loadSummary({ page: params.page }),
+      chart: () => Routine.result(fetchTrend(params.range)),
+    })
+    return await snapshot(summary, params, chart.ok ? chart.value : null)
   })
-  return await snapshot(summary, params, chart)
 }
 ```
 

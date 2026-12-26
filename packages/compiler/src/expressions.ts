@@ -9,12 +9,15 @@ import {
   isLiteral,
   isOptional,
   isRecord,
+  isRoutineResult,
+  resultValue,
   optionalScalar,
   union,
 } from './types.js'
 import { branch, logical, member, predicate, presence } from './flow.js'
 import { arrayValue, objectValue } from './spread.js'
 import { failure, located } from './diagnostics.js'
+import { goPackages } from './go-imports.js'
 
 type Callable = ExpressionResult & {
   type: 'function'
@@ -25,7 +28,26 @@ type Callable = ExpressionResult & {
 const isCallable = (value: ExpressionResult): value is Callable =>
   value.type === 'function' && 'params' in value && 'result' in value
 
+export const isAsyncRoutineMethod = (name: string) => ['parallel', 'sleep', 'withTimeout', 'result'].includes(name)
+
 export const contextAccess = Symbol('routine context read')
+const filterDepth = Symbol('nested filter depth')
+
+// Carry the outcome through the same branch facts as optional field guards.
+// The tokens belong to the result binding, so a guard cannot unlock another call.
+const outcome = (owner, ok: boolean) => member(owner, ok ? 'success' : 'failure', 'bool', owner.code + '.OK')
+
+export const errorCode = (node, scope, models, imports) => {
+  if (node?.type === 'Identifier') {
+    const binding = scope.get(node.name)
+    if (binding?.type === 'caught') return binding.code
+  }
+  if (node?.type !== 'MemberExpression' || node.computed || node.property.name !== 'error') return
+  const owner = expression(node.object, scope, models, imports)
+  if (!isRoutineResult(owner.type)) return
+  if (!scope.has(outcome(owner, false))) throw failure(node, 'Check !result.ok before reading result.error')
+  return owner.code + '.Err'
+}
 
 export const display = (value: TypedValue, imports: Set<string>): string => {
   if (optionalScalar(value.type)) return `ssr.OptionalText(${value.code})`
@@ -73,7 +95,7 @@ export const expression = (
 }
 
 const conditionalType = (yes: string, no: string) => {
-  if ([yes, no].some(type => isLiteral(type) || isOptional(type))) return union([yes, no])
+  if ([yes, no].some(type => isLiteral(type) || isOptional(type) || isRoutineResult(type))) return union([yes, no])
   return no === 'float64' ? no : yes
 }
 
@@ -98,7 +120,7 @@ const evaluate = (
       if (scope.has(node.name)) {
         const binding = scope.get(node.name)
         if (binding.type === 'caught') {
-          throw new Error('Caught errors may only be rethrown or checked with Routine.isCancelled or Routine.isTimeout')
+          throw new Error('Caught errors may only be rethrown or checked with a Routine error predicate')
         }
         if (binding.type === 'async') {
           throw failure(
@@ -182,7 +204,7 @@ const evaluate = (
           : scope.get(contextAccess)(node.object))
       ) {
         if (key !== 'cancelled') throw new Error('Only the read-only context.cancelled flag is supported')
-        return { type: 'bool', code: '(ctx.Err() != nil)' }
+        return { type: 'bool', code: '(routine.Err(ctx) != nil)' }
       }
 
       const resolved = models.bindings?.resolveMember(node, key, scope)
@@ -190,6 +212,15 @@ const evaluate = (
 
       const owner = sub(node.object)
       const { type, code } = owner
+      if (isRoutineResult(type)) {
+        if (key === 'ok') {
+          return { type: 'bool', code: code + '.OK', yes: [outcome(owner, true)], no: [outcome(owner, false)] }
+        }
+        if (key !== 'value') throw new Error('Use result.error only to rethrow or check a failed result')
+        if (!scope.has(outcome(owner, true))) throw new Error('Check result.ok before reading result.value')
+        if (resultValue(type) === 'void') throw new Error('A void result has no value')
+        return read(member(owner, key, resultValue(type), code + '.Value'))
+      }
       const property = models.bindings?.property(owner, key)
       if (property) return read(property)
       if (key === 'length') {
@@ -215,7 +246,7 @@ const evaluate = (
       }
 
       if (fn.object?.type === 'Identifier' && scope.get(fn.object.name)?.type === 'routine') {
-        if (['parallel', 'sleep', 'withTimeout'].includes(fn.property.name)) {
+        if (isAsyncRoutineMethod(fn.property.name)) {
           throw failure(
             node,
             `Immediately await Routine.${fn.property.name}(...). Pending calls cannot outlive their scope.`,
@@ -237,16 +268,20 @@ const evaluate = (
         !fn.computed &&
         fn.object.type === 'Identifier' &&
         scope.get(fn.object.name)?.type === 'routine' &&
-        ['isCancelled', 'isTimeout'].includes(fn.property.name)
+        ['isCancelled', 'isTimeout', 'isParallelError'].includes(fn.property.name)
       ) {
         const [arg] = node.arguments
-        const error = arg?.type === 'Identifier' && scope.get(arg.name)
-        if (error?.type !== 'caught' || node.arguments.length !== 1 || node.typeParameters) {
-          throw new Error(`Routine.${fn.property.name} requires one caught error`)
+        const error = errorCode(arg, scope, models, imports)
+        if (!error || node.arguments.length !== 1 || node.typeParameters) {
+          throw new Error(`Routine.${fn.property.name} requires one caught error or guarded result.error`)
+        }
+        if (fn.property.name === 'isParallelError') {
+          imports.add(goPackages.routine)
+          return { type: 'bool', code: `(${error} == routine.ErrParallel)` }
         }
         imports.add('errors')
         const kind = fn.property.name === 'isCancelled' ? 'Canceled' : 'DeadlineExceeded'
-        return { type: 'bool', code: `errors.Is(${error.code}, context.${kind})` }
+        return { type: 'bool', code: `errors.Is(${error}, context.${kind})` }
       }
 
       if (fn.type === 'MemberExpression' && !fn.computed && fn.property.name === 'includes') {
@@ -275,7 +310,10 @@ const evaluate = (
 
         const inner = new Map(scope)
         if (!models.has('*' + list.type.slice(2))) throw new Error('filter requires an array of records')
-        const item = { type: '*' + list.type.slice(2), code: 'item' + scope.size }
+        // A shadowing parameter can leave scope.size unchanged.
+        const depth = scope.get(filterDepth) ?? 0
+        inner.set(filterDepth, depth + 1)
+        const item = { type: '*' + list.type.slice(2), code: 'item' + depth }
         inner.set(callback.params[0].name, item)
         const check = condition(callback.body, inner, models, imports)
         const keep = `func(${item.code} ${item.type}) bool { return ${check.code} }`
@@ -412,7 +450,14 @@ const evaluate = (
       }
 
       if (['===', '!=='].includes(op) && ['bool', 'string'].includes(left.type)) {
-        return { type: 'bool', code: `(${left.code} ${op.slice(0, 2)} ${expect(right, left.type)})` }
+        const code = `(${left.code} ${op.slice(0, 2)} ${expect(right, left.type)})`
+        // Only a literal fixes which outcome of the other operand is true.
+        if (node.left.type === 'BooleanLiteral' || node.right.type === 'BooleanLiteral') {
+          const [literal, guard] = node.left.type === 'BooleanLiteral' ? [node.left, right] : [node.right, left]
+          const same = literal.value === (op === '===')
+          return { type: 'bool', code, yes: same ? guard.yes : guard.no, no: same ? guard.no : guard.yes }
+        }
+        return { type: 'bool', code }
       }
       break
     }

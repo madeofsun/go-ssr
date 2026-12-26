@@ -14,6 +14,7 @@ import {
   importFormats,
   initializer,
   isLiteral,
+  isRoutineResult,
   isRecordDeclaration,
   member,
   moduleSymbols,
@@ -348,7 +349,7 @@ const awaitSetup = (init, id, code, env) => {
   check(loader?.type === 'async' && !call.typeParameters, 'Await a directly imported shared loader in setup', init)
   const { result, params } = loader
   check(
-    result !== 'void' && !result.includes('undefined') && !result.includes('_spread'),
+    result !== 'void' && !isRoutineResult(result) && !result.includes('undefined') && !result.includes('_spread'),
     'Setup loaders must return public JSON data. Use a scalar, a named record, an array or a nullable object',
     init,
   )

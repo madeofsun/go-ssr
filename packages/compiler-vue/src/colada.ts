@@ -8,6 +8,7 @@ import {
   field,
   goPackages,
   goType,
+  isRoutineResult,
   typeOf,
   union,
 } from '@go-ssr/compiler/core'
@@ -122,6 +123,7 @@ const compileFactory = (item, env): QueryFactory => {
   check(
     loader?.type === 'async' &&
       loader.result !== 'void' &&
+      !isRoutineResult(loader.result) &&
       !loader.result.includes('undefined') &&
       !loader.result.includes('_spread'),
     'A shared query must call a typed loader returning public data',

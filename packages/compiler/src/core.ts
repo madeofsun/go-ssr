@@ -30,6 +30,7 @@ export {
   isArray,
   isLiteral,
   isOptional,
+  isRoutineResult,
   optionalScalar,
   union,
 } from './types.js'

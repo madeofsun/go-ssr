@@ -91,7 +91,7 @@ export const defineQuery = <Input extends { [K in keyof Input]-?: string }, Outp
     throw new Error('Expected a local /api/ path')
   }
 
-  const load = async (params: Input, signal?: AbortSignal): Promise<Output> => {
+  const load = async (params: Input, signal?: AbortSignal, checkCancelled?: () => void): Promise<Output> => {
     const query = new URLSearchParams()
     for (const key of contract?.params ?? Object.keys(params)) {
       const value = params[key as keyof Input]
@@ -101,6 +101,8 @@ export const defineQuery = <Input extends { [K in keyof Input]-?: string }, Outp
     query.sort()
 
     const url = query.size ? path + '?' + query : path
+    // URL encoding can exhaust the deadline before the timer callback runs.
+    checkCancelled?.()
     const response = await fetch(url, {
       signal,
       cache: 'no-store',

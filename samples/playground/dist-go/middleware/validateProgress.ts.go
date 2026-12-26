@@ -7,25 +7,26 @@ import (
 	"context"
 	"github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/routine"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	view1 "github.com/madeofsun/go-ssr/samples/playground/dist-go/stores"
 )
 
 func MiddlewareValidateProgress(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
 	local0 := to.Params.Get("shelf")
 	if local0 == nil {
-		return router.Allow(false), nil
+		return routine.Finish[*router.Decision](ctx, router.Allow(false))
 	}
 	store1 := view1.UseCounterStore(router.AppFrom(ctx).Pinia)
 	if ssr.Equal(to.Query.Get("requireGoal"), ssr.Some[string]("1")) && !(store1.ReachedGoal()) {
-		return router.Allow(false), nil
+		return routine.Finish[*router.Decision](ctx, router.Allow(false))
 	}
 	local2 := to.Params.Get("section")
 	if (local2 != nil) && (*local2 != "unread") {
-		return &router.Decision{Name: "progress", Params: router.Params{"shelf": {*local0}}}, nil
+		return routine.Finish[*router.Decision](ctx, &router.Decision{Name: "progress", Params: router.Params{"shelf": {*local0}}})
 	}
-	return router.Allow(true), nil
+	return routine.Finish[*router.Decision](ctx, router.Allow(true))
 }

@@ -162,7 +162,10 @@ Expect the destination's rules to run again when the browser requests it.
   Read store and cache values before starting concurrent tasks.
 - Use ordinary shared async loaders and `Routine` operations. An HTTP
   disconnect cancels request work. A newer browser guard cancels the previous
-  routine. A superseded result cannot redirect the new navigation.
+  routine. A canceled guard waits for cleanup of the query it started.
+  If the guard joined an existing request, it stops waiting immediately
+  and leaves that request running. A superseded result cannot redirect
+  the new navigation.
 - `onBeforeRouteLeave` and `onBeforeRouteUpdate` in a `.go.vue` component
   run only in the browser. The reading list asks before discarding an edited
   title. These callbacks can use browser APIs and client-only imports.

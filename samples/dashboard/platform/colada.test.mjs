@@ -48,8 +48,8 @@ const pendingQuery = () => {
     key: ['shared'],
     query({ signal }) {
       // Settle manually so cancellation can be checked before the transport responds.
-      const { promise, resolve } = Promise.withResolvers()
-      requests.push({ signal, resolve })
+      const { promise, resolve, reject } = Promise.withResolvers()
+      requests.push({ signal, resolve, reject })
       return promise
     },
   })
@@ -57,8 +57,11 @@ const pendingQuery = () => {
   return { cache, entry, requests }
 }
 
-// The guard must stop waiting even when the transport ignores cancellation.
-const expectGuardCancellation = guard => assert.rejects(Promise.race([guard, setImmediate()]), { name: 'AbortError' })
+// An owned operation must finish before the guard reports cancellation.
+const expectPendingGuard = async guard => {
+  const pending = Symbol('pending')
+  assert.equal(await Promise.race([guard, setImmediate(pending)]), pending)
+}
 
 test('a canceled guard stops waiting without aborting a fetch it joined', async () => {
   const { cache, entry, requests } = pendingQuery()
@@ -70,7 +73,7 @@ test('a canceled guard stops waiting without aborting a fetch it joined', async 
 
   assert.equal(requests.length, 1)
   assert.equal(requests[0].signal.aborted, false)
-  await expectGuardCancellation(guard)
+  await assert.rejects(Promise.race([guard, setImmediate()]), { name: 'AbortError' })
   requests[0].resolve('component')
   assert.equal((await component).data, 'component')
   assert.equal(cache.getQueryData(entry.key), 'component')
@@ -80,34 +83,33 @@ test('a canceled guard leaves a newer fetch for the same key running', async () 
   const { cache, entry, requests } = pendingQuery()
   const ctx = Routine.createContext()
   const guard = runCacheOperation(ctx, cache, 'refresh', entry)
-  const firstFetch = entry.pending.refreshCall
 
   const component = cache.fetch(entry)
   ctx.cancel()
 
   assert.equal(requests[0].signal.aborted, true)
   assert.equal(requests[1].signal.aborted, false)
-  await expectGuardCancellation(guard)
+  await expectPendingGuard(guard)
+  requests[0].resolve('late')
+  await assert.rejects(guard, { name: 'AbortError' })
   requests[1].resolve('new')
   assert.equal((await component).data, 'new')
-  requests[0].resolve('late')
-  await firstFetch
   assert.equal(cache.getQueryData(entry.key), 'new')
 })
 
 for (const method of ['refresh', 'fetch']) {
-  test(`canceling a guard aborts its own pending ${method}`, async () => {
+  test(`canceling a guard aborts and waits for its own pending ${method}`, async () => {
     const { cache, entry, requests } = pendingQuery()
     const ctx = Routine.createContext()
     const guard = runCacheOperation(ctx, cache, method, entry)
-    const pendingFetch = entry.pending.refreshCall
 
     ctx.cancel()
 
     assert.equal(requests[0].signal.aborted, true)
-    await expectGuardCancellation(guard)
-    requests[0].resolve('late')
-    await pendingFetch
+    await expectPendingGuard(guard)
+    if (method === 'refresh') requests[0].resolve('late')
+    else requests[0].reject(new Error('late failure'))
+    await assert.rejects(guard, { name: 'AbortError' })
     assert.equal(cache.getQueryData(entry.key), undefined)
   })
 }

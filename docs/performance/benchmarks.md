@@ -34,8 +34,9 @@ Go execution slots.
 
 Run `npm run bench:loaders` from the repository root. Allow about three minutes.
 The [loader benchmark](../../tests/loaders/README.md) measures the generated Go
-loaders for Overview. Both use the same two HTTP queries, deadlines, recovery
-and snapshot code. The comparison covers two cases on the sample service,
+loaders for Overview. Both allow 2 s for the full load including snapshot
+construction. The optional chart has a nested 500 ms deadline that starts
+when its query begins. Both use the same queries and chart recovery. The comparison covers two cases on the sample service,
 one with no added latency and one with waits of 20 ms for the summary and
 10 ms for the chart.
 

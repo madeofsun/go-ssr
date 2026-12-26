@@ -59,12 +59,12 @@ func renderPageParamShelfProgressOptionalParamSection(out *ssr.Buffer, props *Pa
 
 func RenderPageParamShelfProgressOptionalParamSectionWith(out *ssr.Buffer, props *PageParamShelfProgressOptionalParamSectionProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	vFinished := ssr.Computed(func() []view1.Book {
-		return ssr.Filter(props.Books, func(item1 *view1.Book) bool { return item1.Read })
+		return ssr.Filter(props.Books, func(item0 *view1.Book) bool { return item0.Read })
 	})
 	vUnread := ssr.Computed(func() bool { return ssr.Equal(props.Section, ssr.Some[string]("unread")) })
 	vSelection := ssr.Computed(func() []view1.Book {
 		if vUnread() {
-			return ssr.Filter(props.Books, func(item3 *view1.Book) bool { return !(item3.Read) })
+			return ssr.Filter(props.Books, func(item0 *view1.Book) bool { return !(item0.Read) })
 		}
 		return vFinished()
 	})

@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/madeofsun/go-ssr/packages/runtime/go/routine"
 )
 
 const maxBodyBytes = 2 << 20
@@ -58,8 +60,11 @@ func Get[T any](ctx context.Context, client *Client, path string, params url.Val
 	}
 	req.Header.Set("Accept", "application/json")
 
+	if err := routine.Err(ctx); err != nil {
+		return nil, err
+	}
 	raw, err := client.fetch(req)
-	if err != nil {
+	if err := routine.Check(ctx, err); err != nil {
 		return nil, err
 	}
 	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
@@ -67,7 +72,7 @@ func Get[T any](ctx context.Context, client *Client, path string, params url.Val
 	}
 
 	var result T
-	if err := json.Unmarshal(raw, &result); err != nil {
+	if err := routine.Check(ctx, json.Unmarshal(raw, &result)); err != nil {
 		return nil, err
 	}
 	return &result, nil

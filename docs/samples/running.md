@@ -154,6 +154,7 @@ Run `npm run test:local` for formatting, lint, workspace tests, the
 [external consumer](../platform/integration.md#local-packages), Go vet and
 the race detector. The Go checks include all three sample build tags.
 The race detector requires a supported platform and cgo.
+Run `npm run test:loaders:race` to check just the generated Go loader fixtures.
 
 Use `npm run test:consumer` to check the packed libraries alone. It uses
 a temporary project outside the workspace and installs third-party

@@ -24,8 +24,24 @@ func TestFailureWaitsForSiblingCleanup(t *testing.T) {
 		<-started
 		return failure
 	})
-	if err != failure || !cleaned || parent.Err() != nil {
+	if err != ErrParallel || !cleaned || parent.Err() != nil {
 		t.Fatalf("error %v, cleaned %t, parent %v", err, cleaned, parent.Err())
+	}
+}
+
+func TestCancellationDuringCleanupOverridesGroupFailure(t *testing.T) {
+	parent, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	err := Parallel(parent, func(context.Context) error {
+		return context.DeadlineExceeded
+	}, func(ctx context.Context) error {
+		<-ctx.Done()
+		cancel()
+		return ctx.Err()
+	})
+	if err != context.Canceled {
+		t.Fatalf("expected parent cancellation, got %v", err)
 	}
 }
 
@@ -63,18 +79,21 @@ func TestGroupLifetime(t *testing.T) {
 // Keep the dashboard's two deadline scopes but finish both tasks immediately.
 // This isolates group creation, scheduling and joining from HTTP and JSON.
 func BenchmarkDashboardScopes(b *testing.B) {
-	check := func(ctx context.Context) error { return ctx.Err() }
-	summary := func(ctx context.Context) error { return WithTimeout(ctx, 2000, check) }
-	chart := func(ctx context.Context) error { return WithTimeout(ctx, 500, check) }
+	chart := func(ctx context.Context) error { return WithTimeout(ctx, 500, Err) }
+	sequential := func(ctx context.Context) error {
+		if err := Err(ctx); err != nil {
+			return err
+		}
+		return chart(ctx)
+	}
+	parallel := func(ctx context.Context) error { return Parallel(ctx, Err, chart) }
+
 	b.Run("sequential", func(b *testing.B) {
 		ctx := b.Context()
 		b.ReportAllocs()
 
 		for b.Loop() {
-			if err := summary(ctx); err != nil {
-				b.Fatal(err)
-			}
-			if err := chart(ctx); err != nil {
+			if err := WithTimeout(ctx, 2000, sequential); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -84,7 +103,7 @@ func BenchmarkDashboardScopes(b *testing.B) {
 		ctx := b.Context()
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := Parallel(ctx, summary, chart); err != nil {
+			if err := WithTimeout(ctx, 2000, parallel); err != nil {
 				b.Fatal(err)
 			}
 		}

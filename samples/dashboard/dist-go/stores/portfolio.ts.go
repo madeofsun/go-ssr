@@ -85,20 +85,20 @@ func UsePortfolioStore(root *pinia.Root) *PortfolioStore {
 	return pinia.Use(root, "portfolio", initialPortfolioStore, func(state *PortfolioStoreState) *PortfolioStore {
 		store := &PortfolioStore{State: state}
 		store.HeldCount = ssr.Computed(func() int {
-			return len(ssr.Filter(state.Model.Assets, func(item1 *view1.Asset) bool { return (item1.Units != "0") }))
+			return len(ssr.Filter(state.Model.Assets, func(item0 *view1.Asset) bool { return (item0.Units != "0") }))
 		})
 		store.Comparison = ssr.Computed(func() []view1.Position {
-			return ssr.Filter(state.Model.Positions, func(item2 *view1.Position) bool { return slices.Contains(state.Model.Compared, item2.Symbol) })
+			return ssr.Filter(state.Model.Positions, func(item0 *view1.Position) bool { return slices.Contains(state.Model.Compared, item0.Symbol) })
 		})
 		store.Visible = ssr.Computed(func() []view1.Asset {
 			local0 := state.Model
-			return ssr.Filter(local0.Assets, func(item4 *view1.Asset) bool {
+			return ssr.Filter(local0.Assets, func(item0 *view1.Asset) bool {
 				return (func() bool {
 					if local0.Page == "Watchlist" {
-						return item4.Watched
+						return item0.Watched
 					}
-					return (item4.Units != "0")
-				}() && ((local0.Filter == "All") || (item4.Group == local0.Filter)))
+					return (item0.Units != "0")
+				}() && ((local0.Filter == "All") || (item0.Group == local0.Filter)))
 			})
 		})
 		return store

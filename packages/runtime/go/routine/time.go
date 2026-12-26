@@ -16,9 +16,39 @@ func duration(ms float64) (time.Duration, error) {
 	return time.Duration(ms) * time.Millisecond, nil
 }
 
+// Err checks the clock as well as the cancellation signal. After synchronous
+// work the deadline may have passed before the timer goroutine has run.
+func Err(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// Check gives the enclosing scope precedence over the operation's outcome.
+func Check(ctx context.Context, err error) error {
+	if reason := Err(ctx); reason != nil {
+		return reason
+	}
+	return err
+}
+
+// Finish checks cancellation after the caller has evaluated its return
+// expression, including any synchronous computation in that expression.
+func Finish[T any](ctx context.Context, value T) (T, error) {
+	if err := Err(ctx); err != nil {
+		var zero T
+		return zero, err
+	}
+	return value, nil
+}
+
 // Sleep waits in the current goroutine and stops promptly on cancellation.
 func Sleep(ctx context.Context, ms float64) error {
-	if err := ctx.Err(); err != nil {
+	if err := Err(ctx); err != nil {
 		return err
 	}
 
@@ -33,13 +63,13 @@ func Sleep(ctx context.Context, ms float64) error {
 	case <-ctx.Done():
 	case <-timer.C:
 	}
-	return ctx.Err()
+	return Err(ctx)
 }
 
 // WithTimeout runs task synchronously. A timed-out callback must finish
 // cleanup before its caller can handle the deadline or read a result.
 func WithTimeout(parent context.Context, ms float64, task func(context.Context) error) error {
-	if err := parent.Err(); err != nil {
+	if err := Err(parent); err != nil {
 		return err
 	}
 
@@ -50,13 +80,9 @@ func WithTimeout(parent context.Context, ms float64, task func(context.Context) 
 
 	child, cancel := context.WithTimeout(parent, delay)
 	defer cancel()
-	if err := child.Err(); err != nil {
+	if err := Err(child); err != nil {
 		return err
 	}
 
-	err = task(child)
-	if reason := child.Err(); reason != nil {
-		return reason
-	}
-	return err
+	return Check(child, task(child))
 }

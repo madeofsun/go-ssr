@@ -132,6 +132,33 @@ func TestLoader(t *testing.T) {
 	}
 }
 
+func TestCancellationOverridesTransportFailure(t *testing.T) {
+	client, err := data.NewClient("https://example.test", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := http.DefaultTransport
+	defer func() { http.DefaultTransport = old }()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	http.DefaultTransport = transport(func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return nil, errors.New("transport failed during cancellation")
+	})
+
+	if _, err := ResolveName(ctx, client, "cancel"); err != context.Canceled {
+		t.Fatal("ordinary loader", err)
+	}
+
+	ctx, cancel = context.WithCancel(t.Context())
+	defer cancel()
+	trace = nil
+	if err := CleanupVoid(ctx, client, "cancel"); err != context.Canceled || strings.Join(trace, ",") != "5" {
+		t.Fatal("try/finally", err, trace)
+	}
+}
+
 var trace []string
 
 func observe(format func(float64) string, stage float64) string {
@@ -178,7 +205,7 @@ func TestCleanup(t *testing.T) {
 		{"fallback", "1970-01-01T00:00:00.002Z", "fallback,1,2,3", nil},
 		{"fail", "", "fail,1,3", failed},
 		{"retry", "", "retry,1,fail,3", failed},
-		{"cancel", "", "cancel,1,2,4", context.Canceled},
+		{"cancel", "", "cancel,1,4", context.Canceled},
 	} {
 		trace = nil
 		value, err := Nested(ctx, client, row.key)

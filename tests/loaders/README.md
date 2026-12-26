@@ -7,7 +7,9 @@ use `npm run bench:loaders -- -rounds=1 -warmup=100ms -duration=250ms`.
 ## Results
 
 Measured on an Apple M1 Pro, macOS arm64, Go 1.27.5, `GOMAXPROCS=4`,
-at commit `cf5a172`. The two loaders completed 685,118 measured loads across
+at commit `cf5a172`, when the 2 s deadline covered only the summary.
+The historical tables below predate the change to a full Overview deadline.
+The two loaders completed 685,118 measured loads across
 the three rounds and eight cases.
 
 **Keep the parallel loader for independent queries that spend time waiting.**
@@ -58,8 +60,9 @@ One load returns a complete Overview snapshot for the six-month range. The
 [sequential baseline](../../samples/dashboard/src/core/portfolio.go.ts) awaits the
 summary and then the chart. The live loader starts both with `Routine.parallel`.
 Both [generated Go functions](../../samples/dashboard/dist-go/core/portfolio.ts.go)
-use the same HTTP queries, 2 s and 500 ms deadlines, validation, optional
-chart recovery and snapshot construction.
+allow 2 s for the entire Overview load, including the snapshot. The chart
+gets up to 500 ms from its start, bounded by the remaining page budget.
+Both use the same queries, validation, optional chart recovery and snapshot construction.
 
 The [runner](main.go) starts the [sample API](../../samples/portfolio-service/platform/api/http.go)
 on a loopback port. Workers, client and service share **one Go process with

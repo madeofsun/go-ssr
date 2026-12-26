@@ -7,6 +7,12 @@ TypeScript into native Go functions. Serve fully rendered HTML from a Go HTTP
 handler and hydrate the same components in the browser. The production server
 runs without Node or a JavaScript engine.
 
+The compiler targets **SSR workloads**. Its [TypeScript subset](docs/compiler/typescript.md)
+covers typed data, pure render helpers and [async loaders](docs/data/loaders.md).
+Shared code follows a [concurrency safety contract](docs/compiler/typescript.md#generated-go-safety-contract)
+so independent requests can run in parallel while rendering stays sequential
+within each request.
+
 [Performance](#performance) · [How it works](#how-it-works) · [Limitations](#limitations) · [Integration guide](docs/platform/integration.md) · [Documentation](docs/README.md) · [Examples](#examples)
 
 ## Performance

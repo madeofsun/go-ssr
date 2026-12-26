@@ -24,6 +24,102 @@ test('generated Go forwards the request through sequential calls and stops on fa
   execFileSync('go', ['test', file, tests], { stdio: 'inherit' })
 })
 
+test('a type-only result import supplies the Go package even when the loader always throws', () => {
+  const code = generate(`
+    import type { RoutineResult as Outcome } from '@go-ssr/runtime/async'
+    export const unavailable = async (): Promise<Outcome<string>> => {
+      throw Error('unavailable')
+    }
+  `)
+
+  assert.match(code, /"github.com\/madeofsun\/go-ssr\/packages\/runtime\/go\/routine"/)
+  assert.match(code, /\*routine\.Result\[string\]/)
+})
+
+test('an explicit callback must be assignable to the RoutineResult payload even without a return', () => {
+  const module = `
+    import { Routine, type RoutineResult } from '@go-ssr/runtime/async'
+    export const invalid = async (): Promise<RoutineResult<string>> => {
+      return await Routine.result(async (): Promise<number> => { throw Error('failed') })
+    }
+  `
+  assert.throws(() => generate(module), /Expected string, got float64/)
+})
+
+test('nested result annotations check the inner payload and require both guards', () => {
+  const module = `
+    import { Routine, type RoutineResult as Outcome } from '@go-ssr/runtime/async'
+    const inner = async () => await Routine.result(async () => 'ok')
+    const outer = async (): Promise<Outcome<Outcome<string>>> => await Routine.result(inner())
+  `
+  assert.throws(
+    () => generate(module + 'export const invalid = async (): Promise<Outcome<Outcome<number>>> => await outer()'),
+    /Expected result:result:float64, got result:result:string/,
+  )
+  assert.throws(
+    () =>
+      generate(
+        module + "export const invalid = async () => { const r = await outer(); return r.ok ? r.value.value : '' }",
+      ),
+    /Check result.ok/,
+  )
+})
+
+test('nested widening requires matching wrappers, base types and absence states', () => {
+  const module = `
+    import { Routine, type RoutineResult as Outcome } from '@go-ssr/runtime/async'
+    type Row = { key: string }
+    const row = async (): Promise<Outcome<Row>> => await Routine.result(async () => ({ key: 'one' }))
+    const nested = async () => await Routine.result(row())
+    const nullable = async (): Promise<Outcome<Outcome<Row | null>>> => await nested()
+  `
+  assert.doesNotThrow(() => generate(module))
+  for (const target of [
+    'Outcome<Row | null>',
+    'Outcome<Outcome<Row>>',
+    'Outcome<Outcome<Row | undefined>>',
+    'Outcome<Outcome<string | undefined>>',
+    'Outcome<Outcome<Outcome<Row | null>>>',
+  ]) {
+    assert.throws(
+      () => generate(module + `export const invalid = async (): Promise<${target}> => await nullable()`),
+      /Expected result:.*got result:/,
+    )
+  }
+})
+
+test('result widening rejects narrower and unrelated payloads even with identical Go pointer types', () => {
+  const module = `
+    import { Routine, type RoutineResult } from '@go-ssr/runtime/async'
+    type Row = { key: string }
+    const item = async (): Promise<RoutineResult<Row | null>> => await Routine.result(async () => null)
+  `
+
+  for (const payload of ['Row', 'Row | undefined', 'string | undefined']) {
+    assert.throws(
+      () => generate(module + `export const invalid = async (): Promise<RoutineResult<${payload}>> => await item()`),
+      /Expected result:.*got result:/,
+    )
+  }
+})
+
+test('result branches reject unrelated payloads and conflicting absence states in either order', () => {
+  const module = `
+    import { Routine, type RoutineResult } from '@go-ssr/runtime/async'
+    type Row = { key: string }
+    export const invalid = async (flag: boolean) => {
+      const row: RoutineResult<Row | null> = await Routine.result(async () => null)
+      const other: RoutineResult<Row | undefined> = await Routine.result(async () => undefined)
+      const label = await Routine.result(async () => 'label')
+  `
+  for (const choice of ['row : other', 'other : row', 'row : label', 'label : row']) {
+    assert.throws(
+      () => generate(module + `return flag ? ${choice} }`),
+      /Choose an optional object|Expected one base type/,
+    )
+  }
+})
+
 const testLoaderFixture = (t, name, check) => {
   const dir = mkdtempSync(join(tmpdir(), 'vue-' + name + '-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -52,6 +148,36 @@ test('generated Go propagates deadlines through sleeps, queries and parallel gro
 })
 
 for (const [body, failure] of [
+  ['return Task.result(read(key))', /Immediately await Routine.result/],
+  ['return await Task.result()', /Use await Routine.result/],
+  ['return await Task.result(key)', /Use await Routine.result/],
+  ['return await Task.result(read(key), read(key))', /Use await Routine.result/],
+  ['return await Task.result(value => read(value))', /callback with no parameters/],
+  ['return await Task.result(read(1))', /Expected string/],
+  ['return await Task.result(() => [key].includes(key))', /async arrow callback/],
+  ['return await Task.result([key].includes(key))', /async arrow callback/],
+  ['return await Task.result(async () => read(key).name)', /Immediately await read/],
+  ['return await Task.result(Promise.resolve(key))', /Raw Promise helpers/],
+  ['const result = await Task.result(read(key)); return result.value', /Check result.ok/],
+  ['const r = await Task.result(read(key)); if (r.ok === false) return r.value.name; return key', /Check result.ok/],
+  ['const r = await Task.result(read(key)); if (false !== r.ok) throw r.error; return key', /Check !result.ok/],
+  [
+    'const r = await Task.result(read(key)); if (r.ok === (key === "")) return r.value.name; return key',
+    /Check result.ok/,
+  ],
+  [
+    'const a = await Task.result(read(key)); const b = await Task.result(read(key)); if (true === a.ok) return b.value.name; return key',
+    /Check result.ok/,
+  ],
+  ['const result = await Task.result(read(key)); throw result.error', /Check !result.ok/],
+  ['const result = await Task.result(read(key)); if (!result.ok) return result.error; return key', /only to rethrow/],
+  ['const result = await Task.result(read(key)); if (result.ok) throw result.error; return key', /Check !result.ok/],
+  [
+    'const a = await Task.result(read(key)); const b = await Task.result(read(key)); return a.ok ? b.value.name : key',
+    /Check result.ok/,
+  ],
+  ['const result = await Task.result(read(key)); if (result.ok) result.value.name = key; return key', /read-only/],
+  ['return Task.isParallelError(key)', /requires one caught error/],
   ['return read(key)', /Immediately await read/],
   ['const pending = read(key); return await pending', /Immediately await read/],
   ['read(key); return key', /Unawaited call/],

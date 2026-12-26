@@ -34,6 +34,7 @@ func TestOverviewLoaders(t *testing.T) {
 		chartStop         error
 	}{
 		{"sequential baseline", 200, 70, nil},
+		{"sequential page deadline", 504, 2000, context.DeadlineExceeded},
 		{"chart first", 200, 50, nil},
 		{"chart failure", 200, 50, nil},
 		{"wrong chart", 200, 50, nil},
@@ -57,7 +58,12 @@ func TestOverviewLoaders(t *testing.T) {
 							<-r.Context().Done()
 							return nil, r.Context().Err()
 						}
-						time.Sleep(50 * time.Millisecond)
+						if tc.name == "sequential page deadline" {
+							// Only 200 ms of the page budget remain for the 500 ms chart.
+							time.Sleep(1800 * time.Millisecond)
+						} else {
+							time.Sleep(50 * time.Millisecond)
+						}
 						if tc.name == "summary failure" {
 							return nil, errors.New("private upstream error")
 						}
@@ -94,7 +100,7 @@ func TestOverviewLoaders(t *testing.T) {
 				}
 
 				var handler http.Handler
-				if tc.name == "sequential baseline" {
+				if tc.name == "sequential baseline" || tc.name == "sequential page deadline" {
 					handler, err = dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.PortfolioSnapshot, error) {
 						return core.LoadDashboardSequential(ctx, client, &q)
 					})

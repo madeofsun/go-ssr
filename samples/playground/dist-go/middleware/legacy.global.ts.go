@@ -7,14 +7,15 @@ import (
 	"context"
 	"github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/routine"
 )
 
 func MiddlewareLegacyGlobal(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
 	if to.Path == "/library" {
-		return &router.Decision{Path: "/reading"}, nil
+		return routine.Finish[*router.Decision](ctx, &router.Decision{Path: "/reading"})
 	}
-	return router.Allow(true), nil
+	return routine.Finish[*router.Decision](ctx, router.Allow(true))
 }

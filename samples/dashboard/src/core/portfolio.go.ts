@@ -132,12 +132,8 @@ const fetchTrend = async (range: string): Promise<Trend | null> => {
 // Recover outside the child deadline. A cancelled navigation or failed
 // sibling still owns this task and must stop it.
 export const loadPerformance = async (range: string): Promise<Trend | null> => {
-  try {
-    return await fetchTrend(range)
-  } catch (error) {
-    if (Routine.CTX().cancelled) throw error
-    return null
-  }
+  const chart = await Routine.result(fetchTrend(range))
+  return chart.ok ? chart.value : null
 }
 
 const snapshot = async (
@@ -162,11 +158,15 @@ export const loadDashboard = async (params: PortfolioQuery): Promise<PortfolioSn
     return await snapshot(data, params, null)
   }
 
-  const { summary, chart } = await Routine.parallel({
-    summary: async () => await requiredSummary(params.page),
-    chart: async () => await loadPerformance(params.range),
+  // The page owns the required deadline, so it remains distinguishable
+  // from a task failure after the group joins.
+  return await Routine.withTimeout(2000, async () => {
+    const { summary, chart } = await Routine.parallel({
+      summary: async () => await loadSummary({ page: params.page }),
+      chart: () => Routine.result(fetchTrend(params.range)),
+    })
+    return await snapshot(summary, params, chart.ok ? chart.value : null)
   })
-  return await snapshot(summary, params, chart)
 }
 
 export const portfolioQueryOptions = defineQueryOptions((params: PortfolioQuery) => ({
@@ -184,11 +184,13 @@ export const trendQueryOptions = defineQueryOptions((range: string) => ({
 // Benchmark baseline. Reuse both queries, their deadlines and the same
 // snapshot logic so that only the scheduling changes on Overview.
 export const loadDashboardSequential = async (params: PortfolioQuery): Promise<PortfolioSnapshot> => {
-  const summary = await requiredSummary(params.page)
-  if (params.page !== 'Overview') return await snapshot(summary, params, null)
+  if (params.page !== 'Overview') return await loadDashboard(params)
 
-  const chart = await loadPerformance(params.range)
-  return await snapshot(summary, params, chart)
+  return await Routine.withTimeout(2000, async () => {
+    const summary = await loadSummary({ page: params.page })
+    const chart = await Routine.result(fetchTrend(params.range))
+    return await snapshot(summary, params, chart.ok ? chart.value : null)
+  })
 }
 
 // WeeklyNote handles a rejected request at the component boundary.

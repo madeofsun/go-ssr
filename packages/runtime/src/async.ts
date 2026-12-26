@@ -1,3 +1,20 @@
+export type RoutineResult<T> =
+  | {
+      readonly ok: true
+      readonly value: T
+    }
+  | {
+      readonly ok: false
+      readonly error: unknown
+    }
+
+export class ParallelError extends Error {
+  constructor() {
+    super('Parallel task failed')
+    this.name = 'ParallelError'
+  }
+}
+
 export type RoutineContext = {
   readonly cancelled: boolean
 }
@@ -6,8 +23,15 @@ export type RoutineController = {
   cancel(): void
 } & RoutineContext
 
+type Deadline = {
+  at: number
+  expire(): void
+}
+
 type Context = RoutineController & {
   readonly [signal]: AbortSignal
+  readonly [deadline]?: Deadline
+  throwIfCancelled(): void
   readonly app?: object
 }
 
@@ -18,6 +42,7 @@ export type CompiledLoader<Args extends unknown[], T> = (ctx: Context, ...args: 
 // "current" scope is shared by overlapping requests.
 const implementation = Symbol('compiled loader')
 const signal = Symbol('routine signal')
+const deadline = Symbol('routine deadline')
 
 export const bindLoader = <Args extends unknown[], T>(
   body: CompiledLoader<Args, T>,
@@ -38,12 +63,29 @@ const createContext = ({ signal: parent, app }: ContextOptions = {}): RoutineCon
   return makeContext(parent, new AbortController(), app)
 }
 
-const makeContext = (parent: AbortSignal | undefined, owner: AbortController, app?: object): Context => {
+const makeContext = (
+  parent: AbortSignal | undefined,
+  owner: AbortController,
+  app?: object,
+  limit?: Deadline,
+): Context => {
   const active = parent ? AbortSignal.any([parent, owner.signal]) : owner.signal
+  // A synchronous computation can run past a timer before the event loop
+  // delivers it. Expire the owning scope so siblings see the same reason.
+  const checkDeadline = () => {
+    if (limit && !active.aborted && performance.now() >= limit.at) limit.expire()
+  }
+
   return Object.freeze({
     [signal]: active,
+    [deadline]: limit,
     app,
+    throwIfCancelled() {
+      checkDeadline()
+      active.throwIfAborted()
+    },
     get cancelled() {
+      checkDeadline()
       return active.aborted
     },
     cancel() {
@@ -58,7 +100,7 @@ const maxTimerMs = 2 ** 31 - 1
 const timerSignal = (ctx: Context, ms: number) => {
   const active = ctx?.[signal]
   if (!active) throw new TypeError('Routine timers require a compiled shared loader')
-  active.throwIfAborted()
+  ctx.throwIfCancelled()
   if (!Number.isInteger(ms) || ms < 0 || ms > maxTimerMs) {
     throw new RangeError(`Expected integer milliseconds from 0 to ${maxTimerMs}`)
   }
@@ -82,28 +124,47 @@ const sleep = async (ctx: Context, ms: number) => {
 
     active.addEventListener('abort', abort, { once: true })
   })
-  active.throwIfAborted()
+  ctx.throwIfCancelled()
 }
 
-const withTimeout = async <T>(parent: Context, ms: number, task: (child: Context) => Promise<T>) => {
+const withTimeout = async <T>(
+  parent: Context,
+  ms: number,
+  task: (child: Context, finish: () => void) => Promise<T>,
+) => {
   const active = timerSignal(parent, ms)
   const timeout = () => new DOMException('Routine deadline exceeded', 'TimeoutError')
   if (ms === 0) throw timeout()
 
   const owner = new AbortController()
-  const child = makeContext(active, owner, parent.app)
-  const timer = setTimeout(() => owner.abort(timeout()), ms)
-  child[signal].addEventListener('abort', () => clearTimeout(timer), { once: true })
+  const at = performance.now() + ms
+  const inherited = parent[deadline]
+  const limit = inherited && inherited.at <= at ? inherited : { at, expire: () => owner.abort(timeout()) }
+  const child = makeContext(active, owner, parent.app, limit)
+  if (limit !== inherited) {
+    const timer = setTimeout(limit.expire, ms)
+    child[signal].addEventListener('abort', () => clearTimeout(timer), { once: true })
+  }
+
+  // Compiled callbacks close their deadline at exit, even on a synchronous
+  // return or throw. Keep a fallback for failures before callback entry.
+  let finished = false
+  const finish = () => {
+    if (finished) return
+    finished = true
+    try {
+      child.throwIfCancelled()
+    } finally {
+      child.cancel()
+    }
+  }
 
   try {
-    // Keep ownership until the callback has finished, even if it ignores
-    // the signal. A late value or transport error cannot hide cancellation.
-    return await task(child)
+    child.throwIfCancelled()
+    return await task(child, finish)
   } finally {
-    const reason = child[signal].reason
-    child.cancel()
-    // oxlint-disable-next-line no-unsafe-finally -- Cancellation takes precedence over the task result or error.
-    if (reason !== undefined) throw reason
+    finish()
+    parent.throwIfCancelled()
   }
 }
 
@@ -119,11 +180,30 @@ const run = async <Args extends unknown[], T>(
     throw new TypeError('Expected a compiled *.go.ts loader. Enable vueGoBoundaries() in Vite.')
   }
 
-  active.throwIfAborted()
-  const result = await loader[implementation](ctx, ...args)
-  // A transport may have completed while cancellation was in flight.
-  active.throwIfAborted()
-  return result
+  ctx.throwIfCancelled()
+  try {
+    return await loader[implementation](ctx, ...args)
+  } finally {
+    // Cancellation takes precedence over both late data and transport errors.
+    ctx.throwIfCancelled()
+  }
+}
+
+// Even the direct-call shorthand is lowered to a thunk. It cannot start a
+// request before the compiler has supplied the current scope.
+const result = async <T>(ctx: Context, task: (ctx: Context) => Promise<T>): Promise<RoutineResult<T>> => {
+  const active = ctx?.[signal]
+  if (!active) throw new TypeError('Routine.result() requires a compiled shared loader')
+  ctx.throwIfCancelled()
+  let value: T
+  try {
+    value = await task(ctx)
+  } catch (error) {
+    ctx.throwIfCancelled()
+    return { ok: false, error }
+  }
+  ctx.throwIfCancelled()
+  return { ok: true, value }
 }
 
 // The compiler supplies the parent and adds a hidden child parameter to
@@ -131,11 +211,10 @@ const run = async <Args extends unknown[], T>(
 const parallel = async (parent: Context, tasks: Record<string, (child: RoutineController) => Promise<unknown>>) => {
   const active = parent?.[signal]
   if (!active) throw new TypeError('Routine.parallel() requires a compiled shared loader')
-  active.throwIfAborted()
+  parent.throwIfCancelled()
 
-  const child = createContext({ signal: active, app: parent.app })
+  const child = makeContext(active, new AbortController(), parent.app, parent[deadline])
   let failed = false
-  let failure: unknown
 
   try {
     // Each wrapper settles successfully so Promise.all joins even siblings
@@ -143,18 +222,16 @@ const parallel = async (parent: Context, tasks: Record<string, (child: RoutineCo
     const entries = await Promise.all(
       Object.entries(tasks).map(async ([name, task]) => {
         try {
+          child.throwIfCancelled()
           return [name, await task(child)] as const
-        } catch (error) {
-          if (!failed) {
-            failed = true
-            failure = error
-            child.cancel()
-          }
+        } catch {
+          failed = true
+          child.cancel()
         }
       }),
     )
-    if (failed) throw failure
-    active.throwIfAborted()
+    parent.throwIfCancelled()
+    if (failed) throw new ParallelError()
     return Object.fromEntries(entries.filter(entry => entry !== undefined))
   } finally {
     child.cancel()
@@ -176,7 +253,7 @@ export const runCacheOperation = async <T>(
   entry: QueryEntry,
 ) => {
   const active = ctx[signal]
-  active.throwIfAborted()
+  ctx.throwIfCancelled()
 
   // Colada replaces pending synchronously when it starts a fetch. A refresh
   // can instead join a component's request or return an already fresh value.
@@ -186,8 +263,13 @@ export const runCacheOperation = async <T>(
 
   return new Promise<T>((resolve, reject) => {
     const cancel = () => {
-      reject(active.reason)
-      if (owned && entry.pending === owned) cache.cancel(entry)
+      // A joined request belongs to another caller. For our own request,
+      // wait for operation to settle even if a newer fetch has replaced it.
+      if (!owned) {
+        reject(active.reason)
+        return
+      }
+      if (entry.pending === owned) cache.cancel(entry)
     }
 
     operation.finally(() => active.removeEventListener('abort', cancel)).then(resolve, reject)
@@ -196,17 +278,23 @@ export const runCacheOperation = async <T>(
       return
     }
     active.addEventListener('abort', cancel, { once: true })
-  })
+  }).finally(() => ctx.throwIfCancelled())
 }
 
 // Direct browser calls can supply a signal. Compiled calls inherit the routine's signal.
-export const bindQuery = <Input, Output>(load: (params: Input, signal?: AbortSignal) => Promise<Output>) => {
-  return bindLoader((ctx, params) => load(params, ctx[signal]), load)
+export const bindQuery = <Input, Output>(
+  load: (params: Input, signal?: AbortSignal, checkCancelled?: () => void) => Promise<Output>,
+) => {
+  return bindLoader<[params: Input, signal?: AbortSignal], Output>(
+    (ctx, params) => load(params, ctx[signal], ctx.throwIfCancelled),
+    load,
+  )
 }
 
 // Shared source calls these operations without the context parameter.
 // The compiler injects it at the matching call sites and task boundaries.
 type Operations = {
+  result<T>(operation: Promise<T> | (() => Promise<T>)): Promise<RoutineResult<T>>
   parallel<T extends Record<string, () => Promise<unknown>>>(
     tasks: T,
   ): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }>
@@ -217,9 +305,13 @@ type Operations = {
 export const Routine = Object.freeze({
   createContext,
   run,
+  result: result as unknown as Operations['result'],
   parallel: parallel as unknown as Operations['parallel'],
   sleep: sleep as unknown as Operations['sleep'],
   withTimeout: withTimeout as unknown as Operations['withTimeout'],
+  isParallelError(error: unknown) {
+    return error instanceof ParallelError
+  },
   isCancelled(error: unknown) {
     return (error as { name?: string } | null)?.name === 'AbortError'
   },

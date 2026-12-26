@@ -83,8 +83,12 @@ export const loadDetails = async (key: string): Promise<Details> => {
 
 Each task receives the group's child context automatically. Catch an optional
 failure inside its task to provide a fallback. The first unhandled failure
-cancels the siblings. The caller receives that error after every started
-task exits, including its `finally` block. In comparison, `Promise.all` rejects
+cancels the siblings. Once every started task has exited, including its
+`finally` block, the group reports `ParallelError` (Go `routine.ErrParallel`).
+This applies even when only one task fails. Use `Routine.isParallelError(error)`
+in an outer catch. Handle a specific error inside its task. An enclosing
+cancellation or deadline takes precedence, including during cleanup.
+In comparison, `Promise.all` rejects
 on the first failure and leaves siblings running. Cancellation is cooperative.
 A task that ignores cancellation can hold the group open indefinitely.
 
@@ -96,7 +100,8 @@ failure. A group failure leaves its parent available for recovery. Cancelling
 the parent cancels nested groups and prevents a successful fallback.
 
 - Provide a non-empty object literal with distinct static names and zero-argument
-  async arrows. Await each operation inside the callback. Nested groups are allowed.
+  async arrows. Await each operation inside the callback. For a recoverable
+  task you can use `() => Routine.result(load())`. Nested groups are allowed.
 - Read the result as a record or destructure it directly, for example
   `const { primary, related: extra } = await Routine.parallel(...)`. Use a standalone
   `await Routine.parallel(...)` if any callback returns `void`.
@@ -107,6 +112,61 @@ the parent cancels nested groups and prevents a successful fallback.
 The [parallel fixture](../../tests/fixtures/parallel.go.ts) runs in
 [generated Go](../../packages/compiler/testdata/parallel_test.go) and
 [both Vite builds](../../samples/playground/platform/boundaries.test.mjs).
+
+## Recoverable results
+
+Use `Routine.result` for a failure that should leave siblings running. The
+compiler starts the wrapped call in the current scope. Pass an async call
+directly or use `() => read(key)`. A zero-argument async arrow can also
+return a synchronous expression, as in `Routine.result(async () => formatUTC(1))`,
+or combine multiple awaited steps. Stored promises and arbitrary callbacks
+are rejected.
+
+```ts
+import { Routine, type RoutineResult } from '@go-ssr/runtime/async'
+
+export const optionalName = async (key: string): Promise<string> => {
+  const item: RoutineResult<Item> = await Routine.result(read(key))
+  if (item.ok) return item.value.name
+  if (Routine.isTimeout(item.error)) return 'Unavailable'
+  throw item.error
+}
+
+export const loadPair = async (key: string): Promise<Details> => {
+  const { primary, related } = await Routine.parallel({
+    primary: async () => await read(key),
+    related: () => Routine.result(read(key + '-related')),
+  })
+  return { primary, related: related.ok ? related.value : null }
+}
+```
+
+The `ok` check distinguishes a successful `value` (including zero, false or
+null) from an opaque `error`. You can also compare `ok` with `true` or `false`
+using `===` or `!==`. For example, after `if (item.ok === false) throw item.error`,
+you can read `item.value`. The type annotation is optional. Rethrow the error
+or pass it to a Routine error predicate. Extract public data before
+returning it to Vue setup or a shared Colada query. An enclosing cancellation
+or deadline always propagates. No manual cancellation is needed.
+
+A helper returning `RoutineResult<Item>` can supply a
+`RoutineResult<Item | null>` binding, including through `Routine.withTimeout`.
+You can also widen a required payload to allow `undefined`. Conditional
+expressions and separate returns infer the wider compatible payload in either
+branch order. Widening preserves the original success or failure. Narrowing
+a possibly absent payload requires a guard on the successful value.
+
+Wrapping a helper that already returns `RoutineResult<T>` produces
+`RoutineResult<RoutineResult<T>>`. Check `outer.ok` before reading the inner
+result, then check `outer.value.ok` before reading its value. This keeps a
+failure of the wrapper, such as a timeout, distinct from a failure the helper
+already captured.
+
+The same widening rules apply inside nested results. For example, a helper
+returning `RoutineResult<RoutineResult<number>>` can supply a
+`RoutineResult<RoutineResult<number | undefined>>`. Each result keeps its
+own success or failure, and a successful zero stays distinct from a missing
+value.
 
 ## Deadlines and delays
 
@@ -143,9 +203,18 @@ export const readWithRetry = async (key: string): Promise<Item> => {
   recover in a live parent. Inside a parallel task, handling a timeout there
   lets siblings continue.
 - Cancellation is cooperative. Blocking code can delay the timer or cleanup.
+  Both runtimes check the earliest enclosing deadline before starting another
+  operation, entering recovery or publishing an outcome. This includes checks
+  after encoding query parameters and after evaluating a loader's return
+  expression. Synchronous work can run past its deadline. Its late value is
+  discarded and subsequent queries are skipped. Cancellation takes precedence
+  even if the transport rejects with a different error.
   [Go](../../packages/runtime/go/routine/time.go) uses `context.WithTimeout` in the current goroutine.
   [JS](../../packages/runtime/src/async.ts) aborts the child signal with `TimeoutError`.
-  Both runtimes release timers when the operation exits.
+  Both runtimes release timers when the callback exits, after its cleanup.
+  A sibling that blocks JavaScript after that point cannot turn a completed
+  callback into a timeout. Work still awaiting a response or continuation
+  can reach its deadline on one target before the other.
 
 The [timer fixture](../../tests/fixtures/timers.go.ts) exercises the same loaders
 with simulated time in [Go](../../packages/compiler/testdata/timers_test.go)
@@ -221,11 +290,10 @@ with a literal message. The compiler emits a Go error. A rejected Colada
 query can be retried.
 
 Use `catch { ... }` when the error is irrelevant. A named error is opaque.
-Only `throw error`, `Routine.isCancelled(error)` and `Routine.isTimeout(error)`
-can consume it. Go checks wrapped context errors with `errors.Is`. JS checks
-the error names `AbortError` and `TimeoutError`. A cancelled root always
-rejects a successful fallback, even when the catch handled cancellation.
-An active parent can still recover from a failed child operation.
+Rethrow it or inspect it with `Routine.isCancelled`, `Routine.isTimeout` or
+`Routine.isParallelError`. If the current scope has been cancelled, generated
+code skips recovery and still runs `finally`. An active parent can recover
+from a failed child operation.
 
 ## Synchronous cleanup
 

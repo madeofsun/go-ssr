@@ -5,7 +5,7 @@ import { bindQuery, Routine } from '@go-ssr/runtime/async'
 
 // Exercise the runtime calling convention. The compiler supplies both
 // context arguments and limits shared source to the read-only view.
-test('parallel joins siblings before reporting even a falsy first failure', async () => {
+test('parallel joins siblings and hides even a falsy first failure', async () => {
   const parent = Routine.createContext()
   const release = Promise.withResolvers()
   let sibling
@@ -31,8 +31,63 @@ test('parallel joins siblings before reporting even a falsy first failure', asyn
   assert.equal(settled, false)
 
   release.resolve()
-  await assert.rejects(group, error => error === undefined)
+  await assert.rejects(group, Routine.isParallelError)
   assert.equal(cleaned, true)
+})
+
+test('parent cancellation during cleanup overrides a parallel failure', async () => {
+  const parent = Routine.createContext()
+  const release = Promise.withResolvers()
+  const group = Routine.parallel(parent, {
+    first: async () => {
+      throw new Error('task failed')
+    },
+    second: async child => {
+      await release.promise
+      assert.equal(child.cancelled, true)
+      parent.cancel()
+    },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  release.resolve()
+  await assert.rejects(group, { name: 'AbortError' })
+})
+
+test('elapsed time rejects a late value before the timeout callback can run', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let now = 100
+  t.mock.method(performance, 'now', () => now)
+  const root = Routine.createContext()
+  const late = Routine.withTimeout(root, 10, async () => {
+    now += 11
+    return 'late'
+  })
+
+  await assert.rejects(late, { name: 'TimeoutError' })
+  assert.equal(root.cancelled, false)
+})
+
+test('an inherited deadline stops new requests and siblings before the timer is delivered', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let now = 100
+  t.mock.method(performance, 'now', () => now)
+  const root = Routine.createContext()
+  const started = []
+  const query = bindQuery(async () => started.push('query'))
+
+  const pending = Routine.withTimeout(root, 10, async parent => {
+    return await Routine.parallel(parent, {
+      first: async child => {
+        now += 11
+        return await Routine.run(child, query)
+      },
+      second: async () => started.push('sibling'),
+    })
+  })
+
+  await assert.rejects(pending, { name: 'TimeoutError' })
+  assert.deepEqual(started, [])
+  assert.equal(root.cancelled, false)
 })
 
 test('successful groups close their own scope and preserve key order', async () => {

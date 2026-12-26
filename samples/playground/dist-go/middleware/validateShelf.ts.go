@@ -7,18 +7,19 @@ import (
 	"context"
 	"github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/routine"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
 func MiddlewareValidateShelf(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
 	if true {
-		return router.Allow(true), nil
+		return routine.Finish[*router.Decision](ctx, router.Allow(true))
 	}
 	if (from != nil) && !ssr.Equal(from.Params.Get("shelf"), to.Params.Get("shelf")) {
-		return router.Allow(false), nil
+		return routine.Finish[*router.Decision](ctx, router.Allow(false))
 	}
-	return router.Allow(true), nil
+	return routine.Finish[*router.Decision](ctx, router.Allow(true))
 }

@@ -29,6 +29,14 @@ test('async setup only awaits typed, imported public loader results', () => {
   assert.throws(() => load('const name = await resolveName()'), /loader arguments/)
 })
 
+test('routine results cannot publish opaque errors into setup data', () => {
+  const module = source + '\nexport const attempt = async () => await Task.result(read("key"))'
+  assert.throws(
+    () => generate(module, "import { attempt } from './load.go'; const data = await attempt()"),
+    /public JSON data/,
+  )
+})
+
 test('async setup requires a Suspense boundary on the exported render path', () => {
   const page = template =>
     compile({

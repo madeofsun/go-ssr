@@ -31,7 +31,9 @@ dynamic components, slots, Suspense and Teleport. Run it before promoting a rout
 - Keep standard Vue in the browser. One initial data payload should produce the
   same DOM on both sides without repeating the initial data request.
 - Preserve sequential execution within a request. Introduce concurrency only
-  through explicit, cancellable framework operations.
+  through explicit, cancellable framework operations. Apply the
+  [generated Go safety contract](docs/compiler/typescript.md#generated-go-safety-contract)
+  to every accepted program. Reject constructs whose safety the compiler cannot establish.
 
 ## Where we are
 
@@ -88,7 +90,7 @@ Others still need explicit diagnostics.
 | Data | Strings, booleans, binary64 numbers, records, optional scalars, objects and arrays, nullable objects, required arrays defaulted to `[]`, simple optional chaining, lazy coalescing, guarded reads, UTF-16 length, paired number and UTC formatting | Arbitrary unions, user-defined type guards and locale-aware formatting. Arrays are always non-nullable. Use strings for large IDs |
 | Boundaries | Shared `*.go.vue` components, plain `*.vue` subtrees under [ClientOnly](docs/vue/client-only.md#client-only-components), opt-in `*.go.ts` for TypeScript, shared, client and server import checks and paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
 | Requests | [Shared typed queries](docs/data/queries.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | GET only, fixed local API paths, required string parameters and named record responses. No writes or shared query cache |
-| Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, `Routine.sleep`, `Routine.withTimeout`, recovery, synchronous cleanup and typed top-level `await` under Suspense with [component error capture](docs/vue/async-setup.md#component-error-capture) | Loader-to-loader calls stay in one module. Parallel tasks require static names. Task and timeout callbacks require zero-argument async arrows. No arbitrary throws, async cleanup, raw timers, server prefetch hooks, automatic sibling concurrency, arbitrary Vue error handlers or streaming |
+| Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, `Routine.sleep`, `Routine.withTimeout`, recovery, synchronous cleanup and typed top-level `await` under Suspense with [component error capture](docs/vue/async-setup.md#component-error-capture) | Loader-to-loader calls stay in one module. Parallel tasks require static names. Use zero-argument async arrows for tasks and timeouts, or `() => Routine.result(load())` for a recoverable task. No arbitrary throws, async cleanup, raw timers, server prefetch hooks, automatic sibling concurrency, arbitrary Vue error handlers or streaming |
 | Tooling | Production builds, type checks, generated-source consistency checks, local preview, benchmarks and HMR in both samples | Automatic discovery beyond pages and middleware and full source mapping |
 
 ## How we compare with Vue
@@ -253,10 +255,10 @@ that waits for every started callback, including on failure.
   Only the owner can cancel the root. The `Routine.CTX()` compiler
   macro exposes a read-only view of the current scope for exceptional cases.
   Reject use outside a routine, escaping contexts and untransformed loader calls.
-- Immediately `await` every Promise-producing call, including concise arrow
-  bodies. Require `return await load(...)` everywhere a Promise would be
-  returned. Reject bare returns of promises, stored promises, raw Promise
-  helpers and raw timers. Sequential awaits compile to Go calls and error checks.
+- Immediately await loader calls. The compiler also supplies the await for a
+  direct call inside `Routine.result` and for its concise callback syntax.
+  Reject stored promises, raw Promise helpers and raw timers. Sequential awaits
+  compile to Go calls and error checks.
 
 #### Implemented parallel execution
 
@@ -266,7 +268,8 @@ that waits for every started callback, including on failure.
   and returns results by declared key. [Promise.all](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all)
   rejects on the first failure without cancelling siblings. Our group cancels
   siblings on the first unhandled failure, waits for all started tasks to exit
-  and reports that failure. Cancellation requires cooperative operations.
+  and reports a single ParallelError unless the parent was cancelled or its
+  deadline expired. Cancellation requires cooperative operations.
 - Use [errgroup.WithContext](https://pkg.go.dev/golang.org/x/sync/errgroup#WithContext)
   in the Go runtime. Check the original parent context before publishing successful results.
   The group context is cancelled even on successful completion. Use a derived
@@ -289,9 +292,10 @@ that waits for every started callback, including on failure.
   or rethrow the original error. Inspect caught errors using `Routine.isCancelled`
   and `Routine.isTimeout`. In parallel groups, catch optional failures
   inside each task. There is no `Routine.allSettled` API planned.
-- Allow `catch` to observe cancellation and rethrow errors. At scope exit a
-  cancelled routine must never publish a successful fallback. A caller whose
-  own context is active can recover from a child's timeout.
+- Use [Routine.result](docs/data/loaders.md#recoverable-results) for optional operations.
+  Keep errors opaque and require an outcome check before reading either branch.
+  Enclosing cancellation bypasses recovery. A live parent can recover from a
+  child's timeout. Use `Routine.isParallelError` to recognize a group failure.
 - Run synchronous `finally` exactly once on each exit, before subsequent code.
   Scope Go cleanup to the protected block. Initially reject `return`, explicit
   `throw` and `await` inside `finally`. Test cleanup order on both targets.
@@ -384,6 +388,7 @@ unsupported case. Compare against pinned Vue output before changing any expected
 Include browser hydration for changes that affect DOM structure or interactions.
 
 - `npm test` runs the compiler, Go, HTML and browser checks.
+- `npm run test:go:race` checks generated loader fixtures and the tagged Go suite.
 - `npm run bench:playground` measures rendering time and Go allocations.
 - `npm run bench:loaders` compares generated Go loaders and measures the
   cost of scheduling two tasks under separate deadlines.

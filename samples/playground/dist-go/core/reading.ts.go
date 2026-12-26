@@ -95,7 +95,7 @@ func (v ShelfProps) MarshalJSON() ([]byte, error) {
 
 func SharedVisibleBooks(argBooks []Book, argUnreadOnly bool) []Book {
 	if argUnreadOnly {
-		return ssr.Filter(argBooks, func(item2 *Book) bool { return !(item2.Read) })
+		return ssr.Filter(argBooks, func(item0 *Book) bool { return !(item0.Read) })
 	}
 	return argBooks
 }

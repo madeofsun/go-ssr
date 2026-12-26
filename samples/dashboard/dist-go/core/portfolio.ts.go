@@ -400,12 +400,12 @@ func LoadPortfolio(ctx context.Context, client *data.Client, params PortfolioQue
 }
 
 func sharedRequiredSummary(ctx context.Context, client *data.Client, argPage string) (*PortfolioSummary, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
 	var value0 *PortfolioSummary
 	if err := routine.WithTimeout(ctx, float64(2000), func(ctx context.Context) error {
-		if err := ctx.Err(); err != nil {
+		if err := routine.Err(ctx); err != nil {
 			return err
 		}
 		value1, err := LoadSummary(ctx, client, *func() *SummaryQuery {
@@ -413,27 +413,24 @@ func sharedRequiredSummary(ctx context.Context, client *data.Client, argPage str
 			result.Page = argPage
 			return &result
 		}())
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
+		if err := routine.Check(ctx, err); err != nil {
 			return err
 		}
 		value0 = value1
-		return nil
+		return routine.Err(ctx)
 	}); err != nil {
 		return nil, err
 	}
-	return value0, nil
+	return routine.Finish[*PortfolioSummary](ctx, value0)
 }
 
 func sharedFetchTrend(ctx context.Context, client *data.Client, argRange string) (*Trend, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
 	var value0 *Trend
 	if err := routine.WithTimeout(ctx, float64(500), func(ctx context.Context) error {
-		if err := ctx.Err(); err != nil {
+		if err := routine.Err(ctx); err != nil {
 			return err
 		}
 		value1, err := LoadTrend(ctx, client, *func() *TrendQuery {
@@ -441,62 +438,56 @@ func sharedFetchTrend(ctx context.Context, client *data.Client, argRange string)
 			result.Range = argRange
 			return &result
 		}())
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
+		if err := routine.Check(ctx, err); err != nil {
 			return err
 		}
 		value0 = value1
-		return nil
+		return routine.Err(ctx)
 	}); err != nil {
 		return nil, err
 	}
 	if ((value0.Range != argRange) || (len(value0.Samples) == 0)) || (value0.Path == "") {
-		return (*Trend)(nil), nil
+		return routine.Finish[*Trend](ctx, (*Trend)(nil))
 	}
-	return value0, nil
+	return routine.Finish[*Trend](ctx, value0)
 }
 
 func LoadPerformance(ctx context.Context, client *data.Client, argRange string) (*Trend, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
-	result0, _, failure0 := func() (*Trend, bool, error) {
+	outcome0 := &routine.Result[*Trend]{}
+	outcome0.Err = func(ctx context.Context) error {
+		if err := routine.Err(ctx); err != nil {
+			return err
+		}
 		value1, err := sharedFetchTrend(ctx, client, argRange)
-		if err != nil {
-			return nil, false, err
+		if err := routine.Check(ctx, err); err != nil {
+			return err
 		}
-		if err := ctx.Err(); err != nil {
-			return nil, false, err
-		}
-		return value1, true, nil
-	}()
-	if failure0 != nil {
-		result0, _, failure0 = func() (*Trend, bool, error) {
-			if ctx.Err() != nil {
-				return nil, false, failure0
-			}
-			return (*Trend)(nil), true, nil
-		}()
-	}
-	if failure0 != nil {
-		return nil, failure0
-	}
-	if err := ctx.Err(); err != nil {
+		outcome0.Value = value1
+		return routine.Err(ctx)
+	}(ctx)
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
-	return result0, nil
+	outcome0.OK = outcome0.Err == nil
+	return routine.Finish[*Trend](ctx, func() *Trend {
+		if outcome0.OK {
+			return outcome0.Value
+		}
+		return (*Trend)(nil)
+	}())
 }
 
 func sharedSnapshot(ctx context.Context, client *data.Client, argSummary *PortfolioSummary, argParams *PortfolioQuery, argTrend *Trend) (*PortfolioSnapshot, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
 	if ((argSummary.Page != argParams.Page) || (len(argSummary.Positions) == 0)) || (len(argSummary.Assets) != len(argSummary.Positions)) {
-		return nil, errors.New("Invalid portfolio snapshot")
+		return nil, routine.Check(ctx, errors.New("Invalid portfolio snapshot"))
 	}
-	return func() *PortfolioSnapshot {
+	return routine.Finish[*PortfolioSnapshot](ctx, func() *PortfolioSnapshot {
 		var result PortfolioSnapshot
 		{
 			part := argSummary
@@ -514,76 +505,92 @@ func sharedSnapshot(ctx context.Context, client *data.Client, argSummary *Portfo
 		result.SelectedRange = argParams.Range
 		result.Trend = argTrend
 		return &result
-	}(), nil
+	}())
 }
 
 type _spread11 struct {
 	Summary *PortfolioSummary
-	Chart   *Trend
+	Chart   *routine.Result[*Trend]
 }
 
 func LoadDashboard(ctx context.Context, client *data.Client, argParams *PortfolioQuery) (*PortfolioSnapshot, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
 	if argParams.Page != "Overview" {
 		value0, err := sharedRequiredSummary(ctx, client, argParams.Page)
-		if err != nil {
-			return nil, err
-		}
-		if err := ctx.Err(); err != nil {
+		if err := routine.Check(ctx, err); err != nil {
 			return nil, err
 		}
 		value1, err := sharedSnapshot(ctx, client, value0, argParams, (*Trend)(nil))
-		if err != nil {
+		if err := routine.Check(ctx, err); err != nil {
 			return nil, err
 		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		return routine.Finish[*PortfolioSnapshot](ctx, value1)
+	}
+	var value2 *PortfolioSnapshot
+	if err := routine.WithTimeout(ctx, float64(2000), func(ctx context.Context) error {
+		if err := routine.Err(ctx); err != nil {
+			return err
 		}
-		return value1, nil
-	}
-	group2 := &_spread11{}
-	if err := routine.Parallel(ctx,
-		func(ctx context.Context) error {
-			if err := ctx.Err(); err != nil {
-				return err
+		group3 := &_spread11{}
+		if err := routine.Parallel(ctx,
+			func(ctx context.Context) error {
+				if err := routine.Err(ctx); err != nil {
+					return err
+				}
+				value4, err := LoadSummary(ctx, client, *func() *SummaryQuery {
+					var result SummaryQuery
+					result.Page = argParams.Page
+					return &result
+				}())
+				if err := routine.Check(ctx, err); err != nil {
+					return err
+				}
+				group3.Summary = value4
+				return routine.Err(ctx)
+			},
+			func(ctx context.Context) error {
+				if err := routine.Err(ctx); err != nil {
+					return err
+				}
+				outcome5 := &routine.Result[*Trend]{}
+				outcome5.Err = func(ctx context.Context) error {
+					if err := routine.Err(ctx); err != nil {
+						return err
+					}
+					value6, err := sharedFetchTrend(ctx, client, argParams.Range)
+					if err := routine.Check(ctx, err); err != nil {
+						return err
+					}
+					outcome5.Value = value6
+					return routine.Err(ctx)
+				}(ctx)
+				if err := routine.Err(ctx); err != nil {
+					return err
+				}
+				outcome5.OK = outcome5.Err == nil
+				group3.Chart = outcome5
+				return routine.Err(ctx)
+			},
+		); err != nil {
+			return err
+		}
+		value7, err := sharedSnapshot(ctx, client, group3.Summary, argParams, func() *Trend {
+			if group3.Chart.OK {
+				return group3.Chart.Value
 			}
-			value3, err := sharedRequiredSummary(ctx, client, argParams.Page)
-			if err != nil {
-				return err
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			group2.Summary = value3
-			return nil
-		},
-		func(ctx context.Context) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			value4, err := LoadPerformance(ctx, client, argParams.Range)
-			if err != nil {
-				return err
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			group2.Chart = value4
-			return nil
-		},
-	); err != nil {
+			return (*Trend)(nil)
+		}())
+		if err := routine.Check(ctx, err); err != nil {
+			return err
+		}
+		value2 = value7
+		return routine.Err(ctx)
+	}); err != nil {
 		return nil, err
 	}
-	value5, err := sharedSnapshot(ctx, client, group2.Summary, argParams, group2.Chart)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return value5, nil
+	return routine.Finish[*PortfolioSnapshot](ctx, value2)
 }
 
 func PortfolioQueryOptions(params *PortfolioQuery) colada.Options[*PortfolioSnapshot] {
@@ -607,58 +614,74 @@ func TrendQueryOptions(params string) colada.Options[*Trend] {
 }
 
 func LoadDashboardSequential(ctx context.Context, client *data.Client, argParams *PortfolioQuery) (*PortfolioSnapshot, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	value0, err := sharedRequiredSummary(ctx, client, argParams.Page)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
 	if argParams.Page != "Overview" {
-		value1, err := sharedSnapshot(ctx, client, value0, argParams, (*Trend)(nil))
-		if err != nil {
+		value0, err := LoadDashboard(ctx, client, argParams)
+		if err := routine.Check(ctx, err); err != nil {
 			return nil, err
 		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		return routine.Finish[*PortfolioSnapshot](ctx, value0)
+	}
+	var value1 *PortfolioSnapshot
+	if err := routine.WithTimeout(ctx, float64(2000), func(ctx context.Context) error {
+		if err := routine.Err(ctx); err != nil {
+			return err
 		}
-		return value1, nil
-	}
-	value2, err := LoadPerformance(ctx, client, argParams.Range)
-	if err != nil {
+		value2, err := LoadSummary(ctx, client, *func() *SummaryQuery {
+			var result SummaryQuery
+			result.Page = argParams.Page
+			return &result
+		}())
+		if err := routine.Check(ctx, err); err != nil {
+			return err
+		}
+		outcome3 := &routine.Result[*Trend]{}
+		outcome3.Err = func(ctx context.Context) error {
+			if err := routine.Err(ctx); err != nil {
+				return err
+			}
+			value4, err := sharedFetchTrend(ctx, client, argParams.Range)
+			if err := routine.Check(ctx, err); err != nil {
+				return err
+			}
+			outcome3.Value = value4
+			return routine.Err(ctx)
+		}(ctx)
+		if err := routine.Err(ctx); err != nil {
+			return err
+		}
+		outcome3.OK = outcome3.Err == nil
+		value5, err := sharedSnapshot(ctx, client, value2, argParams, func() *Trend {
+			if outcome3.OK {
+				return outcome3.Value
+			}
+			return (*Trend)(nil)
+		}())
+		if err := routine.Check(ctx, err); err != nil {
+			return err
+		}
+		value1 = value5
+		return routine.Err(ctx)
+	}); err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	value3, err := sharedSnapshot(ctx, client, value0, argParams, value2)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return value3, nil
+	return routine.Finish[*PortfolioSnapshot](ctx, value1)
 }
 
 func LoadWeekPercent(ctx context.Context, client *data.Client) (string, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return "", err
 	}
 	value0, err := sharedFetchTrend(ctx, client, "1W")
-	if err != nil {
+	if err := routine.Check(ctx, err); err != nil {
 		return "", err
 	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	return func() string {
+	return routine.Finish[string](ctx, func() string {
 		if value0 != nil {
 			return value0.Percent
 		}
 		return ""
-	}(), nil
+	}())
 }

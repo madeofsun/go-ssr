@@ -6,6 +6,31 @@ Shared `*.go.ts` modules run in JavaScript and compile to Go. The compiler
 supports a subset of TypeScript so both targets agree on values, branching and
 formatting. See [module boundaries](../vue/components.md#module-boundaries) for where other code belongs.
 
+## Generated Go safety contract
+
+Every accepted shared TypeScript program must generate Go code that is free
+of data races, preserves deterministic computation and respects structured
+concurrency. If the compiler cannot establish these properties for a construct,
+it must reject it with a diagnostic. This requirement covers all generated
+code from `*.go.ts` and `*.go.vue`. Handwritten Go is outside its scope.
+
+- Preserve lexical bindings, control flow and evaluation order for deterministic
+  expressions, including nested callbacks that shadow a name.
+- Keep mutable render state local to one request and one owner. Treat captured
+  records, arrays and their aliases as read-only. Check every helper and call.
+- Start concurrent work only through [explicit parallel groups](../data/loaders.md#parallel-loaders).
+  Give each task a private result slot. Join every started task and its cleanup
+  before reading results or reporting failure.
+- Preserve enclosing cancellation and deadlines through callback cleanup.
+  Elapsed time for pending work can differ across targets, and independent
+  I/O can finish in different orders. The group's error must never reveal
+  which unhandled failure occurred first.
+
+For each new construct, test both targets, unsafe variants and cancellation
+where applicable. Run `npm run test:loaders:race` to exercise generated loaders
+under the Go race detector. These checks cover executed paths. The requirement
+also applies to programs outside the test suite.
+
 ## Supported TypeScript
 
 The following constraints apply to native code in `*.go.ts` and `*.go.vue`.

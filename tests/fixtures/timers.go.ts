@@ -62,6 +62,58 @@ export const partial = async (ms: number): Promise<string> => {
   return main + ':' + extra
 }
 
+export const computeAtExit = async () => mark(8)
+
+export const computeBeforeThrow = async (): Promise<string> => {
+  if (mark(8) !== '') throw Error('late error')
+  return 'ok'
+}
+
+export const afterComputation = async (): Promise<boolean> => {
+  return await Task.withTimeout(10, async () => {
+    return await Task.withTimeout(100, async () => {
+      const stamp = mark(8)
+      const row = await Task.result(fetchTimedRow({ key: stamp }))
+      return row.ok
+    })
+  })
+}
+
+export const timedFirst = async () => {
+  const { flag, failed } = await Task.parallel({
+    flag: () => Task.result(Task.withTimeout(5, async () => true)),
+    failed: () =>
+      Task.result(
+        Task.withTimeout(5, async (): Promise<boolean> => {
+          throw Error('original')
+        }),
+      ),
+    busy: async () => mark(8),
+  })
+  return flag.ok && flag.value && !failed.ok && !Task.isTimeout(failed.error)
+}
+
+export const timedLast = async () => {
+  const { flag } = await Task.parallel({
+    busy: async () => mark(8),
+    flag: () => Task.result(Task.withTimeout(5, async () => true)),
+  })
+  return flag.ok && flag.value
+}
+
+export const lateCleanup = async () => {
+  const result = await Task.result(
+    Task.withTimeout(5, async () => {
+      try {
+        return true
+      } finally {
+        mark(8)
+      }
+    }),
+  )
+  return !result.ok && Task.isTimeout(result.error)
+}
+
 export const groupDeadline = async (): Promise<void> => {
   await Task.withTimeout(10, async () => {
     await Task.parallel({

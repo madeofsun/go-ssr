@@ -30,6 +30,7 @@ type ModuleEnvironment = ModuleContext & {
   scope: Map<string, FunctionBinding | AsyncBinding>
   types: Map<string, string>
   routine?: string
+  resultType?: string
   query?: string
 }
 
@@ -113,17 +114,25 @@ export const compileModule = (filename: string, source: string, common: ModuleCo
         if (visit?.(node, env, exports)) return
 
         if (node.type === 'ImportDeclaration' && node.source.value === asyncModule) {
-          const [spec] = node.specifiers
-          check(
-            node.specifiers.length === 1 &&
-              spec.type === 'ImportSpecifier' &&
-              spec.imported.type === 'Identifier' &&
-              spec.imported.name === 'Routine' &&
-              spec.importKind !== 'type' &&
-              node.importKind !== 'type',
-            'Expected a named Routine import',
-          )
-          env.routine = spec.local.name
+          check(node.specifiers.length, 'Expected a named Routine import')
+          for (const spec of node.specifiers) {
+            check(
+              spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier',
+              'Expected a named Routine import',
+              spec,
+            )
+            const typeOnly = spec.importKind === 'type' || node.importKind === 'type'
+            if (typeOnly && spec.imported.name === 'RoutineResult' && !env.resultType) {
+              env.resultType = spec.local.name
+              continue
+            }
+            check(
+              !typeOnly && spec.imported.name === 'Routine' && !env.routine,
+              'Expected a named Routine import',
+              spec,
+            )
+            env.routine = spec.local.name
+          }
           return
         }
 

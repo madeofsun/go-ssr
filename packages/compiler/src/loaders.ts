@@ -1,8 +1,20 @@
 import { goPackages } from './go-imports.js'
-import { condition, contextAccess, expression } from './expressions.js'
+import { condition, contextAccess, errorCode, expression, isAsyncRoutineMethod } from './expressions.js'
 import { branch } from './flow.js'
 import { failure, located } from './diagnostics.js'
-import { type ExpressionResult, allows, baseType, expect, field, goType, isLiteral, union } from './types.js'
+import {
+  type ExpressionResult,
+  allows,
+  baseType,
+  expect,
+  field,
+  goType,
+  isLiteral,
+  isRoutineResult,
+  resultValue,
+  routineResult,
+  union,
+} from './types.js'
 
 type Binding = {
   type: string
@@ -55,6 +67,17 @@ const routineMethod = (call, scope) => {
   ) {
     return fn.property.name
   }
+}
+
+// A concise async arrow can also return a synchronous helper's value.
+// Only synthesize await for calls known to return a promise.
+const needsImplicitAwait = (call, bindings, method) => {
+  if (call?.type !== 'CallExpression') return false
+  const operation = routineMethod(call, bindings)
+  if (method === 'parallel') return operation === 'result'
+  if (method !== 'result') return false
+  const fn = call.callee
+  return isAsyncRoutineMethod(operation) || (fn.type === 'Identifier' && bindings.get(fn.name)?.type === 'async')
 }
 
 const maxTimerMs = 2 ** 31 - 1
@@ -134,11 +157,19 @@ export const compileLoader = (
 // Task bodies use the same control flow as loaders. Share the name supply
 // so nested tasks can capture outer locals without accidentally shadowing them.
 export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?, control?): CompiledBody => {
+  env.imports.add(goPackages.routine)
   const lines: (string | (() => string))[] = []
-  const declared = control?.result ?? resultType(fn, resolve) ?? slot?.type
+  const resolveLocal = (node): string => {
+    if (env.resultType && node.type === 'TSTypeReference' && node.typeName.name === env.resultType) {
+      const args = node.typeParameters?.params
+      requireNode(args?.length === 1, node, 'Expected RoutineResult<T>')
+      return routineResult(args[0].type === 'TSVoidKeyword' ? 'void' : resolveLocal(args[0]))
+    }
+    return resolve(node)
+  }
+  const declared = control?.result ?? resultType(fn, resolveLocal) ?? slot?.type
   let result = declared
   let current = fn
-  let hasTry = false
 
   // A protected block can fall through, return from the loader or propagate
   // an error. The extra boolean distinguishes fallthrough from returning a
@@ -147,7 +178,7 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
     if (!inner && slot) {
       if (!returned) return 'return ' + err
       const rhs = slot.type ? expect({ type: result, code: value }, slot.type) : value
-      return `${slot.code} = ${rhs}\nreturn nil`
+      return `${slot.code} = ${rhs}\nreturn routine.Err(ctx)`
     }
 
     const zero = { string: '""', float64: '0', bool: 'false' }[result] ?? 'nil'
@@ -158,25 +189,60 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
   }
 
   const fail = (inner, error = 'err') => completion(inner, null, error, false)
-  const checkCancelled = inner => `if err := ctx.Err(); err != nil { ${fail(inner)} }`
+  const checkCancelled = inner => `if err := routine.Err(ctx); err != nil { ${fail(inner)} }`
   lines.push(() => checkCancelled(false))
 
-  const callback = (task, bindings, method, slot) => {
+  const callback = (task, bindings, method, slot, direct = false) => {
+    const implicitAwait = needsImplicitAwait(task.body, bindings, method)
     requireNode(
-      task.type === 'ArrowFunctionExpression' && task.async && !task.params.length && !task.typeParameters,
+      task.type === 'ArrowFunctionExpression' &&
+        (task.async || implicitAwait) &&
+        !task.params.length &&
+        !task.typeParameters,
       task,
       `Routine.${method} requires an async arrow callback with no parameters.`,
       'Use async () => await load(...). The compiler injects the child context.',
     )
-    env.edits?.task(task)
+    if (!direct) env.edits?.task(task, method)
+    if (implicitAwait) task = { ...task, body: { type: 'AwaitExpression', argument: task.body } }
     const child = new Map<string, Binding>(bindings)
-    for (const [id, binding] of child) {
-      if (binding.captured) child.set(id, binding.captured)
-      if (binding.type === 'context') child.set(id, { type: 'outerContext' })
+    if (method !== 'result') {
+      for (const [id, binding] of child) {
+        if (binding.captured) child.set(id, binding.captured)
+        if (binding.type === 'context') child.set(id, { type: 'outerContext' })
+      }
     }
 
     const { result, body } = compileBody(task, child, env, resolve, fresh, slot)
     return { result, code: `func(ctx context.Context) error {\n${body}\n}` }
+  }
+
+  const captureResult = (call, hint, bindings, inner) => {
+    const [arg] = call.arguments
+    const direct = arg?.type === 'CallExpression'
+    requireNode(
+      !call.typeParameters && call.arguments.length === 1 && (direct || arg.type === 'ArrowFunctionExpression'),
+      call,
+      'Use await Routine.result(load(...)) or a zero-argument loader callback',
+    )
+    requireNode(!hint || isRoutineResult(hint), call, 'Expected RoutineResult<T>')
+    env.edits?.operation(call, direct)
+
+    // Reuse ordinary await validation and error propagation inside a local
+    // function. A nested failure ends this operation, never its caller.
+    const task = direct ? { type: 'ArrowFunctionExpression', params: [], body: arg } : arg
+    const local = 'outcome' + fresh()
+    const slot = { code: local + '.Value', type: hint && resultValue(hint) }
+    const child = callback(task, bindings, 'result', slot, direct)
+    // A callback may declare a narrower payload. Validate even when it
+    // always throws and therefore never emits a slot assignment.
+    if (slot.type) expect({ type: child.result, code: 'result.value' }, slot.type)
+    const type = hint ?? routineResult(child.result)
+    lines.push(`${local} := &${goType(type).slice(1)}{}`)
+    lines.push(`${local}.Err = ${child.code}(ctx)`)
+    lines.push(() => checkCancelled(inner))
+    lines.push(`${local}.OK = ${local}.Err == nil`)
+    return { type, code: local }
   }
 
   const timer = (call, method, hint, bindings, inner, discard) => {
@@ -188,7 +254,6 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
     )
     const [delay, task] = call.arguments
     const ms = milliseconds(delay, bindings, env)
-    env.imports.add(goPackages.routine)
     env.edits?.operation(call)
 
     if (!timeout) {
@@ -222,7 +287,6 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
     const target = hint && baseType(hint)
     const fields: Record<string, string> | undefined = env.models.get(target)
     requireNode(!hint || fields, call, 'Routine.parallel returns a record. Use a named type or infer the result')
-    env.imports.add(goPackages.routine)
     env.edits?.operation(call)
     const group = 'group' + fresh()
     const shape = Object.create(null)
@@ -279,11 +343,14 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
     const operation = control?.awaitCall?.(call, bindings)
     if (operation) {
       const local = 'value' + fresh()
-      lines.push(() => `${local}, err := ${operation.code}\nif err != nil { ${fail(inner)} }`)
       lines.push(() => checkCancelled(inner))
+      lines.push(
+        () => `${local}, err := ${operation.code}\nif err := routine.Check(ctx, err); err != nil { ${fail(inner)} }`,
+      )
       return { type: operation.type, code: local }
     }
     const method = routineMethod(call, bindings)
+    if (method === 'result') return captureResult(call, hint, bindings, inner)
     if (method === 'parallel') return parallel(call, hint, bindings, inner, discard)
     if (method === 'sleep' || method === 'withTimeout') return timer(call, method, hint, bindings, inner, discard)
     const target = call.callee?.type === 'Identifier' && bindings.get(call.callee.name)
@@ -308,17 +375,15 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
       return target.query ? `*${input}` : input
     })
     env.edits?.call(call)
-    if (hasTry && target.query) lines.push(() => checkCancelled(inner))
     const invoke = `${target.code}(${['ctx', 'client', ...inputs].join(', ')})`
     const type = target.result
     const local = 'value' + fresh()
     if (type === 'void') {
-      lines.push(() => `if err := ${invoke}; err != nil { ${fail(inner)} }`)
+      lines.push(() => `if err := routine.Check(ctx, ${invoke}); err != nil { ${fail(inner)} }`)
     } else {
-      lines.push(() => `${local}, err := ${invoke}\nif err != nil { ${fail(inner)} }`)
+      lines.push(() => `${local}, err := ${invoke}\nif err := routine.Check(ctx, err); err != nil { ${fail(inner)} }`)
     }
 
-    lines.push(() => checkCancelled(inner))
     return { type, code: local }
   }
 
@@ -349,13 +414,14 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
   }
 
   const success = (inner, code) => {
-    if (!inner && result === 'void') return 'return ctx.Err()'
-    const guard = !inner && hasTry ? checkCancelled(false) + '\n' : ''
-    return guard + completion(inner, code, 'nil', true)
+    // Protected blocks keep their pending value until finally has run.
+    if (inner) return completion(true, code, 'nil', true)
+    if (result === 'void') return 'return routine.Err(ctx)'
+    if (slot) return completion(false, code, 'nil', true)
+    return `return routine.Finish[${goType(result)}](ctx, ${code})`
   }
 
   const attempt = (stmt, bindings, inner, cleanup) => {
-    hasTry = true
     const index = fresh()
     const value = 'result' + index
     const done = 'returned' + index
@@ -388,7 +454,8 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
         caught.set(param.name, { type: 'caught', code: error })
       }
 
-      lines.push(`if ${error} != nil {`)
+      env.edits?.catchBlock(body)
+      lines.push(`if ${error} != nil && routine.Err(ctx) == nil {`)
       const handled = assign(body, caught, '=')
       exits = alwaysReturns && handled
       lines.push('}')
@@ -402,6 +469,7 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
       lines.push('}')
     }
 
+    if (!cleanup) lines.push(() => checkCancelled(inner))
     lines.push(() => `if ${error} != nil { ${fail(inner, error)} }`)
     lines.push(() => (exits ? success(inner, value) : `if ${done} { ${success(inner, value)} }`))
     return exits
@@ -469,7 +537,7 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
         requireNode(!scope.has(id), item, 'Use a distinct local name in a loader')
         if (env.declareLocal?.(item, scope, lines, !!control)) continue
 
-        const hint = item.id.typeAnnotation && resolve(item.id.typeAnnotation.typeAnnotation)
+        const hint = item.id.typeAnnotation && resolveLocal(item.id.typeAnnotation.typeAnnotation)
         if (contextRead(item.init, scope, env)) {
           requireNode(!hint, item, 'Let TypeScript infer the routine context')
           scope.set(id, { type: 'context' })
@@ -526,9 +594,9 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
         exits = true
       } else if (stmt.type === 'ThrowStatement') {
         const value = stmt.argument
-        const caught = value.type === 'Identifier' ? scope.get(value.name) : undefined
-        if (caught?.type === 'caught') {
-          lines.push(() => fail(inner, caught.code))
+        const caught = errorCode(value, scope, env.models, env.imports)
+        if (caught) {
+          lines.push(() => fail(inner, `routine.Check(ctx, ${caught})`))
         } else {
           requireNode(
             value.type === 'CallExpression' &&
@@ -542,7 +610,8 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
             'Only rethrow a caught error or throw Error("message")',
           )
           env.imports.add('errors')
-          lines.push(() => fail(inner, `errors.New(${JSON.stringify(value.arguments[0].value)})`))
+          const message = JSON.stringify(value.arguments[0].value)
+          lines.push(() => fail(inner, `routine.Check(ctx, errors.New(${message}))`))
         }
         exits = true
       } else {

@@ -23,7 +23,37 @@ func observe(format func(float64) string, stage float64) string {
 	if stage == 7 {
 		cleanups++
 	}
+	if stage == 8 {
+		time.Sleep(11 * time.Millisecond)
+	}
 	return format(stage)
+}
+
+func TestDirectLoaderChecksDeadlineAfterComputation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, load := range []func(context.Context, *data.Client) (string, error){ComputeAtExit, ComputeBeforeThrow} {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+			value, err := load(ctx, nil)
+			cancel()
+			if value != "" || err != context.DeadlineExceeded {
+				t.Fatalf("published late outcome %q, %v", value, err)
+			}
+		}
+
+		if value, err := ComputeAtExit(t.Context(), nil); value == "" || err != nil {
+			t.Fatal("live parent", value, err)
+		}
+	})
+}
+
+func TestTimeoutIncludesCleanupButExcludesLaterSiblingWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, load := range []func(context.Context, *data.Client) (bool, error){TimedFirst, TimedLast, LateCleanup} {
+			if ok, err := load(t.Context(), nil); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+		}
+	})
 }
 
 func TestTimerScopes(t *testing.T) {
@@ -54,6 +84,11 @@ func TestTimerScopes(t *testing.T) {
 	})
 }
 
+// Simulate the interval after the deadline but before the timer fires.
+type expiredContext struct{ context.Context }
+
+func (expiredContext) Deadline() (time.Time, bool) { return time.Now().Add(-time.Millisecond), true }
+
 func TestTimedQuery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client, err := data.NewClient("https://example.test", time.Second)
@@ -82,6 +117,12 @@ func TestTimedQuery(t *testing.T) {
 		})
 
 		root := t.Context()
+		if _, err := AfterComputation(root, client); err != context.DeadlineExceeded || calls != 0 {
+			t.Fatal("late query after synchronous work", err, calls)
+		}
+		if _, err := FetchTimedRow(expiredContext{root}, client, TimerKey{}); err != context.DeadlineExceeded || calls != 0 {
+			t.Fatal("late query before timer delivery", err, calls)
+		}
 		if got, err := Bounded(root, client, 0, "never"); err != nil || got != nil || calls != 0 {
 			t.Fatal("zero deadline", got, err, calls)
 		}

@@ -13,6 +13,7 @@ export const loaderEdits = (source, filename) => {
   let prefix = '__vueGo'
   while (source.includes(prefix)) prefix += '_'
   const ctx = prefix + 'Context'
+  const finish = prefix + 'Finish'
   const bind = prefix + 'Bind'
   const routine = prefix + 'Routine'
   const operation = prefix + 'CacheOperation'
@@ -70,13 +71,26 @@ export const loaderEdits = (source, filename) => {
       const first = node.arguments[0]
       js.appendLeft(first?.extra?.parenStart ?? first?.start ?? node.end - 1, `${ctx}, ${fn.name}${first ? ', ' : ''}`)
     },
-    operation(call) {
+    operation(call, direct = false) {
       const [first] = call.arguments
       js.overwrite(call.callee.start, call.callee.end, routine + '.' + call.callee.property.name)
-      js.appendLeft(first.extra?.parenStart ?? first.start, ctx + ', ')
+      js.appendLeft(first.extra?.parenStart ?? first.start, ctx + (direct ? ', () => ' : ', '))
     },
-    task(fn) {
-      js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async (${ctx}) => `)
+    catchBlock(body) {
+      js.appendLeft(body.start + 1, ctx + '.throwIfCancelled();')
+    },
+    task(fn, method) {
+      const start = fn.body.extra?.parenStart ?? fn.body.start
+      if (method !== 'withTimeout') {
+        js.overwrite(fn.start, start, `async (${ctx}) => `)
+        return
+      }
+
+      // End the deadline after user cleanup, before another task can block
+      // the microtask that resumes the caller of withTimeout.
+      const block = fn.body.type === 'BlockStatement'
+      js.overwrite(fn.start, start, `async (${ctx}, ${finish}) => { try ${block ? '' : '{ return ('}`)
+      js.appendLeft(fn.end, `${block ? '' : ') }'} finally { ${finish}() } }`)
     },
     context(node) {
       js.overwrite(node.start, node.end, ctx)

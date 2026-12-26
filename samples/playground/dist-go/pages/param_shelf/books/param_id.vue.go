@@ -58,7 +58,7 @@ func renderPageParamShelfBooksParamId(out *ssr.Buffer, props *PageParamShelfBook
 
 func RenderPageParamShelfBooksParamIdWith(out *ssr.Buffer, props *PageParamShelfBooksParamIdProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	vSelection := ssr.Computed(func() []view1.Book {
-		return ssr.Filter(props.Books, func(item2 *view1.Book) bool { return (item2.ID == props.ID) })
+		return ssr.Filter(props.Books, func(item0 *view1.Book) bool { return (item0.ID == props.ID) })
 	})
 	out.WriteString("<main")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.ClassString("card")}}, attrs), scopeIDs)

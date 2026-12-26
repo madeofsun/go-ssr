@@ -23,3 +23,5 @@ jobs:
       - run: npm run build:dashboard
       - run: npm run build:dashboard:reference
       - run: npm run check:notices
+      - run: npm run test:go:race
+      - run: node --test tests/routine.test.mjs samples/playground/platform/boundaries.test.mjs

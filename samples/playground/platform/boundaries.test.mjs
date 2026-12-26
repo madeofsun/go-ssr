@@ -578,6 +578,19 @@ for (const side of ['client', 'server']) {
     await assert.rejects(Routine.run(root, recover, 'cancel'), { name: 'AbortError' })
   })
 
+  test(`Vite ${side} prioritizes cancellation over a rejecting transport with and without finally`, async t => {
+    const { Routine, get, cleanupVoid } = await buildLoaders(t, side, cleanup)
+    let root = Routine.createContext()
+    t.mock.method(globalThis, 'fetch', async () => {
+      root.cancel()
+      throw new Error('transport failed during cancellation')
+    })
+
+    await assert.rejects(Routine.run(root, get, { key: 'cancel' }), { name: 'AbortError' })
+    root = Routine.createContext()
+    await assert.rejects(Routine.run(root, cleanupVoid, 'cancel'), { name: 'AbortError' })
+  })
+
   test(`Vite ${side} runs synchronous finalizers once in lexical order`, async t => {
     const { Routine, nested, cleanupVoid } = await buildLoaders(t, side, cleanup)
     const root = Routine.createContext()
@@ -615,7 +628,98 @@ for (const side of ['client', 'server']) {
     await assert.rejects(Routine.run(root, cleanupVoid, 'fail'), e => e === failed)
     assert.deepEqual(trace.splice(0), [5, 'ok', 5, 'last', 'fail', 5])
     await assert.rejects(Routine.run(root, nested, 'cancel'), { name: 'AbortError' })
-    assert.deepEqual(trace, ['cancel', 1, 2, 4])
+    assert.deepEqual(trace, ['cancel', 1, 4])
+  })
+
+  test(`Vite ${side} preserves nested result values and failure depth through widening`, async t => {
+    const { Routine, widenedNestedCount, chooseNestedCount, selectNestedCount } = await buildLoaders(t, side, parallel)
+    const root = Routine.createContext()
+    const timeout = await Routine.run(root, widenedNestedCount, 0, false)
+    assert.equal(timeout.ok, false)
+    assert.equal(Routine.isTimeout(timeout.error), true)
+
+    const count = await Routine.run(root, widenedNestedCount, 1000, false)
+    assert.deepEqual(count, { ok: true, value: { ok: true, value: 0 } })
+    for (const load of [chooseNestedCount, selectNestedCount]) {
+      assert.deepEqual(await Routine.run(root, load, false, false), count)
+      assert.deepEqual(await Routine.run(root, load, true, false), { ok: true, value: { ok: true, value: undefined } })
+      const failed = await Routine.run(root, load, false, true)
+      assert.equal(failed.ok, true)
+      assert.equal(failed.value.ok, false)
+      assert.equal(failed.value.error.message, 'count failed')
+    }
+  })
+
+  test(`Vite ${side} distinguishes captured failures, group failures and enclosing cancellation`, async t => {
+    const {
+      Routine,
+      competingFailures,
+      selectedStamp,
+      capturedDeadline,
+      captureTimeout,
+      emptyResults,
+      captureGroup,
+      duplicateCount,
+      rowResult,
+      widenedRow,
+      widenedHelper,
+      widenedTimeout,
+      widenedCount,
+      nestedCount,
+      chooseRow,
+      chooseCount,
+      labelFor,
+      checkedRow,
+    } = await buildLoaders(t, side, parallel)
+    const root = Routine.createContext()
+    const rows = [{ name: 'one' }, { name: 'two' }]
+    assert.equal(duplicateCount(rows, rows[0]), 0)
+    assert.equal(await Routine.run(root, selectedStamp, rows), '1970-01-01T00:00:00.001Z')
+    assert.equal(await Routine.run(root, capturedDeadline, 0), true)
+    assert.equal(await Routine.run(root, capturedDeadline, 1000), false)
+    assert.equal(await Routine.run(root, competingFailures), true)
+    assert.equal(await Routine.run(root, captureTimeout), true)
+    assert.equal(await Routine.run(root, emptyResults), true)
+    assert.equal(await Routine.run(root, captureGroup), true)
+
+    const failed = new Error('row failed')
+    t.mock.method(globalThis, 'fetch', async url => {
+      const key = new URL(url, 'https://test.invalid').searchParams.get('key')
+      if (key === 'missing-extra') throw failed
+      if (key === 'cancel') root.cancel()
+      return Response.json({ name: key })
+    })
+    assert.deepEqual(await Routine.run(root, rowResult, 'ok'), { ok: true, value: { name: 'ok' } })
+    assert.deepEqual(await Routine.run(root, rowResult, 'missing-extra'), { ok: false, error: failed })
+    assert.deepEqual(await Routine.run(root, widenedRow, 'ok'), { name: 'ok' })
+    assert.equal(await Routine.run(root, widenedRow, 'missing-extra'), null)
+    for (const load of [widenedHelper, widenedTimeout, chooseRow]) {
+      assert.deepEqual(await Routine.run(root, load, 'ok'), { ok: true, value: { name: 'ok' } })
+      assert.deepEqual(await Routine.run(root, load, 'missing-extra'), { ok: false, error: failed })
+    }
+    assert.deepEqual(await Routine.run(root, chooseRow, ''), { ok: true, value: null })
+    assert.deepEqual(await Routine.run(root, chooseCount, false, false), { ok: true, value: 0 })
+    assert.deepEqual(await Routine.run(root, chooseCount, true, false), { ok: true, value: undefined })
+    const failure = await Routine.run(root, chooseCount, false, true)
+    assert.equal(failure.ok, false)
+    assert.equal(failure.error.message, 'count failed')
+    assert.deepEqual(await Routine.run(root, nestedCount, 1000, false), { ok: true, value: { ok: true, value: 0 } })
+    const innerFailure = await Routine.run(root, nestedCount, 1000, true)
+    assert.equal(innerFailure.ok, true)
+    assert.equal(innerFailure.value.ok, false)
+    assert.equal(innerFailure.value.error.message, 'count failed')
+    const outerFailure = await Routine.run(root, nestedCount, 0, false)
+    assert.equal(outerFailure.ok, false)
+    assert.equal(Routine.isTimeout(outerFailure.error), true)
+    assert.deepEqual(await Routine.run(root, widenedCount, false), { ok: true, value: 0 })
+    const count = await Routine.run(root, widenedCount, true)
+    assert.equal(count.ok, false)
+    assert.equal(count.error.message, 'count failed')
+    await assert.rejects(Routine.run(root, checkedRow, 'missing-extra'), error => error === failed)
+    assert.deepEqual(await Routine.run(root, checkedRow, 'ok'), { name: 'ok' })
+    assert.equal(await Routine.run(root, labelFor, 'missing'), 'missing:fallback')
+    assert.equal(await Routine.run(root, labelFor, 'present'), 'present:present-extra')
+    await assert.rejects(Routine.run(root, rowResult, 'cancel'), { name: 'AbortError' })
   })
 
   test(`Vite ${side} joins parallel loaders and scopes cancellation to the group`, { timeout: 10000 }, async t => {
@@ -664,7 +768,7 @@ for (const side of ['client', 'server']) {
     other.cancel()
     await assert.rejects(pending, { name: 'AbortError' })
     assert.deepEqual(cleanup, [6])
-    await assert.rejects(Routine.run(parent, pairFor, 'slow'), error => error === failure)
+    await assert.rejects(Routine.run(parent, pairFor, 'slow'), Routine.isParallelError)
     assert.deepEqual(cleanup, [6, 6])
     assert.equal(parent.cancelled, false)
     assert.equal(await Routine.run(parent, withFallback, 'missing'), 'missing:fallback')
@@ -673,6 +777,43 @@ for (const side of ['client', 'server']) {
     assert.equal(await Routine.run(parent, afterFailure, 'fail'), 'backup')
     assert.equal(signals.get('backup').aborted, false)
     assert.equal(await Routine.run(parent, afterFailure, 'present'), 'ok')
+  })
+
+  test(`Vite ${side} checks deadlines at callback exit and before dispatch, excluding later sibling work`, async t => {
+    const { Routine, afterComputation, timedFirst, timedLast, lateCleanup } = await buildLoaders(t, side, timers)
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let now = 100
+    t.mock.method(performance, 'now', () => now)
+    t.mock.method(Date.prototype, 'toISOString', () => {
+      now += 11
+      return 'late'
+    })
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ name: 'late' }))
+
+    for (const load of [timedFirst, timedLast, lateCleanup]) {
+      assert.equal(await Routine.run(Routine.createContext(), load), true)
+    }
+    await assert.rejects(Routine.run(Routine.createContext(), afterComputation), { name: 'TimeoutError' })
+    assert.equal(fetch.mock.callCount(), 0)
+  })
+
+  test(`Vite ${side} checks the deadline between query encoding and dispatch`, async t => {
+    const { Routine, bounded } = await buildLoaders(t, side, timers)
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let now = 100
+    t.mock.method(performance, 'now', () => now)
+    const encode = URLSearchParams.prototype.toString
+    t.mock.method(URLSearchParams.prototype, 'toString', function () {
+      if (this.get('key') === 'slow') now += 11
+      return encode.call(this)
+    })
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ name: 'ok' }))
+    const root = Routine.createContext()
+
+    assert.equal(await Routine.run(root, bounded, 10, 'slow'), null)
+    assert.equal(fetch.mock.callCount(), 0)
+    assert.deepEqual(await Routine.run(root, bounded, 10, 'fast'), { name: 'ok' })
+    assert.equal(fetch.mock.callCount(), 1)
   })
 
   test(`Vite ${side} propagates deadlines through sleeps, queries and parallel groups`, async t => {
@@ -823,7 +964,7 @@ test('Pinia actions and their dependencies only reach the browser bundle', async
 })
 
 for (const side of ['server', 'client']) {
-  test(`Vite ${side} cancels a guard's query and retries on a new navigation`, async t => {
+  test(`Vite ${side} finishes query cleanup before guard cleanup and retries on a new navigation`, async t => {
     const parent = join(import.meta.dirname, '../../dashboard/platform')
     const code = await bundle(
       t,
@@ -843,17 +984,30 @@ for (const side of ['server', 'client']) {
         'middleware/load.go.ts': `import {defineRouteMiddleware} from '@go-ssr/runtime/router'
    import {useQueryCache} from '@pinia/colada'
    import {example} from '../queries.go'
+   import {formatUTC as mark} from '@go-ssr/runtime/format'
    export default defineRouteMiddleware(async()=>{
      const cache=useQueryCache()
      const entry=cache.ensure(example())
-     const result=await cache.refresh(entry)
-     return result.data===42
+     try {
+       const result=await cache.refresh(entry)
+       return result.data===42
+     } finally {
+       mark(2)
+     }
    })`,
         'queries.go.ts': `import {Routine} from '@go-ssr/runtime/async'
    import {defineQueryOptions} from '@pinia/colada'
+   import {formatUTC as mark} from '@go-ssr/runtime/format'
+   const wait=async()=>{
+     await Routine.sleep(10)
+     return 42
+   }
    const load=async()=>{
-    await Routine.sleep(10)
-    return 42
+     try {
+       return await wait()
+     } finally {
+       mark(1)
+     }
    }
    export const example=defineQueryOptions(()=>({key:['example'],query:()=>load()}))`,
       },
@@ -864,11 +1018,20 @@ for (const side of ['server', 'client']) {
     const file = join(dir, 'middleware.mjs')
     writeFileSync(file, code)
     const { start, snapshot } = await import(pathToFileURL(file))
+    const cleanup = []
+    const format = Date.prototype.toISOString
+    t.mock.method(Date.prototype, 'toISOString', function () {
+      cleanup.push(this.getTime())
+      return format.call(this)
+    })
+
     const { pending, cancel } = start()
     cancel()
     await assert.rejects(pending, { name: 'AbortError' })
+    assert.deepEqual(cleanup.splice(0), [1, 2])
     assert.deepEqual(snapshot(), [])
     assert.equal(await start().pending, true)
+    assert.deepEqual(cleanup, [1, 2])
     assert.deepEqual(
       snapshot().map(({ data, key }) => ({ data, key })),
       [{ data: 42, key: ['example'] }],

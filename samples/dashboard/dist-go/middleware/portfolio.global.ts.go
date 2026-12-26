@@ -8,16 +8,17 @@ import (
 	"github.com/madeofsun/go-ssr/go-forks/colada"
 	"github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/routine"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	view1 "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
 )
 
 func MiddlewarePortfolioGlobal(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {
-	if err := ctx.Err(); err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
 	if from != nil {
-		return router.Allow(true), nil
+		return routine.Finish[*router.Decision](ctx, router.Allow(true))
 	}
 	local0 := ssr.Coalesce(to.Query.Get("range"), func() string { return "6M" })
 	query1 := view1.PortfolioQueryOptions(func() *view1.PortfolioQuery {
@@ -32,13 +33,13 @@ func MiddlewarePortfolioGlobal(ctx context.Context, client *data.Client, to, fro
 		return &result
 	}())
 	_ = query1
-	value2, err := colada.Ensure(router.AppFrom(ctx).Queries, query1).Refresh(ctx, client)
-	if err != nil {
+	if err := routine.Err(ctx); err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	value2, err := colada.Ensure(router.AppFrom(ctx).Queries, query1).Refresh(ctx, client)
+	if err := routine.Check(ctx, err); err != nil {
 		return nil, err
 	}
 	_ = value2
-	return router.Allow(true), nil
+	return routine.Finish[*router.Decision](ctx, router.Allow(true))
 }
