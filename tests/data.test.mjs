@@ -28,6 +28,8 @@ test('browser query rejects invalid paths and unexpected response bodies', async
   const responses = [
     new Response('private response', { status: 503 }),
     new Response('{}'),
+    Response.json({}, { status: 201 }),
+    Response.json({ text: '界'.repeat(700000) }),
     Response.json([]),
     Response.json(null),
   ]
@@ -35,6 +37,8 @@ test('browser query rejects invalid paths and unexpected response bodies', async
 
   await assert.rejects(load({}), /^Error: Query failed with HTTP 503$/)
   await assert.rejects(load({}), /Expected JSON response/)
+  await assert.rejects(load({}), /HTTP 201/)
+  await assert.rejects(load({}), /JSON response too large/)
   await assert.rejects(load({}), /Expected a JSON record/)
   await assert.rejects(load({}), /Expected a JSON record/)
 })

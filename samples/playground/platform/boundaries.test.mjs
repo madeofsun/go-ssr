@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -403,7 +404,70 @@ test('$clientOnly preserves parameter and return types and never runs a handler 
   assert.equal(server.label, undefined)
 })
 
+const viewQuery = `
+      import { defineQuery } from '@go-ssr/runtime/data'
+      type Input = { page: string }
+      type Row = { title: string }
+      type Result = {
+        selected: Row
+        rows: Row[]
+        hint?: string
+      }
+      export const load = defineQuery<Input, Result>('/api/view',)
+    `
+const selected = { title: 'Overview' }
+const viewResponses = [
+  { selected, extra: 1 },
+  { selected, rows: [selected] },
+  { selected, rows: [null] },
+  { selected: null },
+  { selected, rows: [{ title: 2 }] },
+]
+
+test('generated Go decodes the same nested query responses as the Vite builds', t => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
+  t.after(() => rmSync(dir, { force: true, recursive: true }))
+  const generated = join(dir, 'query.go')
+  const runner = join(dir, 'main.go')
+  writeFileSync(generated, compile({ packageName: 'main', modules: { 'load.go.ts': viewQuery } }))
+  writeFileSync(
+    runner,
+    `package main
+import ("encoding/json"; "os")
+func main() {
+  var rows []json.RawMessage
+  if err := json.NewDecoder(os.Stdin).Decode(&rows); err != nil { panic(err) }
+  results := make([]*Result, len(rows))
+  for i, raw := range rows {
+    var result Result
+    if json.Unmarshal(raw, &result) == nil { results[i] = &result }
+  }
+  if err := json.NewEncoder(os.Stdout).Encode(results); err != nil { panic(err) }
+}`,
+  )
+
+  const output = execFileSync('go', ['run', generated, runner], { input: JSON.stringify(viewResponses) })
+  assert.deepEqual(JSON.parse(output), [{ selected, rows: [] }, { selected, rows: [selected] }, null, null, null])
+})
+
 for (const side of ['client', 'server']) {
+  test(`Vite ${side} uses the declared query parameters and response records`, async t => {
+    const { load } = await buildLoaders(t, side, viewQuery)
+    const responses = [...viewResponses]
+    t.mock.method(globalThis, 'fetch', async url => {
+      assert.equal(url, '/api/view?page=A+B')
+      return Response.json(responses.shift())
+    })
+    const options = { page: 'A B', debug: 'yes' }
+
+    assert.deepEqual(await load(options), { selected, rows: [] })
+    assert.deepEqual(await load(options), { selected, rows: [selected] })
+    await assert.rejects(load(options), /null array element/)
+    await assert.rejects(load(options), /nested JSON record/)
+    await assert.rejects(load(options), /field type/)
+    await assert.rejects(load({}), /string query parameter page/)
+  })
+
   test(`Vite ${side} preserves loader transforms alongside a browser-only export`, async t => {
     const { Routine, check, refresh } = await buildLoaders(
       t,

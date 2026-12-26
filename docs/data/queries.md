@@ -95,8 +95,16 @@ The [sample data](../../samples/portfolio-service/src/fixture.mjs) is
 fictional and read-only. Each browser session applies its own simulated edits.
 
 Use GET queries with a literal local `/api/...` path, required
-string parameters and a named record response. The JS client checks HTTP
-status, JSON content type and the top-level record. Field types are checked at
-build time and decoded in Go. Data loading stays outside template expressions
+string parameters and a named record response. Both clients require HTTP 200,
+`application/json` and a JSON record of at most 2 MiB. The Vite transform
+carries the declared keys and response fields into JavaScript. Extra request
+and response properties are ignored. Both clients turn missing required
+arrays into empty lists and reject null array elements, malformed nested
+records and missing required objects. Use the exact field spelling in JSON.
+Go also accepts case-insensitive matches through `encoding/json`.
+
+Calling `defineQuery` directly outside the transform has no TypeScript
+metadata. It sends all supplied keys and checks only the outer record.
+Data loading stays outside template expressions
 and shared synchronous functions. Use `npm run test:dashboard` to run the two
 servers on ephemeral ports and exercise the complete flow.

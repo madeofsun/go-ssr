@@ -17,6 +17,14 @@ export const loaderEdits = (source, filename) => {
   const routine = prefix + 'Routine'
 
   return {
+    query(call, contract) {
+      const [path] = call.arguments
+      js.overwrite(
+        path.extra?.parenStart ?? path.start,
+        call.end - 1,
+        JSON.stringify(path.value) + ', ' + JSON.stringify(contract),
+      )
+    },
     loader(decl, fn, name) {
       const args = [ctx, ...fn.params.map(p => p.name)].join(', ')
       const block = fn.body.type === 'BlockStatement'

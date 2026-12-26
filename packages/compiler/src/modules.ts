@@ -3,11 +3,29 @@ import { diagnose, failure } from './diagnostics.js'
 import { check, script, typeOf, readRecord, pureFunction, importFormats } from './functions.js'
 import { compileLoader } from './loaders.js'
 import { isRecordDeclaration } from './records.js'
-import { field } from './types.js'
+import { baseType, field } from './types.js'
 
 export const formatModule = '@go-ssr/runtime/format'
 export const asyncModule = '@go-ssr/runtime/async'
 export const dataModule = '@go-ssr/runtime/data'
+
+// Only ship the records reachable from this query's output. Array element
+// types use Go value names while individual records use pointer names.
+const queryRecords = (output: string, models: { get(name: string): Record<string, string> | undefined }) => {
+  const records: Record<string, Record<string, string>> = {}
+  const visit = (name: string) => {
+    const fields = models.get(name)
+    if (!fields || Object.hasOwn(records, name)) return
+    records[name] = fields
+    for (const type of Object.values(fields)) {
+      const base = baseType(type)
+      visit(base.startsWith('[]') ? '*' + base.slice(2) : base)
+    }
+  }
+
+  visit(output)
+  return records
+}
 
 // Only an awaited call in a loader can consume an async binding.
 const declareQuery = (variable, env) => {
@@ -33,6 +51,11 @@ const declareQuery = (variable, env) => {
       /^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(route.value),
     'Expected a literal local /api/ path',
   )
+  env.edits?.query(init, {
+    params: params.map(([key]) => key),
+    output,
+    records: queryRecords(output, env.models),
+  })
   const name = field(id.name)
   env.scope.set(id.name, { type: 'async', query: true, code: name, params: [input], result: output })
   for (const symbol of [name, name + 'Path']) {

@@ -29,6 +29,7 @@ func TestJSON(t *testing.T) {
 		{name: "bad type", body: `{"label":1}`},
 		{name: "trailing data", body: "{}{}"},
 		{name: "too large", body: `{"label":"` + strings.Repeat("x", maxBodyBytes) + `"}`},
+		{name: "created", status: http.StatusCreated, body: `{"label":"ok"}`},
 		{name: "redirect", status: http.StatusFound},
 		{name: "error", body: "{}", status: http.StatusServiceUnavailable},
 		{name: "wrong content type", body: "{}", plainText: true},
