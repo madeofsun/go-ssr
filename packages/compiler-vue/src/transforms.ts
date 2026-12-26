@@ -15,6 +15,8 @@ export const loaderEdits = (source, filename) => {
   const ctx = prefix + 'Context'
   const bind = prefix + 'Bind'
   const routine = prefix + 'Routine'
+  const operation = prefix + 'CacheOperation'
+  let cacheOperation = false
 
   return {
     query(call, contract) {
@@ -40,7 +42,25 @@ export const loaderEdits = (source, filename) => {
       const args = [ctx, ...fn.params.map(p => p.name)].join(', ')
       js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async (${args}) => `)
     },
-    store(call) {
+    queryLoader(fn, call) {
+      const arg = call.arguments[0]
+      js.overwrite(
+        fn.start,
+        arg?.extra?.parenStart ?? arg?.start ?? call.end - 1,
+        `({ signal: ${prefix}Signal }) => ${routine}.run(${routine}.createContext({ signal: ${prefix}Signal }), ${call.callee.name}${arg ? ', ' : ''}`,
+      )
+    },
+    cacheOperation(call) {
+      cacheOperation = true
+      const { object, property } = call.callee
+      const arg = call.arguments[0]
+      js.overwrite(
+        call.start,
+        arg.extra?.parenStart ?? arg.start,
+        `${operation}(${ctx}, ${object.name}, '${property.name}', `,
+      )
+    },
+    bindPinia(call) {
       js.appendLeft(call.end - 1, ctx + '.app.pinia')
     },
     initialize(fn) {
@@ -71,6 +91,7 @@ export const loaderEdits = (source, filename) => {
     },
     result(): TransformResult | undefined {
       if (!js.hasChanged()) return
+      if (cacheOperation) js.prepend(`import { runCacheOperation as ${operation} } from '${asyncModule}'\n`)
       js.prepend(`import { bindLoader as ${bind}, Routine as ${routine} } from '${asyncModule}'\n`)
       return { code: js.toString(), map: js.generateMap({ source: filename, hires: true, includeContent: true }) }
     },

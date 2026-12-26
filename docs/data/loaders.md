@@ -216,6 +216,10 @@ export const optionalItem = async (key: string): Promise<Item | null> => {
 }
 ```
 
+To reject invalid data from a loader, use `throw Error('Invalid result')`
+with a literal message. The compiler emits a Go error. A rejected Colada
+query can be retried.
+
 Use `catch { ... }` when the error is irrelevant. A named error is opaque.
 Only `throw error`, `Routine.isCancelled(error)` and `Routine.isTimeout(error)`
 can consume it. Go checks wrapped context errors with `errors.Is`. JS checks

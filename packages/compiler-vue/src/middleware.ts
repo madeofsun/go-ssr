@@ -1,4 +1,5 @@
 import { goPackages, compileBody, expect, expression, failure, requireNode } from '@go-ssr/compiler/core'
+import { queryOperations } from './colada.js'
 import { destination, routerPackage } from './router.js'
 
 export const compileMiddleware = (fn, code, env, resolve) => {
@@ -38,7 +39,9 @@ export const compileMiddleware = (fn, code, env, resolve) => {
   let next = 0
   const fresh = () => next++
 
-  const declareStore = (item, scope, lines, sequential) => {
+  const queries = queryOperations(env, fresh)
+  const declareLocal = (item, scope, lines, sequential) => {
+    if (queries.declare(item, scope, lines, sequential)) return true
     const id = item.id.name
     const factory = item.init.type === 'CallExpression' ? scope.get(item.init.callee.name) : undefined
 
@@ -58,7 +61,7 @@ export const compileMiddleware = (fn, code, env, resolve) => {
       code,
     }
     scope.set(id, binding)
-    env.edits?.store(item.init)
+    env.edits?.bindPinia(item.init)
     lines.push(() => `${binding.used ? code + ' :=' : '_ ='} ${factory.code}(router.AppFrom(ctx).Pinia)`)
     return true
   }
@@ -125,9 +128,10 @@ export const compileMiddleware = (fn, code, env, resolve) => {
     throw failure(node, 'Return a boolean, an internal path, a named route or nothing from middleware.')
   }
 
-  const { body } = compileBody(fn, scope, { ...env, declareLocal: declareStore }, resolve, fresh, undefined, {
+  const { body } = compileBody(fn, scope, { ...env, declareLocal }, resolve, fresh, undefined, {
     result: '*router.Decision',
     finish: decision,
+    awaitCall: queries.awaitCall,
   })
 
   env.declarations

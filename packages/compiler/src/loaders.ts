@@ -276,6 +276,13 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
     }
 
     const call = node.argument
+    const operation = control?.awaitCall?.(call, bindings)
+    if (operation) {
+      const local = 'value' + fresh()
+      lines.push(() => `${local}, err := ${operation.code}\nif err != nil { ${fail(inner)} }`)
+      lines.push(() => checkCancelled(inner))
+      return { type: operation.type, code: local }
+    }
     const method = routineMethod(call, bindings)
     if (method === 'parallel') return parallel(call, hint, bindings, inner, discard)
     if (method === 'sleep' || method === 'withTimeout') return timer(call, method, hint, bindings, inner, discard)
@@ -518,9 +525,25 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
         finish(stmt.argument, scope, inner)
         exits = true
       } else if (stmt.type === 'ThrowStatement') {
-        const caught = stmt.argument.type === 'Identifier' ? scope.get(stmt.argument.name) : undefined
-        requireNode(caught?.type === 'caught', stmt, 'Only rethrow a caught error with throw error')
-        lines.push(() => fail(inner, caught.code))
+        const value = stmt.argument
+        const caught = value.type === 'Identifier' ? scope.get(value.name) : undefined
+        if (caught?.type === 'caught') {
+          lines.push(() => fail(inner, caught.code))
+        } else {
+          requireNode(
+            value.type === 'CallExpression' &&
+              value.callee.type === 'Identifier' &&
+              value.callee.name === 'Error' &&
+              !scope.has('Error') &&
+              !value.typeParameters &&
+              value.arguments.length === 1 &&
+              value.arguments[0].type === 'StringLiteral',
+            stmt,
+            'Only rethrow a caught error or throw Error("message")',
+          )
+          env.imports.add('errors')
+          lines.push(() => fail(inner, `errors.New(${JSON.stringify(value.arguments[0].value)})`))
+        }
         exits = true
       } else {
         requireNode(false, stmt, 'Use const, await, if, try, throw or return in a shared loader')

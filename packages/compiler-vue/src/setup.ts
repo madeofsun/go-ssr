@@ -41,6 +41,7 @@ import {
 import { bindStore, compileStore, storeRefs } from './pinia.js'
 import { sourceFile } from './bindings.js'
 import { boundaryGraph, checkSource, clientOnly, routerModule, vuetifyModule } from './boundaries.js'
+import { queryModule, setupQuery } from './colada.js'
 import { compileMiddleware } from './middleware.js'
 import { loaderEdits, type TransformResult } from './transforms.js'
 import { variants } from './vuetify.js'
@@ -52,6 +53,7 @@ const sharedModule = (filename, source, common) => {
   let compiled = false
 
   const result = compileModule(filename, source, common, (node, env, exports) => {
+    if (queryModule(node, env, exports, middleware)) return true
     if (middleware && node.type === 'ImportDeclaration' && node.source.value === routerModule) {
       const [spec] = node.specifiers
       check(
@@ -100,7 +102,7 @@ const sharedModule = (filename, source, common) => {
         check(spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier', 'Use named imports', spec)
         const value = module?.get(spec.imported.name)
         const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
-        const middlewareHelper = middleware && ['storeFactory', 'function'].includes(value?.type)
+        const middlewareHelper = middleware && ['storeFactory', 'function', 'queryFactory'].includes(value?.type)
 
         if (typeOnly && typeof value === 'string') {
           env.types.set(spec.local.name, value)
@@ -206,6 +208,12 @@ const readImport = (node, env) => {
       continue
     }
 
+    if (source === '@pinia/colada') {
+      check(!typeOnly && symbol === 'useQuery', 'Import useQuery from @pinia/colada in shared setup', spec)
+      env.apis.set(name, symbol)
+      continue
+    }
+
     if (source === 'pinia') {
       check(!typeOnly && symbol === 'storeToRefs', 'Import storeToRefs from pinia in shared setup', spec)
       env.apis.set(name, symbol)
@@ -238,7 +246,7 @@ const readImport = (node, env) => {
     } else {
       check(!typeOnly, 'Cannot call a type-only import')
       env.scope.set(name, value)
-      if (value.type !== 'async') env.members.set(name, value)
+      if (value.type !== 'async' && value.type !== 'queryFactory') env.members.set(name, value)
     }
   }
 }
@@ -414,6 +422,7 @@ const setupDeclaration = (node, env) => {
   const api = env.apis.get(callee)
   const factory = env.scope.get(callee)
 
+  if (api === 'useQuery') return setupQuery(id, init, env)
   if (api === 'storeToRefs') return storeRefs(id, init, env)
   if (factory?.type === 'storeFactory') return bindStore(factory, id, init, env)
   check(!id || id.type === 'Identifier', 'Destructuring is unsupported')

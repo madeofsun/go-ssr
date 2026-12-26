@@ -102,6 +102,7 @@ export const checkEdge = (filename, target, location, { resolved, browser, widge
     ![
       'vue',
       'pinia',
+      '@pinia/colada',
       'vue-router',
       formatModule,
       dataModule,

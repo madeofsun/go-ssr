@@ -4,6 +4,7 @@ export const goPackages = {
   ssr: 'packages/runtime/go/ssr',
   data: 'packages/runtime/go/data',
   routine: 'packages/runtime/go/routine',
+  colada: 'go-forks/colada',
   pinia: 'go-forks/pinia',
   router: 'go-forks/vue-router',
   vuetify: 'go-forks/vuetify',

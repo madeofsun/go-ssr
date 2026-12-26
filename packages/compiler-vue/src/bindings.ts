@@ -12,6 +12,13 @@ const readBinding = (binding, node) => {
   if (binding.type === 'capturedStore') {
     throw failure(node, 'Read Pinia before starting a concurrent task and capture the data instead.')
   }
+  if (
+    ['queryCache', 'queryEntry', 'queryOptions', 'queryFactory', 'useQueryCache', 'defineQueryOptions'].includes(
+      binding.type,
+    )
+  ) {
+    throw failure(node, 'Use Colada bindings only in a direct query or cache operation.')
+  }
   if (binding.store) throw failure(node, 'Read a named Pinia state field or getter. A store is not a data record.')
   if (binding.type === 'storeFactory') throw failure(node, 'Call the Pinia store factory directly in setup.')
   binding.used = true

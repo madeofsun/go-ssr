@@ -161,6 +161,29 @@ const parallel = async (parent: Context, tasks: Record<string, (child: RoutineCo
   }
 }
 
+// A route owns its prefetch until the promise settles. Later navigation
+// must not cancel a refresh started independently by a mounted component.
+export const runCacheOperation = async <T>(
+  ctx: Context,
+  cache: {
+    refresh(entry: unknown): Promise<T>
+    fetch(entry: unknown): Promise<T>
+    cancel(entry: unknown): void
+  },
+  method: 'refresh' | 'fetch',
+  entry: unknown,
+) => {
+  const active = ctx[signal]
+  active.throwIfAborted()
+  const cancel = () => cache.cancel(entry)
+  active.addEventListener('abort', cancel, { once: true })
+  try {
+    return await cache[method](entry)
+  } finally {
+    active.removeEventListener('abort', cancel)
+  }
+}
+
 // Direct browser calls can supply a signal. Compiled calls inherit the routine's signal.
 export const bindQuery = <Input, Output>(load: (params: Input, signal?: AbortSignal) => Promise<Output>) => {
   return bindLoader((ctx, params) => load(params, ctx[signal]), load)

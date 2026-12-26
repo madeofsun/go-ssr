@@ -84,17 +84,34 @@ const checkAssets = async (origin, html) => {
   }
 }
 
-test('an external npm and Go consumer builds, serves and hydrates a page', async t => {
+const buildApp = async (t, withColada = false) => {
   const app = mkdtempSync(join(tmpdir(), 'go-ssr-consumer-'))
   t.after(() => rmSync(app, { recursive: true, force: true }))
   cpSync(new URL('./testdata/', import.meta.url), app, { recursive: true })
+  if (withColada) {
+    cpSync(new URL('./colada/', import.meta.url), app, { recursive: true })
+    const manifest = join(app, 'package.json')
+    const pkg = JSON.parse(readFileSync(manifest, 'utf8'))
+    // Use the workspace's locked Colada version in an isolated install, even
+    // when npm's release-age policy excludes a recent version from resolution.
+    const source = join(root, 'packages/platform/node_modules/@pinia/colada')
+    const { stdout } = await run('npm', ['pack', '--ignore-scripts', '--silent', '--json', source], { cwd: app })
+    const [archive] = JSON.parse(stdout)
+    pkg.dependencies['@pinia/colada'] = 'file:' + archive.filename
+    writeFileSync(manifest, JSON.stringify(pkg))
+  }
   await install(app)
+  assert.equal(existsSync(join(app, 'node_modules/@pinia/colada')), withColada)
 
   const options = { cwd: app, env: { ...process.env, GOWORK: 'off' } }
   await run('go', ['mod', 'edit', '-replace=github.com/madeofsun/go-ssr=' + root], options)
   await run('npm', ['run', 'build'], options)
   await run(process.execPath, ['platform/generate.mjs', '--check'], options)
-  const origin = await start(t, app)
+  return start(t, app)
+}
+
+test('an external npm and Go consumer builds, serves and hydrates a page', async t => {
+  const origin = await buildApp(t)
 
   const response = await fetch(origin)
   assert.equal(response.status, 200)
@@ -130,5 +147,29 @@ test('an external npm and Go consumer builds, serves and hydrates a page', async
 
   assert.deepEqual(await navigate('/?preview=1'), [false, '/?preview=1'])
   assert.deepEqual(await navigate(initial), [true, '/?preview=1'])
+  assert.deepEqual(errors, [])
+})
+test('an external Colada app hydrates the Go query before both the browser guard and setup', async t => {
+  const origin = await buildApp(t, true)
+  const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (['warning', 'error'].includes(message.type())) errors.push(message.text())
+  })
+
+  const response = await page.goto(origin)
+  const html = await response.text()
+  assert.equal(response.status(), 200)
+  assert.match(html, /<button>from Go 0<\/button>/)
+  const entries = JSON.parse(html.match(/id="colada-state">(.+?)<\/script>/)[1])
+  assert.equal(entries.length, 1)
+  assert.deepEqual(entries[0].key, ['hello', '</script>&'])
+  assert.equal(entries[0].data, 'from Go')
+  assert.doesNotMatch(html, /pinia-initialized|setup-data|_pc_query/)
+  await page.getByRole('button', { name: 'from Go 0' }).click()
+  await page.getByRole('button', { name: 'from Go 1' }).waitFor()
   assert.deepEqual(errors, [])
 })

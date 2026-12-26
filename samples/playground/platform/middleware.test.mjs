@@ -377,3 +377,70 @@ func main() {
     assert.throws(() => transform(source), error)
   }
 })
+test('middleware refreshes, reads and forces shared Colada queries on the request cache', async t => {
+  const { root, add, scan } = fixture(t)
+  const source = `import {defineQueryOptions} from '@pinia/colada'
+ const load = async (id:string) => id
+ export const itemQuery = defineQueryOptions((id:string)=>({
+ key:['book',id],query:()=>load(id)
+ }))`
+  add('queries.go.ts', source)
+  const modules = { 'src/queries.go.ts': source }
+  const start =
+    `import {useQueryCache as useCache} from '@pinia/colada'
+ import {itemQuery} from '../queries.go'
+ ` +
+    declaration +
+    `async to => {
+ const cache=useCache()
+ const id=to.params.id ?? ''
+ const query=itemQuery(id)
+ const entry=cache.ensure(query)
+ `
+  const rule =
+    start +
+    `const first=await cache.refresh(entry)
+ if(first.data==='blocked')return false
+ await cache.fetch(cache.ensure(itemQuery(id)))
+ return true })`
+  add('middleware/item.go.ts', rule)
+  const pages = await scan()
+  const output = join(root, 'generated.go')
+  writeFileSync(output, compile({ packageName: 'main', pages, modules }))
+  const runner = join(root, 'main.go')
+  writeFileSync(
+    runner,
+    `package main
+ import ("context"; "fmt"; "github.com/madeofsun/go-ssr/packages/runtime/go/ssr";"github.com/madeofsun/go-ssr/go-forks/colada")
+ func main(){
+ for _,seed:=range []string{"blocked","cached"}{
+ var out ssr.Buffer
+ out.Route=MatchRoute("/books/42")
+ colada.Ensure(out.QueryCache(),ItemQuery("42")).Seed(seed)
+ d,err:=out.Route.Navigate(out.SetRequest(context.Background(),nil),"")
+ if err!=nil{panic(err)}
+ fmt.Println(d!=nil && d.Blocked,out.QueryCache().Snapshot()[0].Data)
+ }
+ }`,
+  )
+  assert.equal(execFileSync('go', ['run', runner, output], { encoding: 'utf8' }), 'true blocked\nfalse 42\n')
+  const plugin = vueGoBoundaries()
+  plugin.configResolved({ root, build: { ssr: false } })
+  const transform = source =>
+    plugin.transform.call({ addWatchFile() {} }, source, join(root, 'src/middleware/item.go.ts'))
+  assert.match(transform(rule).code, /useCache\(__vueGoContext.app.pinia\)/)
+  assert.match(transform(rule).code, /CacheOperation\(__vueGoContext, cache, 'refresh'/)
+  for (const [statement, error] of [
+    ['await cache.refresh(query)', /entry from cache.ensure/],
+    ['await cache.cancel(entry)', /refresh/],
+    ['const copy=cache', /direct query/],
+    ['await cache.refresh(cache.ensure(itemQuery(42)))', /Expected string/],
+    ['await Routine.parallel({ a: async () => await cache.refresh(entry) })', /directly|sequential/],
+  ]) {
+    const invalid = start + statement + ' })'
+    add('middleware/item.go.ts', invalid)
+    const input = { packageName: 'main', pages: await scan(), modules }
+    assert.throws(() => compile(input), error)
+    assert.throws(() => transform(invalid), error)
+  }
+})
