@@ -324,7 +324,7 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
 
   const finish = (node, bindings, inner) => {
     if (control) {
-      const code = control.finish(node, bindings, inner, evaluate, lines)
+      const code = control.finish(node, bindings, inner, evaluate)
       lines.push(() => success(inner, code))
       return
     }

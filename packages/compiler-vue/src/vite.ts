@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs'
 import { posix as path } from 'node:path'
 import { widgetImport, plainVue } from './client-only.js'
 import { boundaryGraph, checkEdge, checkSource, clean, side } from './boundaries.js'
-import { loaderEdits } from './transforms.js'
 import { transformLoaders, transformSetup } from './setup.js'
 
 type BoundaryAPI = {
@@ -101,12 +100,6 @@ export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } =>
       }
 
       if (file.endsWith('.go.ts')) {
-        if (store?.initialize) {
-          const edits = loaderEdits(input, file)
-          edits.initialize(store.initialize.fn)
-          edits.call(store.initialize.call)
-          return edits.result()
-        }
         if (store || routes) return input !== code ? { code: input, map: null } : undefined
         return (
           transformLoaders(

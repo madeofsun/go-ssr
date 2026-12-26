@@ -43,6 +43,6 @@ HTML with Vue’s own SSR output.
 | Render shared components | [Templates](components.md#supported-templates) · [Forms and styling](components.md#forms-loops-and-styling) · [Component composition](components.md#composing-components) |
 | Keep code in the browser | [Event handlers](client-only.md#browser-handlers-in-shared-components) · [ClientOnly](client-only.md#client-only-components) |
 | Handle navigation | [File-based routes](routing.md) · [Middleware](routing.md#navigation-middleware) |
-| Share state | [Pinia stores](pinia.md) · [Initialize a store before rendering](pinia.md#loading-a-store-before-rendering) |
+| Share state | [Pinia stores](pinia.md) · [Shared Colada queries](../data/queries.md#shared-pinia-colada-queries) |
 | Load data inside a component | [Async setup](async-setup.md#async-component-setup) · [Error boundaries](async-setup.md#component-error-capture) |
 | Check compatibility | [Supported Vuetify components](vuetify.md#native-vuetify-subset) · [Vue SSR compatibility matrix](../../tests/vue-ssr.md) |

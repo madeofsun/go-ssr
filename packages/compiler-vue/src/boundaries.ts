@@ -393,7 +393,6 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
       })
       projection = projected
       graph?.inspect(filename, source, program, projected)
-      if (store?.initialize) initializers = new Set(store.initialize.writes.values())
       if (setup) initializers = setupEffects(program.body.filter(stmt => !projected.browser.has(stmt))).initializers
 
       for (const stmt of program.body) {

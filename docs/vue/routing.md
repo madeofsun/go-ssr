@@ -156,9 +156,10 @@ Expect the destination's rules to run again when the browser requests it.
   redirect requests the destination's own data before mounting.
 - The [request context](../../packages/runtime/go/ssr/setup.go) shares one Pinia root with rendering.
   Read a store using `const counter = useCounterStore()`, even after an await.
-  To load the initial data, end the guard with `return await store.initialize(...)`.
-  [Store initialization](pinia.md#loading-a-store-before-rendering) is the only supported
-  write. Read values before starting concurrent tasks. The compiler rejects captured stores.
+  Prefetch [shared server data](../data/queries.md#shared-pinia-colada-queries)
+  with `await cache.refresh(cache.ensure(options))`. The browser restores the
+  query cache before running this guard. A fresh entry avoids another request.
+  Read store and cache values before starting concurrent tasks.
 - Use ordinary shared async loaders and `Routine` operations. An HTTP
   disconnect cancels request work. A newer browser guard cancels the previous
   routine. A superseded result cannot redirect the new navigation.

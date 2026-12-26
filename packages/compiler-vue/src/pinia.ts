@@ -1,7 +1,5 @@
 import {
   allows,
-  branch,
-  condition,
   expect,
   expression,
   failure,
@@ -42,100 +40,6 @@ export const registerStore = (ids, filename, id) => {
   ids.set(id.value, filename)
 }
 
-// An initializer can only publish after all I/O succeeds. Accept a direct
-// await assignment, or a staged result with an optional rejection guard.
-const initializer = (fn, refs, loaders) => {
-  const hint = 'Await one imported shared loader, then assign its result to returned refs.'
-  if (fn.body.type !== 'BlockStatement') throw failure(fn, hint)
-  if (
-    fn.generator ||
-    fn.typeParameters ||
-    fn.params.some(p => p.type !== 'Identifier' || p.optional || !p.typeAnnotation || refs.has(p.name))
-  ) {
-    throw failure(fn, 'Use required typed parameters in initialize().')
-  }
-
-  const body = [...fn.body.body]
-  const first = body[0]
-  const direct = first?.expression?.right?.type === 'AwaitExpression'
-  const temp = direct ? null : first?.declarations?.[0]
-  if (
-    !direct &&
-    (first?.kind !== 'const' ||
-      first.declarations.length !== 1 ||
-      temp.id.type !== 'Identifier' ||
-      temp.id.typeAnnotation ||
-      refs.has(temp.id.name))
-  ) {
-    throw failure(first ?? fn, hint)
-  }
-
-  const awaited = direct ? first.expression.right : temp.init
-  const call = awaited?.argument
-  if (
-    awaited?.type !== 'AwaitExpression' ||
-    call?.type !== 'CallExpression' ||
-    call.callee.type !== 'Identifier' ||
-    !loaders.has(call.callee.name) ||
-    fn.params.some(p => p.name === call.callee.name) ||
-    call.typeParameters ||
-    call.callee.extra?.parenthesized
-  ) {
-    throw failure(awaited ?? fn, hint)
-  }
-  if (!direct) body.shift()
-  let guard
-  if (body[0]?.type === 'IfStatement') {
-    const stmt = body.shift()
-    const result =
-      stmt.consequent.type === 'BlockStatement' && stmt.consequent.body.length === 1
-        ? stmt.consequent.body[0]
-        : stmt.consequent
-    if (stmt.alternate || result.type !== 'ReturnStatement' || result.argument?.value !== false) {
-      throw failure(stmt, 'Reject invalid initialization data with if (condition) return false.')
-    }
-    guard = stmt.test
-  }
-
-  if (body.at(-1)?.type === 'ReturnStatement') {
-    const ret = body.pop()
-    if (ret.argument?.value !== true) throw failure(ret, 'Return true after successful initialization.')
-  } else if (guard) {
-    throw failure(fn, 'Return true after successful initialization.')
-  }
-  if (!body.length || (direct && body.length !== 1)) throw failure(fn, hint)
-  const writes = new Map()
-
-  for (const stmt of body) {
-    const write = stmt.expression
-    const left = write?.left
-    const name = left?.object?.name
-    if (
-      write?.type !== 'AssignmentExpression' ||
-      write.operator !== '=' ||
-      left.type !== 'MemberExpression' ||
-      left.computed ||
-      left.property.name !== 'value' ||
-      !refs.has(name) ||
-      writes.has(name)
-    ) {
-      throw failure(stmt, 'Initialize each returned ref once with ref.value = result.')
-    }
-
-    if (!direct) {
-      let source = write.right
-      while (source.type === 'MemberExpression' && !source.computed) source = source.object
-      if (source.type !== 'Identifier' || source.name !== temp.id.name) throw failure(write.right, hint)
-    }
-
-    writes.set(name, write)
-  }
-
-  return { fn, call, temp: temp?.id.name, guard, writes }
-}
-
-// Recognize the setup closure before projection so only returned browser
-// functions and their exclusive imports can be removed from server builds.
 export const inspectStore = (filename, program) => {
   const imports = program.body.filter(n => n.type === 'ImportDeclaration')
   const specs = imports.filter(n => n.source.value === 'pinia').flatMap(n => n.specifiers)
@@ -193,7 +97,6 @@ export const inspectStore = (filename, program) => {
   }
 
   const apis = new Map()
-  const loaders = new Set()
 
   for (const node of imports) {
     if (node.importKind === 'type') continue
@@ -201,8 +104,6 @@ export const inspectStore = (filename, program) => {
       if (spec.importKind === 'type' || spec.type !== 'ImportSpecifier') continue
       if (node.source.value === 'vue') {
         apis.set(spec.local.name, spec.imported.name)
-      } else if (node.source.value.startsWith('.')) {
-        loaders.add(spec.local.name)
       }
     }
   }
@@ -218,7 +119,6 @@ export const inspectStore = (filename, program) => {
   const actions = new Map()
   const names = new Set()
   const exposed = new Set()
-  let init
 
   for (const stmt of body) {
     const item = stmt.kind === 'const' && stmt.declarations.length === 1 && stmt.declarations[0]
@@ -227,7 +127,6 @@ export const inspectStore = (filename, program) => {
     checkBinding(id)
     const macro = clientMacro(stmt)
     if (macro) {
-      if (key === 'initialize') throw failure(macro, 'Store initialization must be shared.')
       actions.set(stmt, { name: key, macro })
       exposed.add(key)
       continue
@@ -236,16 +135,11 @@ export const inspectStore = (filename, program) => {
     const expr = item?.init
     const fn = stmt.type === 'FunctionDeclaration' ? stmt : expr
     const shared = fn?.type === 'FunctionDeclaration' || fn?.type === 'ArrowFunctionExpression'
-    if (key === 'initialize' && shared && fn.async && !id.typeAnnotation) {
-      init = fn
-      exposed.add(key)
-      continue
-    }
     if (shared || expr?.type === 'FunctionExpression') {
       throw failure(
         stmt,
         'Wrap browser actions with $clientOnly.',
-        'Use const action = $clientOnly(() => { ... }) or const initialize = async (...) => { ... }.',
+        'Use a shared Colada query for server data or const action = $clientOnly(() => { ... }) for browser actions.',
       )
     }
 
@@ -261,12 +155,7 @@ export const inspectStore = (filename, program) => {
     }
 
     const symbol = field(key)
-    if (
-      key in Object.prototype ||
-      key === 'initialize' ||
-      names.has(symbol) ||
-      (api === 'computed' && symbol === 'State')
-    ) {
+    if (key in Object.prototype || names.has(symbol) || (api === 'computed' && symbol === 'State')) {
       throw failure(item.id, `Invalid or conflicting Pinia field ${key}`)
     }
 
@@ -284,14 +173,10 @@ export const inspectStore = (filename, program) => {
   }
 
   // The entire setup block shares one lexical scope, including declarations
-  // that appear after a getter or initializer.
-  const initialize = init && initializer(init, refs, loaders)
-  const calls = [...refs.values(), ...getters.values()]
-  if (initialize) calls.push(initialize.call)
-
-  for (const call of calls) {
+  // that appear after a getter.
+  for (const call of [...refs.values(), ...getters.values()]) {
     const name = call.callee.name
-    if (exposed.has(name) || (initialize?.call === call && initialize.temp === name)) {
+    if (exposed.has(name)) {
       throw failure(call.callee, `Store binding shadows imported ${name}.`, 'Rename the binding or alias the import.')
     }
   }
@@ -309,7 +194,7 @@ export const inspectStore = (filename, program) => {
   if (exposed.size) throw failure(ret, 'Return all store bindings for hydration. Missing ' + [...exposed].join(', '))
   if (!refs.size) throw failure(setup, 'Declare at least one state ref in a shared store.')
 
-  return { name: variable.id.name, id, refs, getters, actions, initialize, result: ret.argument }
+  return { name: variable.id.name, id, refs, getters, actions, result: ret.argument }
 }
 
 const compileState = (store, env, name, typeOf) => {
@@ -338,57 +223,6 @@ const compileState = (store, env, name, typeOf) => {
   env.models.set('*' + name, fields)
   env.declarations.push(recordCode(name, schema, env.imports))
   return { type: '*' + name, fields, initial: `&${name}{\n${initial.join('\n')}\n}` }
-}
-
-const compileInitializer = (store, env, name, state, fields, typeOf) => {
-  const { fn, call, temp, guard, writes } = store.initialize
-  const loader = env.scope.get(call.callee.name)
-  if (
-    loader?.type !== 'async' ||
-    loader.query ||
-    loader.result === 'void' ||
-    loader.params.length !== call.arguments.length
-  ) {
-    throw failure(call, 'Await an imported typed shared loader returning data in initialize().')
-  }
-
-  let scope = new Map()
-  const types: string[] = []
-  const params = fn.params.map(p => {
-    const type = typeOf(p.typeAnnotation.typeAnnotation, env.types)
-    types.push(type)
-    const code = 'arg' + field(p.name)
-    scope.set(p.name, { type, code })
-    return `${code} ${goType(type)}`
-  })
-  const evaluate = (node, type) => expression(node, scope, env.models, env.imports, false, type)
-  const args = call.arguments.map((arg, i) => expect(evaluate(arg, loader.params[i]), loader.params[i]))
-  const invoke = `${loader.code}(${['ctx', 'client', ...args].join(', ')})`
-  const value = { type: loader.result, code: 'result' }
-  if (temp) scope.set(temp, value)
-  const lines = [`result, err := ${invoke}`, 'if err != nil { return nil, err }']
-  if (guard) {
-    const test = condition(guard, scope, env.models, env.imports)
-    lines.push(`if ${test.code} { return nil, pinia.ErrRejected }`)
-    scope = branch(scope, test.no)
-  }
-
-  lines.push(`draft := initial${name}()`)
-  for (const [key, write] of writes) {
-    const data = temp ? evaluate(write.right, fields[key]) : value
-    lines.push(`draft.${field(key)} = ${expect(data, fields[key])}`)
-  }
-
-  env.imports.add('context')
-  env.imports.add(goPackages.data)
-  env.declarations
-    .push(`func Initialize${name}(ctx context.Context, client *data.Client, root *pinia.Root${params.map(p => ', ' + p).join('')}) (${state}, error) {
-    return pinia.Initialize(ctx, root, "${store.id.value}", func() (${state}, error) {
-      ${lines.join('\n')}
-      return draft, nil
-    })
-  }`)
-  return { code: 'Initialize' + name, params: types }
 }
 
 export const compileStore = (store, env, typeOf, functionResult) => {
@@ -428,7 +262,6 @@ export const compileStore = (store, env, typeOf, functionResult) => {
 
   const seed = 'Seed' + name
   const symbols = [name, code, seed, 'initial' + name]
-  if (store.initialize) symbols.push('Initialize' + name)
 
   for (const symbol of symbols) {
     if (env.functions.has(symbol) || env.models.has('*' + symbol)) {
@@ -457,8 +290,7 @@ func ${code}(root *pinia.Root) *${name} {
     return store
   })
 }`)
-  const initialize = store.initialize && compileInitializer(store, env, name, state, fields, typeOf)
-  return { type: 'storeFactory', code, storeFields: members, initialize }
+  return { type: 'storeFactory', code, storeFields: members }
 }
 
 export const bindStore = (factory, id, init, env) => {

@@ -62,64 +62,29 @@ components share a store within that render. Concurrent requests have
 independent state and getter caches. A failed component boundary discards
 stores first used in its abandoned subtree.
 
-## Loading a store before rendering
+## Hydrating a store
 
-The [portfolio store](../../samples/dashboard/src/stores/portfolio.go.ts) returns
-a shared `initialize` action alongside its state, getters and browser actions.
+Use [shared Colada queries](../data/queries.md#shared-pinia-colada-queries) for
+server data. Keep view choices, local edits and getters in Pinia. If an app
+already has a complete initial state, Go can call the generated `Seed…`
+function before the first use of that store.
 
-```ts
-const initialize = async (query: PortfolioQuery) => {
-  const next = await loadDashboard(query)
-  if (!next) return false
-  model.value = next
-  return true
-}
-```
-
-Await one imported shared loader. Put parallel queries, timeouts and
-recovery in that loader. Assign the result directly with
-`model.value = await load(query)`, or stage it as above and assign the
-result or its fields to one or more refs. Write each ref at most once.
-An optional rejection guard must precede all writes.
-
-The [dashboard middleware](../../samples/dashboard/src/middleware/portfolio.global.go.ts)
-checks for an existing snapshot before starting the loader. Even a partial
-snapshot with a missing chart contains positions.
-
-```ts
-import { defineRouteMiddleware } from '@go-ssr/runtime/router'
-import { usePortfolioStore } from '../stores/portfolio.go'
-
-export default defineRouteMiddleware(async (to, from) => {
-  // Later navigations refresh in place, preserving local trades and selections.
-  if (from !== undefined) return true
-  const portfolio = usePortfolioStore()
-  if (portfolio.model.positions.length > 0) return true
-
-  const range = to.query.range ?? '6M'
-  return await portfolio.initialize({ page: to.name, range: range === '' ? '6M' : range })
-})
-```
-
-Return the awaited initializer directly from the middleware, outside
-`try/catch`. This prevents later reads in the same guard from relying on
-values checked before initialization. Put recovery logic in the loader.
-Vite passes the navigation's Routine context. Go calls the generated
-[InitializePortfolioStore](../../samples/dashboard/dist-go/stores/portfolio.ts.go)
-on the request's Pinia root. A rejected result blocks navigation. The
-dashboard treats an invalid service snapshot as HTTP 502. Errors or cancellation
-leave the previous state intact.
-
-A guard can inspect defaults before initialization. Success replaces those
-defaults and their cached getters for subsequent guards and components.
-Each native store accepts one successful initialization. Once rendering starts,
-components can only read the store.
-
-After a successful render, `out.Pinia.State()` contains the public state
-of the stores actually used. Go serializes it once with `encoding/json`
-into the `pinia-state` script. Exclude secrets from the state types.
-[Browser startup](../../packages/platform/src/index.ts) restores
-`pinia.state.value` before component setup, following
+After a successful render, `out.Pinia.State()` includes the public state
+of the stores actually used. Go serializes it once into the `pinia-state`
+script. [Browser startup](../../packages/platform/src/index.ts) restores
+`pinia.state.value` before middleware, following
 [Pinia's SSR hydration guidance](https://pinia.vuejs.org/ssr/#state-hydration).
-The same guard runs on hydration and skips the loader. On the client-only
-route it loads the initial portfolio before mounting. Pinia plugins and subscriptions are outside the shared subset.
+Keep secrets out of the state types.
+
+The [dashboard handler](../../samples/dashboard/platform/http.go) builds a
+working model from the cached portfolio and validated URL choices.
+`Page.Dehydrate` selects just the view fields for Pinia hydration.
+The Node reference uses the equivalent `dehydrate` option on
+`renderPage`. The [browser](../../samples/dashboard/src/composables/usePortfolio.client.ts)
+combines those fields with the cached query before rendering. This keeps a
+single copy of the positions, trades and chart in the HTML.
+
+When migrating a shared `store.initialize()` action, move its loader to a
+query factory and await `cache.refresh(cache.ensure(options))` in the guard.
+Include every input that changes the result in its key. Remove the action and
+any imports from `@go-ssr/runtime/pinia`. The query cache now tracks freshness.

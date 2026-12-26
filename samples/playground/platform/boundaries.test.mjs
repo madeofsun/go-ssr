@@ -8,9 +8,9 @@ import { build } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { compile, vueGoBoundaries } from '@go-ssr/compiler-vue'
 
-const bundle = async (t, side, files) => {
-  // Keep the temporary Vite app under the playground so its Vue runtime resolves.
-  const root = mkdtempSync(join(import.meta.dirname, '.vue-boundary-'))
+const bundle = async (t, side, files, parent = import.meta.dirname) => {
+  // Resolve optional dependencies from the app that uses them.
+  const root = mkdtempSync(join(parent, '.vue-boundary-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
 
   for (const [file, source] of Object.entries(files)) {
@@ -823,87 +823,55 @@ test('Pinia actions and their dependencies only reach the browser bundle', async
 })
 
 for (const side of ['server', 'client']) {
-  test(`Vite ${side} runs a Pinia initializer with an implicit loader context`, async t => {
-    const code = await bundle(t, side, {
-      [`entry-${side}.ts`]: `import { createPinia } from 'pinia'
-        import { useCounterStore } from './stores/count.go'
-        export function create() { return useCounterStore(createPinia()) }`,
-      'core/load.go.ts': `import { Routine } from '@go-ssr/runtime/async'
-        export async function twice(n: number): Promise<number> {
-          await Routine.sleep(1)
-          return n * 2
-        }`,
-      'stores/count.go.ts': `import { defineStore } from 'pinia'
-        import { ref, computed } from 'vue'
-        import { twice } from '../core/load.go'
-        export const useCounterStore = defineStore('count', () => {
-          const count = ref(1)
-          const next = computed(() => count.value + 1)
-          async function initialize(n: number) {
-            const result = await twice(n)
-            if (result < 0) return false
-            count.value = result
-            return true
-          }
-          return { count, next, initialize }
-        })`,
-    })
-    const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
+  test(`Vite ${side} cancels a guard's query and retries on a new navigation`, async t => {
+    const parent = join(import.meta.dirname, '../../dashboard/platform')
+    const code = await bundle(
+      t,
+      side,
+      {
+        [`entry-${side}.ts`]: `import {createPinia} from 'pinia'
+   import {colada} from '@go-ssr/platform/colada'
+   import {Routine} from '@go-ssr/runtime/async'
+   import rule from './middleware/load.go'
+   const pinia=createPinia()
+   const queries=colada(pinia)
+   export const snapshot=queries.snapshot
+   export const start=()=>{
+     const ctx=Routine.createContext({app:{pinia}})
+     return {pending:Routine.run(ctx,rule),cancel:ctx.cancel}
+   }`,
+        'middleware/load.go.ts': `import {defineRouteMiddleware} from '@go-ssr/runtime/router'
+   import {useQueryCache} from '@pinia/colada'
+   import {example} from '../queries.go'
+   export default defineRouteMiddleware(async()=>{
+     const cache=useQueryCache()
+     const entry=cache.ensure(example())
+     const result=await cache.refresh(entry)
+     return result.data===42
+   })`,
+        'queries.go.ts': `import {Routine} from '@go-ssr/runtime/async'
+   import {defineQueryOptions} from '@pinia/colada'
+   const load=async()=>{
+    await Routine.sleep(10)
+    return 42
+   }
+   export const example=defineQueryOptions(()=>({key:['example'],query:()=>load()}))`,
+      },
+      parent,
+    )
+    const dir = mkdtempSync(join(parent, '.routine-'))
     t.after(() => rmSync(dir, { force: true, recursive: true }))
-    const file = join(dir, 'store.mjs')
+    const file = join(dir, 'middleware.mjs')
     writeFileSync(file, code)
-    const { create } = await import(pathToFileURL(file))
-    const counter = create()
-
-    assert.equal(await counter.initialize(-2), false)
-    assert.equal(counter.next, 2)
-    assert.equal(await counter.initialize(5), true)
-    assert.equal(counter.next, 11)
-    assert.equal(create().count, 1)
+    const { start, snapshot } = await import(pathToFileURL(file))
+    const { pending, cancel } = start()
+    cancel()
+    await assert.rejects(pending, { name: 'AbortError' })
+    assert.deepEqual(snapshot(), [])
+    assert.equal(await start().pending, true)
+    assert.deepEqual(
+      snapshot().map(({ data, key }) => ({ data, key })),
+      [{ data: 42, key: ['example'] }],
+    )
   })
 }
-
-test('a cancelled navigation never publishes a late Pinia initializer result in the browser', async t => {
-  const code = await bundle(t, 'client', {
-    'entry-client.ts': `import { createPinia } from 'pinia'
-      import { Routine } from '@go-ssr/runtime/async'
-      import rule from './middleware/load.go'
-      import { useCounter } from './stores/count.go'
-      const pinia = createPinia()
-      const ctx = Routine.createContext({ app: { pinia } })
-      export const store = useCounter(pinia)
-      export const start = () => Routine.run(ctx, rule)
-      export const cancel = ctx.cancel`,
-    'middleware/load.go.ts': `import { defineRouteMiddleware } from '@go-ssr/runtime/router'
-      import { useCounter } from '../stores/count.go'
-      export default defineRouteMiddleware(async () => {
-        const counter = useCounter()
-        return await counter.initialize()
-      })`,
-    'core/load.go.ts': `import { Routine } from '@go-ssr/runtime/async'
-      export async function load() {
-        await Routine.sleep(10)
-        return 42
-      }`,
-    'stores/count.go.ts': `import { defineStore } from 'pinia'
-      import { ref } from 'vue'
-      import { load } from '../core/load.go'
-      export const useCounter = defineStore('counter', () => {
-        const count = ref(0)
-        async function initialize() { count.value = await load() }
-        return { count, initialize }
-      })`,
-  })
-  const dir = mkdtempSync(join(import.meta.dirname, '.routine-'))
-  t.after(() => rmSync(dir, { force: true, recursive: true }))
-  const file = join(dir, 'middleware.mjs')
-  writeFileSync(file, code)
-  const { start, cancel, store } = await import(pathToFileURL(file))
-  const pending = start()
-  cancel()
-
-  await assert.rejects(pending, { name: 'AbortError' })
-  assert.equal(store.count, 0)
-  await store.initialize()
-  assert.equal(store.count, 42)
-})

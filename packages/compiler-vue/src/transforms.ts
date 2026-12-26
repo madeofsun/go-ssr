@@ -63,14 +63,6 @@ export const loaderEdits = (source, filename) => {
     bindPinia(call) {
       js.appendLeft(call.end - 1, ctx + '.app.pinia')
     },
-    initialize(fn) {
-      const args = [...fn.params.map(p => p.name), `${ctx} = ${routine}.createContext()`]
-      js.overwrite(fn.start, fn.body.start, `async function initialize(${args.join(', ')}) `)
-    },
-    initializeCall(call) {
-      const comma = call.extra?.trailingComma
-      js.appendLeft(comma ?? call.end - 1, (call.arguments.length ? ', ' : '') + ctx)
-    },
     call(node) {
       const fn = node.callee
       js.overwrite(fn.start, fn.end, routine + '.run')

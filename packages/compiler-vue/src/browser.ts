@@ -235,7 +235,6 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
   if (actions?.length) {
     const names = new Set([...store.actions.values()].map(action => action.name))
     const shared = [...store.refs.values(), ...store.getters.values()]
-    if (store.initialize) shared.push(store.initialize.fn)
 
     for (const expr of shared) {
       walkIdentifiers(expr, id => {

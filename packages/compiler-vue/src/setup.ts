@@ -102,18 +102,19 @@ const sharedModule = (filename, source, common) => {
         check(spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier', 'Use named imports', spec)
         const value = module?.get(spec.imported.name)
         const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
-        const middlewareHelper = middleware && ['storeFactory', 'function', 'queryFactory'].includes(value?.type)
+        const middlewareHelper =
+          middleware && ['storeFactory', 'function', 'queryFactory', 'async'].includes(value?.type)
 
         if (typeOnly && typeof value === 'string') {
           env.types.set(spec.local.name, value)
-        } else if (!typeOnly && (value?.type === 'async' || middlewareHelper)) {
+        } else if (!typeOnly && middlewareHelper) {
           env.scope.set(spec.local.name, value)
         } else {
           throw failure(
             spec,
             middleware
-              ? 'Import a registered store, shared loader or presentation helper.'
-              : 'Import a record with import type or a shared loader for initialize().',
+              ? 'Import a registered store, shared query, loader or presentation helper.'
+              : 'Import a record with import type. Load server data with a shared Colada query.',
           )
         }
       }

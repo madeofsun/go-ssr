@@ -58,57 +58,6 @@ func TestUse(t *testing.T) {
 	}
 }
 
-func TestInitialize(t *testing.T) {
-	var root pinia.Root
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	failed := errors.New("unavailable")
-	load := func() (*state, error) { return &state{Count: 1}, failed }
-	if got, err := pinia.Initialize(ctx, &root, "counter", load); got != nil || err != failed {
-		t.Fatalf("failed load returned %v, %v", got, err)
-	}
-	if got, err := pinia.Initialize(ctx, &root, "counter", func() (*state, error) {
-		return nil, nil
-	}); got != nil || err != pinia.ErrRejected {
-		t.Fatalf("empty result returned %v, %v", got, err)
-	}
-
-	if got, err := pinia.Initialize(ctx, &root, "counter", func() (*state, error) {
-		cancel()
-		return &state{Count: 2}, nil
-	}); got != nil || err != context.Canceled {
-		t.Fatalf("cancelled load returned %v, %v", got, err)
-	}
-
-	unexpected := func() (*state, error) {
-		t.Fatal("initializer should have been skipped")
-		return nil, nil
-	}
-	if _, err := pinia.Initialize(ctx, &root, "counter", unexpected); err != context.Canceled {
-		t.Fatalf("expected cancellation before loading, got %v", err)
-	}
-
-	ctx = context.Background()
-	got, err := pinia.Initialize(ctx, &root, "counter", func() (*state, error) {
-		return &state{Count: 3}, nil
-	})
-	if err != nil || got == nil || got.Count != 3 || len(root.State()) != 0 {
-		t.Fatalf("expected a successful retry and no hydration data before use, got %v, %v", got, err)
-	}
-	if _, err := pinia.Initialize(ctx, &root, "counter", unexpected); err != pinia.ErrStarted {
-		t.Fatalf("duplicate initialization returned %v", err)
-	}
-
-	used := pinia.Use(&root, "counter", func() *state { return &state{} }, func(s *state) *state { return s })
-	if used != got || root.State()["counter"] != got {
-		t.Fatal("the successful result must be shared by rendering and hydration")
-	}
-	if _, err := pinia.Initialize(ctx, &root, "other", unexpected); err != pinia.ErrStarted {
-		t.Fatalf("initialization after first use returned %v", err)
-	}
-}
-
 func TestFailedCaptureDiscardsFirstUses(t *testing.T) {
 	var out ssr.Buffer
 	out.SetRequest(context.Background(), nil)
