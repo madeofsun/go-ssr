@@ -1,6 +1,8 @@
 import {
   baseType,
   expect,
+  type ExpressionResult,
+  type TypedValue,
   field,
   goType,
   isArray,
@@ -14,9 +16,18 @@ import { branch, logical, member, predicate, presence } from './flow.js'
 import { arrayValue, objectValue } from './spread.js'
 import { failure, located } from './diagnostics.js'
 
+type Callable = ExpressionResult & {
+  type: 'function'
+  params: string[]
+  result: string
+}
+
+const isCallable = (value: ExpressionResult): value is Callable =>
+  value.type === 'function' && 'params' in value && 'result' in value
+
 export const contextAccess = Symbol('routine context read')
 
-export const display = (value, imports) => {
+export const display = (value: TypedValue, imports: Set<string>): string => {
   if (optionalScalar(value.type)) return `ssr.OptionalText(${value.code})`
   if (isLiteral(value.type)) return '""'
   if (value.type === 'int' || value.type === 'bool') imports.add('strconv')
@@ -36,17 +47,24 @@ export const display = (value, imports) => {
 }
 
 // Keep the branches separate so the unused side never runs (e.g. filter).
-export const resultBody = value => {
+export const resultBody = (value: ExpressionResult): string => {
   return value.branches ?? `return ${value.code}`
 }
 
 // In a condition JS tests the truthiness of && and ||. In a value position
 // those operators return an operand, so only boolean operands are safe here.
-export const condition = (node, scope, models, imports) => {
+export const condition = (node, scope, models, imports: Set<string>): ExpressionResult => {
   return predicate(expression(node, scope, models, imports, true))
 }
 
-export const expression = (node, scope, models, imports, asCondition = false, declared?: string) => {
+export const expression = (
+  node,
+  scope,
+  models,
+  imports: Set<string>,
+  asCondition = false,
+  declared?: string,
+): ExpressionResult => {
   try {
     return evaluate(node, scope, models, imports, asCondition, declared)
   } catch (error) {
@@ -59,7 +77,14 @@ const conditionalType = (yes: string, no: string) => {
   return no === 'float64' ? no : yes
 }
 
-const evaluate = (node, scope, models, imports, asCondition, declared) => {
+const evaluate = (
+  node,
+  scope,
+  models,
+  imports: Set<string>,
+  asCondition: boolean,
+  declared?: string,
+): ExpressionResult => {
   const sub = (child, hint?: string) => expression(child, scope, models, imports, false, hint)
   const test = child => condition(child, scope, models, imports)
   const read = binding => scope.get(binding) ?? binding
@@ -68,7 +93,7 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
     case 'TSNonNullExpression':
       throw new Error('Unsupported non-null assertion. Guard the value before reading it')
     case 'NullLiteral':
-      return { type: 'null' }
+      return { type: 'null', code: 'nil' }
     case 'Identifier':
       if (scope.has(node.name)) {
         const binding = scope.get(node.name)
@@ -101,7 +126,7 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
         binding.used = true
         return read(binding)
       }
-      if (node.name === 'undefined') return { type: 'undefined' }
+      if (node.name === 'undefined') return { type: 'undefined', code: 'nil' }
       throw new Error(`Unknown identifier ${node.name}`)
     case 'ArrayExpression':
       return arrayValue(node, sub, models, declared)
@@ -266,7 +291,7 @@ const evaluate = (node, scope, models, imports, asCondition, declared) => {
       }
 
       const target = sub(fn)
-      if (target.type !== 'function' || target.params.length !== node.arguments.length || node.typeParameters) {
+      if (!isCallable(target) || target.params.length !== node.arguments.length || node.typeParameters) {
         throw new Error(`Unsupported function or argument count for ${target.code}`)
       }
 

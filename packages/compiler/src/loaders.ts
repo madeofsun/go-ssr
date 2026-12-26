@@ -2,7 +2,7 @@ import { goPackages } from './go-imports.js'
 import { condition, contextAccess, expression } from './expressions.js'
 import { branch } from './flow.js'
 import { failure, located } from './diagnostics.js'
-import { allows, baseType, expect, field, goType, isLiteral, union } from './types.js'
+import { type ExpressionResult, allows, baseType, expect, field, goType, isLiteral, union } from './types.js'
 
 type Binding = {
   type: string
@@ -80,7 +80,27 @@ const milliseconds = (node, bindings, env) => {
   return expect(value, 'float64')
 }
 
-export const compileLoader = (decl, fn, name, code, env, resolve) => {
+export type AsyncBinding = {
+  type: 'async'
+  query?: boolean
+  code: string
+  params: string[]
+  result: string
+}
+
+type CompiledBody = {
+  body: string
+  result: string
+}
+
+export const compileLoader = (
+  decl,
+  fn,
+  name: string,
+  code: string,
+  env,
+  resolve: (type: unknown) => string,
+): AsyncBinding => {
   requireNode(!fn.generator && !fn.typeParameters, fn, 'Use a non-generic async function')
   const scope = new Map(env.scope)
   if (env.routine) scope.set(env.routine, { type: 'routine' })
@@ -113,7 +133,7 @@ export const compileLoader = (decl, fn, name, code, env, resolve) => {
 
 // Task bodies use the same control flow as loaders. Share the name supply
 // so nested tasks can capture outer locals without accidentally shadowing them.
-export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => {
+export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?, control?): CompiledBody => {
   const lines: (string | (() => string))[] = []
   const declared = control?.result ?? resultType(fn, resolve) ?? slot?.type
   let result = declared
@@ -173,7 +193,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
 
     if (!timeout) {
       lines.push(() => `if err := routine.Sleep(ctx, ${ms}); err != nil { ${fail(inner)} }`)
-      return { type: 'void' }
+      return { type: 'void', code: '' }
     }
 
     const slot = { code: discard ? '_' : 'value' + fresh(), type: hint }
@@ -249,7 +269,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
     return { type, code: group }
   }
 
-  const evaluate = (node, hint, bindings, inner, discard = false) => {
+  const evaluate = (node, hint, bindings, inner, discard = false): ExpressionResult => {
     current = node
     if (node.type !== 'AwaitExpression') {
       return expression(node, bindings, env.models, env.imports, false, hint)
@@ -302,7 +322,7 @@ export const compileBody = (fn, scope, env, resolve, fresh, slot?, control?) => 
       return
     }
 
-    const value = node ? evaluate(node, declared, bindings, inner) : { type: 'void' }
+    const value = node ? evaluate(node, declared, bindings, inner) : { type: 'void', code: '' }
     const type = value.type === 'int' ? 'float64' : value.type
     requireNode(type !== 'function', current, 'Expected a typed async data result')
     result ??= type

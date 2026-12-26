@@ -150,3 +150,16 @@ test('generator exits unsuccessfully with one plain diagnostic and preserves une
     error => error === bug,
   )
 })
+
+test('setup variables cannot compile into the same Go local', () => {
+  const source = `<script setup lang="ts">
+const id = 'a'
+const ID = 'b'
+</script><template>{{ id }} {{ ID }}</template>`
+  const components = { Page: { filename: 'Page.go.vue', source } }
+
+  const error = capture(() => compile({ packageName: 'demo', components }))
+
+  assert.deepEqual(error.start, { line: 3, column: 7 })
+  assert.match(error.reason, /Conflicting Go name ID.*id at 2:7/)
+})

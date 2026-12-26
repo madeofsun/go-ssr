@@ -466,7 +466,7 @@ export const bindStore = (factory, id, init, env) => {
     throw failure(init, 'Bind the active store in setup with const store = useNameStore().')
   }
 
-  const code = 'v' + field(id.name)
+  const code = 'v' + env.declareLocalName(id.name, id)
   const binding = { type: 'store', code, store: factory.storeFields }
   env.scope.set(id.name, binding)
   env.members.set(id.name, binding)

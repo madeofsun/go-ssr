@@ -6,7 +6,7 @@ export const isRecordDeclaration = <T extends { type: string }>(
   return node.type === 'TSTypeAliasDeclaration' || node.type === 'TSInterfaceDeclaration'
 }
 
-type RecordField = {
+export type RecordField = {
   field: string
   type: string
 }

@@ -7,6 +7,7 @@ import {
   expect,
   failure,
   field,
+  fieldScope,
   formatModule,
   functionResult,
   goType,
@@ -397,7 +398,7 @@ const setupBinding = node => {
 }
 
 const setupValue = (expr, api, env, declared) => {
-  if (!expr) return { type: 'undefined' }
+  if (!expr) return { type: 'undefined', code: 'nil' }
   if (api === 'computed') return functionResult(expr, env, new Map(env.scope), declared)
   return initializer(expr, declared, env, env.scope)
 }
@@ -428,7 +429,7 @@ const setupDeclaration = (node, env) => {
   if (callee === 'defineOptions') return defineOptions(init, name, env)
 
   check(name, 'Only const declarations and defineProps are allowed in setup')
-  const code = 'v' + field(name)
+  const code = 'v' + env.declareLocalName(name, id)
   if (init.type === 'AwaitExpression') return awaitSetup(init, id, code, env)
 
   let binding
@@ -633,6 +634,7 @@ export const prepareScripts = (
       ...unit,
       name,
       filename: spec.filename,
+      declareLocalName: fieldScope(),
       components,
       resolveComponent,
       modules: shared,

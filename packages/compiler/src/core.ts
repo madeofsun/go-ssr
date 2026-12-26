@@ -20,7 +20,7 @@ export { asyncModule, compileModule, dataModule, formatModule } from './modules.
 export { createCompiler, validateSourcePath } from './output.js'
 export { isRecordDeclaration, recordCode } from './records.js'
 export { checkSharedOperation } from './safety.js'
-export { recordFields, sourceFile } from './spread.js'
+export { recordFields, sourceFile, type ModelTable, type RecordFields, type SourceFile } from './spread.js'
 export {
   allows,
   baseType,
@@ -33,3 +33,4 @@ export {
   optionalScalar,
   union,
 } from './types.js'
+export { fieldScope } from './symbols.js'

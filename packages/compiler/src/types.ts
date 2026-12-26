@@ -40,6 +40,14 @@ export type TypedValue = {
   code: string
 }
 
+export type ExpressionResult = TypedValue & {
+  original?: TypedValue
+  yes?: TypedValue[]
+  no?: TypedValue[]
+  branches?: string
+  write?: string
+}
+
 export const expect = (value: TypedValue & { original?: TypedValue }, type: string): string => {
   if (value.type === type) return value.code
   if (value.original?.type === type) return value.original.code

@@ -1,3 +1,4 @@
+import { fieldScope } from './symbols.js'
 import { allows, baseType, expect, field, goType, isArray, isLiteral, isRecord, type TypedValue } from './types.js'
 
 // A JS array of records holds references. Native slices hold immutable
@@ -50,20 +51,25 @@ export const recordFields = (models, type: string): Record<string, string> => {
 // Every file can see the same named types. Intern inferred structs only in
 // their defining file, so an identical slot shape elsewhere never creates
 // a dependency on an unrelated package.
-export const sourceFile = (records = new Map()) => {
+export type RecordFields = Record<string, string>
+export type ModelTable = Map<string, RecordFields>
+export type SourceFile = ReturnType<typeof sourceFile>
+
+export const sourceFile = (records: ModelTable = new Map()) => {
   const declarations: string[] = []
-  const shapes = new Map()
+  const shapes = new Map<string, string>()
   const models = {
-    get: name => records.get(name),
-    has: name => records.has(name),
-    set: (name, fields) => records.set(name, fields),
-    infer(fields: Record<string, string>) {
+    get: (name: string) => records.get(name),
+    has: (name: string) => records.has(name),
+    set: (name: string, fields: RecordFields) => records.set(name, fields),
+    infer(fields: RecordFields): string {
       const shape = JSON.stringify(fields)
-      if (shapes.has(shape)) return shapes.get(shape)
+      if (shapes.has(shape)) return shapes.get(shape)!
       const type = '*_spread' + records.size
       shapes.set(shape, type)
       records.set(type, fields)
-      const members = Object.entries(fields).map(([key, t]) => field(key) + ' ' + goType(t))
+      const declare = fieldScope()
+      const members = Object.entries(fields).map(([key, t]) => declare(key) + ' ' + goType(t))
       declarations.push(`type ${type.slice(1)} struct {\n${members.join('\n')}\n}`)
       return type
     },

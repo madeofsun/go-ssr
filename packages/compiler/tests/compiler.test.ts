@@ -71,3 +71,35 @@ test('standalone compilation reports source locations for unsupported imports an
 
   assert.throws(() => compile({ packageName: 'demo', modules: { 'App.go.vue': '<template/>' } }), /\.go\.ts module/)
 })
+
+test('record name collisions point to both declarations before either Go output mode runs', () => {
+  const source = `type Book = {
+  id: string
+  ID: string
+}`
+  const options = { packageName: 'books', modules: { 'src/types.go.ts': source }, importPath: 'example.org/books' }
+
+  for (const generate of [compile, compileFiles]) {
+    assert.throws(
+      () => generate(options),
+      error => {
+        assert.ok(error instanceof CompilerDiagnostic)
+        assert.deepEqual(error.start, { line: 3, column: 3 })
+        assert.match(error.message, /Conflicting Go name ID.*id at 2:3/)
+        return true
+      },
+    )
+  }
+})
+
+test('parameter and inferred field names must stay distinct in Go', () => {
+  for (const source of [
+    'const read = (title: string, Title: string) => title + Title',
+    'const read = () => ({ title: "book", Title: "title" })',
+  ]) {
+    assert.throws(
+      () => compile({ packageName: 'demo', modules: { 'file.go.ts': source } }),
+      /Conflicting Go name Title/,
+    )
+  }
+})

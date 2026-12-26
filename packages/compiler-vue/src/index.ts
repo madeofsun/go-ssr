@@ -9,6 +9,7 @@ import {
   expect,
   expression,
   field,
+  fieldScope,
   goPackages,
   goType,
   isArray,
@@ -85,6 +86,7 @@ const component = (name, spec, components, models, imports, resolve, development
   let current
 
   if (!setup) {
+    const declare = fieldScope()
     lines.push(`type ${name}Bindings struct {`)
     for (const [key, type] of Object.entries<string>(spec.bindings)) {
       if (
@@ -95,7 +97,7 @@ const component = (name, spec, components, models, imports, resolve, development
         throw new Error(`Unknown binding type ${type}`)
       }
 
-      lines.push(`${field(key)} ${type}`)
+      lines.push(`${declare(key)} ${type}`)
     }
 
     lines.push('}')

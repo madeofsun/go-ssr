@@ -2,7 +2,9 @@ import { parse as babelParse } from '@babel/parser'
 import { failure } from './diagnostics.js'
 import { expression, resultBody } from './expressions.js'
 import { field, goType, expect, union, isLiteral, isOptional } from './types.js'
-import { recordCode } from './records.js'
+import { fieldScope } from './symbols.js'
+import type { RecordFields, SourceFile } from './spread.js'
+import { recordCode, type RecordField } from './records.js'
 
 export const check: (condition: unknown, message: string, node?) => asserts condition = (condition, message, node) => {
   if (!condition) throw failure(node, message)
@@ -57,10 +59,22 @@ export const typeOf = (node, types: Map<string, string>): string => {
   throw new Error(`Unsupported TypeScript type: ${node?.type ?? 'missing annotation'}`)
 }
 
-export const record = (name, members, env) => {
+export type RecordEnvironment = Pick<SourceFile, 'models' | 'declarations'> & {
+  types: Map<string, string>
+  imports: Set<string>
+}
+
+type Statement = ReturnType<typeof script>[number]
+type TypeLiteral = Extract<
+  Extract<Statement, { type: 'TSTypeAliasDeclaration' }>['typeAnnotation'],
+  { type: 'TSTypeLiteral' }
+>
+
+export const record = (name: string, members: TypeLiteral['members'], env: RecordEnvironment) => {
   const { models, types, declarations } = env
-  const fields = Object.create(null)
-  const schema = Object.create(null)
+  const declare = fieldScope()
+  const fields: RecordFields = Object.create(null)
+  const schema: Record<string, RecordField> = Object.create(null)
   check(!models.has('*' + name), `Duplicate record ${name}`)
 
   for (const prop of members) {
@@ -77,7 +91,7 @@ export const record = (name, members, env) => {
     const key = prop.key.name
     const type = typeOf(prop.typeAnnotation?.typeAnnotation, types)
     fields[key] = prop.optional ? union([type, 'undefined']) : type
-    schema[key] = { field: field(key), type: fields[key] }
+    schema[key] = { field: declare(key, prop.key), type: fields[key] }
   }
 
   models.set('*' + name, fields)
@@ -160,13 +174,22 @@ export const functionResult = (fn, env, scope, declared?: string) => {
   return { type: result.type, branches, code: `func() ${goType(result.type)} {\n${branches}\n}()` }
 }
 
-export const pureFunction = (fn, env, code) => {
+export type FunctionBinding = {
+  type: 'function'
+  code: string
+  params: string[]
+  result: string
+  signature: string
+}
+
+export const pureFunction = (fn, env, code: string): FunctionBinding => {
+  const declare = fieldScope()
   const scope = new Map(env.scope)
   const params: string[] = []
   const args = fn.params.map(param => {
     check(param.type === 'Identifier' && !param.optional, 'Expected a typed parameter')
     const type = typeOf(param.typeAnnotation?.typeAnnotation, env.types)
-    const arg = 'arg' + field(param.name)
+    const arg = 'arg' + declare(param.name, param)
     scope.set(param.name, { type, code: arg })
     params.push(type)
     return `${arg} ${goType(type)}`

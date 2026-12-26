@@ -1,4 +1,4 @@
-import { failure, member, sourceFile as sharedFile } from '@go-ssr/compiler/core'
+import { failure, member, sourceFile as sharedFile, type ModelTable, type SourceFile } from '@go-ssr/compiler/core'
 
 export const storeMember = (store, key, node) => {
   const value = store.store.get(key)
@@ -64,7 +64,9 @@ const bindings = {
   },
 }
 
-export const sourceFile = records => {
+type VueSourceFile = SourceFile & { models: { bindings: typeof bindings } }
+
+export const sourceFile = (records: ModelTable): VueSourceFile => {
   const unit = sharedFile(records)
   return { ...unit, models: { ...unit.models, bindings } }
 }
