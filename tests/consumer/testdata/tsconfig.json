@@ -8,5 +8,5 @@
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src/**/*.vue", "platform/*.ts", "vite.config.ts", "dist/typed-router.d.ts"]
+  "include": ["src/**/*.vue", "src/**/*.ts", "platform/*.ts", "vite.config.ts", "dist/typed-router.d.ts"]
 }

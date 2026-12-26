@@ -147,12 +147,12 @@ Expect the destination's rules to run again when the browser requests it.
   `undefined`. For repeated keys or repeatable parameters middleware sees
   the first value. A bare query flag gives an empty string. Page props retain
   their generated types and complete arrays.
-- Middleware runs on SSR and again during hydration. `from` is `undefined`
-  on both initial navigations. Use `if (import.meta.env.SSR) return true`
-  to skip the server, or `if (!import.meta.env.SSR) return true` to skip
-  all browser runs. To skip just the first browser navigation in this SSR
-  app, check `!import.meta.env.SSR && from === undefined`. A blocked initial
-  navigation replaces the SSR content with a message. An initial browser
+- Middleware runs during SSR, again before hydration, and on subsequent
+  client navigations. `from` is `undefined` on both initial passes and at
+  client-only startup. Use `if (import.meta.env.SSR) return true` to skip
+  the server or `if (!import.meta.env.SSR) return true` to skip the browser.
+  The browser can check URL fragments that never reach the server.
+  A blocked initial navigation prevents mounting. An initial browser
   redirect requests the destination's own data before mounting.
 - The [request context](../../packages/runtime/go/ssr/setup.go) shares one Pinia root with rendering.
   Read a store using `const counter = useCounterStore()`, even after an await.

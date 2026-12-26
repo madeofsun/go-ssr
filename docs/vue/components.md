@@ -122,6 +122,11 @@ or `v-model`. A missing optional string renders empty content.
 - The [slot runtime](../../packages/runtime/go/ssr/slots.go) preserves Vue's fragment comments. Missing
   slots and comment-only branches select fallback content. A standalone
   interpolation that produces an empty string still supplies content.
+- Use `import.meta.env.SSR` for target-specific logic in shared code.
+  Go and Vite SSR evaluate it as `true`. Vite browser builds use `false`.
+  You are responsible for keeping the initial HTML consistent across targets.
+  If a branch changes visible content, defer the browser update to a mounted hook
+  to avoid a hydration mismatch.
 - Put static images in `public/assets/` and use URLs such as
   `<img src="/assets/logo.svg">` in shared templates.
 - Undeclared attributes fall through to a single root element or component.

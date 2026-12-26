@@ -32,6 +32,17 @@ const render = (t, go, calls, extraImports = '') => {
   return execFileSync('go', ['run', file, generated], { encoding: 'utf8' })
 }
 
+test('Go evaluates the SSR build flag in component setup and shared functions', t => {
+  const go = generate(
+    `import { target } from './target.go'
+     const label = import.meta.env.SSR ? target() : 'browser'`,
+    '<p>{{ label }}</p>',
+    { 'target.go.ts': `export function target(): string { return import.meta.env.SSR ? 'server' : 'client' }` },
+  )
+
+  assert.equal(render(t, go, 'renderList(&out)'), '<p>server</p>')
+})
+
 test('nested component imports use local names and load each source once', t => {
   const sources = {
     'src/list/Card.go.vue': `<script setup lang="ts">

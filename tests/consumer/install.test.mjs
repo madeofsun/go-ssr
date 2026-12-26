@@ -101,6 +101,7 @@ test('an external npm and Go consumer builds, serves and hydrates a page', async
   const html = await response.text()
   assert.ok(html.includes('<button>Hello 0</button>'))
   await checkAssets(origin, html)
+  assert.equal((await fetch(origin + '/?preview=1')).status, 403)
 
   const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
   t.after(() => browser.close())
@@ -110,8 +111,24 @@ test('an external npm and Go consumer builds, serves and hydrates a page', async
   page.on('console', message => {
     if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text())
   })
-  await page.goto(origin)
+
+  const blocked = await page.goto(origin + '/#blocked')
+  assert.ok((await blocked.text()).includes('<button>Hello 0</button>'))
+  await page.getByText('Navigation blocked.').waitFor()
+
+  const initial = '/?item=a%2Fb&item=2#details'
+  await page.goto(origin + initial)
   await page.getByRole('button', { name: 'Hello 0' }).click()
   await page.getByRole('button', { name: 'Hello 1' }).waitFor()
+
+  const navigate = path =>
+    page.evaluate(async target => {
+      const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router
+      const failure = await router.push(target)
+      return [!!failure, router.currentRoute.value.fullPath]
+    }, path)
+
+  assert.deepEqual(await navigate('/?preview=1'), [false, '/?preview=1'])
+  assert.deepEqual(await navigate(initial), [true, '/?preview=1'])
   assert.deepEqual(errors, [])
 })
