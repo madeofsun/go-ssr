@@ -5,6 +5,8 @@ import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
+import { defineApp } from '@go-ssr/platform'
+import { stateScripts } from '@go-ssr/platform/server'
 import { publicState, render } from '../samples/playground/dist/server/entry-server.js'
 import { referenceServer } from '../samples/playground/platform/server.mjs'
 import { checkEmbeddedAssets, checkNotices } from './embedded-assets.mjs'
@@ -31,6 +33,19 @@ before(async () => {
 })
 after(() => child?.kill())
 after(() => browser?.close())
+
+test('concurrent navigations own separate store records and require no initialization metadata', async () => {
+  const app = defineApp({ root: {}, routes: [{ path: '/', component: {} }], middleware: {} })
+  const stores = { counter: { value: 0 } }
+  const [a, b] = await Promise.all([app.navigate('/', { stores }), app.navigate('/', { stores })])
+  a.pinia.state.value.counter.value = 1
+  assert.equal(b.pinia.state.value.counter.value, 0)
+  assert.equal(stores.counter.value, 0)
+  assert.equal(
+    stateScripts(b.pinia.state.value),
+    '<script type="application/json" id="pinia-state">{"counter":{"value":0}}</script>',
+  )
+})
 
 test('embedded playground assets negotiate compression and caching', () => checkEmbeddedAssets(nativeURL + '/reading'))
 

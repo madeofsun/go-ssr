@@ -63,9 +63,22 @@ func parseShell(raw string) (*shell, error) {
 }
 
 func (s *shell) write(p *Page) error {
-	stores, err := jsonScript("pinia-state", p.Out.Pinia.State())
+	state := Hydration{Stores: p.Out.Pinia.State(), Queries: p.Out.QueryCache().Snapshot()}
+	if p.Dehydrate != nil {
+		p.Dehydrate(&state)
+	}
+
+	stores, err := jsonScript("pinia-state", state.Stores)
 	if err != nil {
 		return errors.New("cannot prepare public state")
+	}
+
+	var queries string
+	if values := state.Queries; len(values) > 0 {
+		queries, err = jsonScript("colada-state", values)
+		if err != nil {
+			return errors.New("cannot prepare query cache")
+		}
 	}
 
 	var setup string
@@ -89,6 +102,6 @@ func (s *shell) write(p *Page) error {
 
 	p.w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	p.w.WriteHeader(p.Status)
-	fmt.Fprint(p.w, s.head, p.State.script, stores, setup, s.mount, p.Out.String(), destinations.String(), s.tail)
+	fmt.Fprint(p.w, s.head, p.State.script, stores, queries, setup, s.mount, p.Out.String(), destinations.String(), s.tail)
 	return nil
 }

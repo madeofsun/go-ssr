@@ -175,7 +175,7 @@ serves the requested representation directly from the embedded filesystem.
 ## License
 
 The project is available under the [MIT license](../../LICENSE). The Go ports
-retain the upstream notices for [Pinia](../../go-forks/pinia/LICENSE),
+retain the upstream notices for [Pinia Colada](../../go-forks/colada/LICENSE), [Pinia](../../go-forks/pinia/LICENSE),
 [Vue Router](../../go-forks/vue-router/LICENSE) and [Vuetify](../../go-forks/vuetify/LICENSE.md).
 
 The Vite preset emits `assets/NOTICES.txt` for each production client and

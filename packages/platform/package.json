@@ -21,6 +21,7 @@
   },
   "exports": {
     ".": "./dist/index.js",
+    "./colada": "./dist/colada.js",
     "./server": "./dist/server.js",
     "./generate": "./dist/generate.js",
     "./vite": "./dist/vite.js"
@@ -31,12 +32,19 @@
     "@vitejs/plugin-vue": "6.1.2"
   },
   "peerDependencies": {
+    "@pinia/colada": "2.0.4",
     "pinia": "4.1.1",
     "vue": "3.5.48",
     "vue-router": "5.7.6",
     "vite": "8.4.5"
   },
+  "peerDependenciesMeta": {
+    "@pinia/colada": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@pinia/colada": "2.0.4",
     "@types/node": "^26.6.12",
     "typescript": "6.0.3",
     "vite": "8.4.5",

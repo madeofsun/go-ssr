@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/madeofsun/go-ssr/go-forks/colada"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
@@ -184,5 +185,28 @@ func TestCaptureDoesNotRecoverCancellation(t *testing.T) {
 
 	if !errors.Is(out.Err(), context.Canceled) || out.String() != "" || out.SetupData() != nil {
 		t.Fatal(out.Err(), out.String(), out.SetupData())
+	}
+}
+func TestQueryCacheAcrossSetupBoundary(t *testing.T) {
+	var out Buffer
+	ctx := out.SetRequest(t.Context(), nil)
+	options := colada.Options[string]{Key: []string{"public"}, StaleTimeMs: 60000}
+	colada.Ensure(router.AppFrom(ctx).Queries, options).Seed("ready")
+	if value := UseQuery(&out, options); value != "ready" || out.SetupData() != nil {
+		t.Fatal(value, out.SetupData())
+	}
+
+	out.Capture("child", func(failed bool) {
+		if failed {
+			return
+		}
+		colada.Ensure(out.QueryCache(), colada.Options[string]{Key: []string{"private"}}).Seed("discard")
+		UseQuery(&out, colada.Options[string]{Key: []string{"failure"}, Query: func(context.Context, *data.Client) (string, error) {
+			return "", errors.New("failed")
+		}})
+	})
+	items := out.QueryCache().Snapshot()
+	if out.Err() != nil || router.AppFrom(ctx).Queries != out.QueryCache() || len(items) != 1 || items[0].Data != "ready" {
+		t.Fatal(out.Err(), items)
 	}
 }

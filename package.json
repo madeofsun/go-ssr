@@ -48,7 +48,7 @@
     "build:dashboard:reference": "npm --prefix samples/dashboard run build:reference",
     "preview:dashboard": "./dist/dashboard",
     "preview:dashboard:client": "npm --prefix samples/dashboard run preview",
-    "test:dashboard": "npm run typecheck:dashboard && npm run check:dashboard:generated && npm run build:dashboard && go test -tags dashboard,portfolio ./samples/dashboard/platform ./samples/portfolio-service/... ./packages/runtime/go/data ./go-forks/vuetify ./tests/loaders && npm run build:dashboard:reference && NODE_ENV=production node --test samples/dashboard/platform/dashboard.test.mjs",
+    "test:dashboard": "npm run typecheck:dashboard && npm run check:dashboard:generated && npm run build:dashboard && go test -tags dashboard,portfolio ./samples/dashboard/platform ./samples/portfolio-service/... ./packages/runtime/go/data ./go-forks/vuetify ./tests/loaders && npm run build:dashboard:reference && NODE_ENV=production node --test samples/dashboard/platform/*.test.mjs",
     "bench:dashboard": "npm run build:dashboard && npm run build:dashboard:reference && go build -trimpath -o dist/rps ./tests/rps && go build -trimpath -tags dashboard,dashboardbench -o dist/dashboard-rps ./samples/dashboard/platform && NODE_ENV=production node tests/rps/dashboard.mjs",
     "bench:loaders": "npm run check:dashboard:generated && node samples/portfolio-service/platform/generate.mjs && GOMAXPROCS=4 go test -run ^$ -bench BenchmarkDashboardScopes -count=3 ./packages/runtime/go/routine && GOMAXPROCS=4 go run -tags portfolio ./tests/loaders",
     "build:portfolio": "node samples/portfolio-service/platform/generate.mjs && go build -trimpath -tags portfolio -o dist/portfolio-service ./samples/portfolio-service/platform",

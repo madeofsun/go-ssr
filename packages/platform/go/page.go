@@ -7,10 +7,17 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/madeofsun/go-ssr/go-forks/colada"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
+
+// Hydration is the public state prepared after a successful render.
+type Hydration struct {
+	Stores  map[string]any
+	Queries []colada.Snapshot
+}
 
 // Page owns a single request's navigation, Pinia root and render buffer.
 type Page struct {
@@ -18,6 +25,8 @@ type Page struct {
 	OnError func(http.ResponseWriter, error)
 	Status  int
 	State   State
+	// Dehydrate can omit working copies reconstructed from cached queries.
+	Dehydrate func(*Hydration)
 
 	w      http.ResponseWriter
 	r      *http.Request

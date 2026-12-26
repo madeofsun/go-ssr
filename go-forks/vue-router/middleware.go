@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/madeofsun/go-ssr/go-forks/colada"
 	"github.com/madeofsun/go-ssr/go-forks/pinia"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
@@ -14,9 +15,10 @@ import (
 // App carries the same request-local instances through middleware and setup.
 // Only the sequential owner may access Pinia.
 type App struct {
-	Pinia  *pinia.Root
-	Client *data.Client
-	Route  *Route
+	Queries *colada.Cache
+	Pinia   *pinia.Root
+	Client  *data.Client
+	Route   *Route
 }
 
 type appKey struct{}

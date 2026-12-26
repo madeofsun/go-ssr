@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import sirv from 'sirv'
-import { stateScripts } from '@go-ssr/platform/server'
 import { navigate, publicState } from '../dist/server/entry-server.js'
 
 const clientDir = new URL('../dist/client/', import.meta.url)
@@ -24,11 +23,11 @@ export const referenceServer = loadState => {
       const input = await loadState(match.shelf)
       if (!input) return res.writeHead(404).end()
       const state = publicState(input)
-      const { html, stores } = await match.render(state)
+      const { html, stateScripts } = await match.render(state)
       const missingBook = match.id !== undefined && !state.books.some(book => book.id === match.id)
       const missing = match.name === 'notFound' || missingBook
       const page = template.replace(/<!--app-(html|state)-->/g, (_, part) =>
-        part === 'html' ? html : stateScripts(stores, state),
+        part === 'html' ? html : stateScripts(state),
       )
       res.writeHead(missing ? 404 : 200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page)
     } catch (error) {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/madeofsun/go-ssr/go-forks/colada"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
@@ -26,9 +27,34 @@ type setupState struct {
 // SetRequest returns the application context shared by route middleware and
 // async setup. Set Route first and keep this buffer for the entire request.
 func (b *Buffer) SetRequest(ctx context.Context, client *data.Client) context.Context {
-	ctx = router.WithApp(ctx, &router.App{Pinia: &b.Pinia, Client: client, Route: b.Route})
+	ctx = router.WithApp(ctx, &router.App{Pinia: &b.Pinia, Queries: b.QueryCache(), Client: client, Route: b.Route})
 	b.request = &setupState{ctx: ctx, client: client}
 	return ctx
+}
+
+func (b *Buffer) QueryCache() *colada.Cache {
+	if b.queries == nil {
+		b.queries = &colada.Cache{}
+	}
+	return b.queries
+}
+
+// UseQuery publishes through Colada only. Do not duplicate the value in setup-data.
+func UseQuery[T any](b *Buffer, options colada.Options[T]) T {
+	var zero T
+	if b.request == nil {
+		b.request = &setupState{err: errors.New("useQuery requires SetRequest")}
+	}
+	s := b.request
+	if s.err != nil {
+		return zero
+	}
+	state, err := colada.Ensure(b.QueryCache(), options).Refresh(s.ctx, s.client)
+	if err != nil {
+		s.err = err
+		return zero
+	}
+	return state.Data
 }
 
 // EnterSetup assigns each async parent its own child sequence. Browser
@@ -65,6 +91,7 @@ func (b *Buffer) Capture(component string, render func(failed bool)) {
 	s := b.request
 	redirect, slots, targets, results := b.redirect, b.slotState, b.targets, s.results
 	stores := b.Pinia
+	queries := b.QueryCache().Fork()
 
 	b.Pinia = stores.Fork()
 	var staged strings.Builder
@@ -78,6 +105,8 @@ func (b *Buffer) Capture(component string, render func(failed bool)) {
 	if b.Err() != nil {
 		b.slotState = slots
 		b.Pinia = stores
+		b.queries = queries
+		router.AppFrom(s.ctx).Queries = queries
 		if s.ctx.Err() != nil || errors.Is(s.err, context.Canceled) {
 			return
 		}

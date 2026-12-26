@@ -1,0 +1,141 @@
+package colada
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+)
+
+func TestFreshnessAndRequestIsolation(t *testing.T) {
+	now := time.Unix(100, 0)
+	cache := &Cache{now: func() time.Time { return now }}
+	calls := 0
+	options := Options[bool]{Key: []string{"a,b", "c"}, StaleTimeMs: 50, Query: func(context.Context, *data.Client) (bool, error) {
+		calls++
+		return false, nil
+	}}
+	entry := Ensure(cache, options)
+	for _, delay := range []time.Duration{0, 49 * time.Millisecond} {
+		now = now.Add(delay)
+		result, err := entry.Refresh(t.Context(), nil)
+		if err != nil || result.Data || calls != 1 {
+			t.Fatal(result, err, calls)
+		}
+	}
+	if items := cache.Snapshot(); len(items) != 1 || items[0].AgeMs != 49 || items[0].Data != false {
+		t.Fatal(items)
+	}
+	now = now.Add(time.Millisecond)
+	if _, err := entry.Refresh(t.Context(), nil); err != nil || calls != 2 {
+		t.Fatal(err, calls)
+	}
+	if _, err := entry.Fetch(t.Context(), nil); err != nil || calls != 3 {
+		t.Fatal(err, calls)
+	}
+	if _, ok := Ensure(&Cache{}, options).Get(); ok {
+		t.Fatal("shared between requests")
+	}
+	if _, ok := Ensure(cache, Options[bool]{Key: []string{"a", "b,c"}}).Get(); ok {
+		t.Fatal("ambiguous key")
+	}
+	if _, err := Ensure(cache, Options[int]{Key: options.Key}).Refresh(t.Context(), nil); !errors.Is(err, ErrKeyType) {
+		t.Fatal(err)
+	}
+}
+
+func TestRefreshJoinsPendingWorkAndFetchSupersedesIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		entry := Ensure(&Cache{}, Options[int]{Key: []string{"shared"}, Query: func(ctx context.Context, _ *data.Client) (int, error) {
+			if calls.Add(1) == 1 {
+				<-ctx.Done()
+				return 1, nil
+			}
+			return 2, nil
+		}})
+		errorsSeen := make(chan error, 2)
+		for range 2 {
+			go func() { _, err := entry.Refresh(t.Context(), nil); errorsSeen <- err }()
+			synctest.Wait()
+		}
+		if calls.Load() != 1 {
+			t.Fatal("duplicate refresh")
+		}
+		state, err := entry.Fetch(t.Context(), nil)
+		if err != nil || state.Data != 2 {
+			t.Fatal(state, err)
+		}
+		for range 2 {
+			if err := <-errorsSeen; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+		}
+		if value, ok := entry.Get(); !ok || value != 2 {
+			t.Fatal(value, ok)
+		}
+	})
+}
+
+func TestRetryAfterFailureAndCancellation(t *testing.T) {
+	var cache Cache
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	entry := Ensure(&cache, Options[*string]{Key: []string{"nullable"}, StaleTimeMs: 1000, Query: func(context.Context, *data.Client) (*string, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("private")
+		}
+		if calls == 2 {
+			cancel()
+		}
+		return nil, nil
+	}})
+	for range 2 {
+		if _, err := entry.Refresh(ctx, nil); err == nil || len(cache.Snapshot()) != 0 {
+			t.Fatal(err, cache.Snapshot())
+		}
+	}
+	if _, err := entry.Refresh(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := entry.Get(); !ok || value != nil {
+		t.Fatal(value, ok)
+	}
+}
+func TestFailedForcedFetchKeepsPreviousDataButRequiresRefresh(t *testing.T) {
+	var cache Cache
+	calls := 0
+	entry := Ensure(&cache, Options[string]{
+		Key:         []string{"balance"},
+		StaleTimeMs: 60000,
+		Query: func(context.Context, *data.Client) (string, error) {
+			calls++
+			if calls == 1 {
+				return "", errors.New("unavailable")
+			}
+			return "new", nil
+		},
+	})
+	entry.Seed("old")
+
+	if _, err := entry.Fetch(t.Context(), nil); err == nil {
+		t.Fatal("expected failure")
+	}
+	if data, ok := entry.Get(); !ok || data != "old" {
+		t.Fatal(data, ok)
+	}
+	if entries := cache.Snapshot(); len(entries) != 0 {
+		t.Fatal(entries)
+	}
+
+	state, err := entry.Refresh(t.Context(), nil)
+	if err != nil || state.Data != "new" || calls != 2 {
+		t.Fatal(state, err, calls)
+	}
+}

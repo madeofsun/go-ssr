@@ -28,7 +28,22 @@ export type RenderOptions = {
   setup?: Record<string, unknown> | undefined
 }
 
+export type QuerySnapshot = {
+  key: readonly string[]
+  data: unknown
+  ageMs: number
+}
+
+type QueryCache = {
+  install(app: App): void
+  storeIds: readonly string[]
+  snapshot(): QuerySnapshot[]
+}
+
+export type QueryAdapter = (pinia: Pinia, seed?: readonly QuerySnapshot[]) => QueryCache
+
 export type Navigation = {
+  queries?: QueryCache
   pinia: Pinia
   router: Router
   create: (ssr: boolean, options?: RenderOptions) => App
@@ -37,6 +52,7 @@ export type Navigation = {
 
 type NavigationOptions = {
   stores?: Stores
+  queries?: readonly QuerySnapshot[]
   signal?: AbortSignal | undefined
 }
 
@@ -47,21 +63,30 @@ type MountOptions = {
 
 type Application = {
   root: Component
+  colada?: QueryAdapter
   routes: readonly RouteRecordRaw[]
   middleware: Record<string, Middleware>
   install?: (app: App, ssr: boolean) => void
 }
 
-export const defineApp = ({ root, routes, middleware, install }: Application) => {
+export const defineApp = ({ root, routes, middleware, install, colada }: Application) => {
   const globals = Object.keys(middleware)
     .sort()
     .map(file => middleware[file])
 
   // Only the route definitions are shared. Each navigation owns its stores,
   // guard chain and history, including concurrent Node renders.
-  const createNavigation = (history: RouterHistory, stores?: Stores, signal?: AbortSignal): Navigation => {
+  const createNavigation = (
+    history: RouterHistory,
+    { stores, queries: seed, signal }: NavigationOptions,
+  ): Navigation => {
     const pinia = createPinia()
-    if (stores) pinia.state.value = stores
+    if (stores) {
+      // Pinia installs refs into these records. Keep them local to this navigation.
+      pinia.state.value = Object.fromEntries(Object.entries(stores).map(([id, state]) => [id, { ...state }]))
+    }
+
+    const queries = colada?.(pinia, seed)
     const router = createRouter({ routes, history, strict: true, sensitive: true })
     const app = { pinia, router }
     router.beforeEach(
@@ -76,27 +101,31 @@ export const defineApp = ({ root, routes, middleware, install }: Application) =>
 
     const create = (ssr: boolean, { props, setup }: RenderOptions = {}) => {
       const build = ssr ? createSSRApp : createApp
-      const instance = build(root, props).use(pinia).use(router)
+      const instance = build(root, props).use(pinia)
+      queries?.install(instance)
+      instance.use(router)
       provideSetup(instance, setup)
       install?.(instance, ssr)
       return instance
     }
 
-    return { ...app, create }
+    return { ...app, queries, create }
   }
 
   const navigate = async (target: RouteLocationRaw, options: NavigationOptions = {}) => {
-    const navigation = createNavigation(createMemoryHistory(), options.stores, options.signal)
+    const navigation = createNavigation(createMemoryHistory(), options)
     const failure = await navigation.router.push(target)
     return { ...navigation, failure }
   }
 
   const mount = async (options: MountOptions = {}) => {
     const stores = readState<Stores>('pinia-state')
+    const queries = readState<QuerySnapshot[]>('colada-state')
+    if (queries && !colada) throw new Error('Register @go-ssr/platform/colada before hydrating queries')
     const { initialRoute, props } = options
     const navigation = initialRoute
-      ? await navigate(initialRoute, { stores })
-      : createNavigation(createWebHistory(), stores)
+      ? await navigate(initialRoute, { stores, queries })
+      : createNavigation(createWebHistory(), { stores, queries })
     if (navigation.failure) throw navigation.failure
 
     const { router, create } = navigation

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/madeofsun/go-ssr/go-forks/colada"
 	"github.com/madeofsun/go-ssr/go-forks/pinia"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
 )
@@ -18,8 +19,9 @@ const (
 // Buffer belongs to one render. WriteString takes template literals and trusted v-html.
 type Buffer struct {
 	strings.Builder
-	Pinia pinia.Root
-	Route *router.Route
+	Pinia   pinia.Root
+	queries *colada.Cache
+	Route   *router.Route
 	slotState
 	redirect *strings.Builder
 	targets  map[string][]string

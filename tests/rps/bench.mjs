@@ -3,7 +3,6 @@ import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
-import { stateScripts } from '@go-ssr/platform/server'
 import { benchmark, env } from './http.mjs'
 import { publicState, render, renderPage } from '../../samples/playground/dist/server/entry-server.js'
 import { cases } from '../cases.mjs'
@@ -24,8 +23,8 @@ const [before, mount, tail] = template.split(/<!--app-(?:state|html)-->/)
 const pages = Object.fromEntries(
   await Promise.all(
     [reading, large].map(async state => {
-      const { stores } = await renderPage(state)
-      const head = before + stateScripts(stores, state) + mount
+      const { stateScripts } = await renderPage(state)
+      const head = before + stateScripts(state) + mount
       return ['/' + state.books.length, { state, head, tail }]
     }),
   ),
