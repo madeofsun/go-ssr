@@ -30,7 +30,7 @@ the workspace [go.mod](../../go.mod).
 | Compiler | [Shared compiler](../../packages/compiler/src) and [Vue compiler](../../packages/compiler-vue/src) | [Go source linker](../../packages/compiler/go/gofiles) |
 
 [`go-forks/`](../../go-forks) contains native implementations of the parts of
-[Vue Router](../../go-forks/vue-router), [Pinia](../../go-forks/pinia) and [Vuetify](../../go-forks/vuetify)
+[Vue Router](../../go-forks/vue-router), [Pinia Colada](../../go-forks/colada), [Pinia](../../go-forks/pinia) and [Vuetify](../../go-forks/vuetify)
 used by the generated code. The browser uses the upstream npm packages.
 
 ## Example projects
@@ -55,6 +55,11 @@ middleware and optional Vue plugins with [`defineApp`](../../packages/platform/s
 The browser restores Pinia and async setup data before mounting. The
 [Node reference renderer](../../packages/platform/src/server.ts) uses the same
 navigation and stores for middleware and rendering.
+Use the `stateScripts` function returned by `renderPage` to include
+public Pinia state, successful query data and async setup values.
+The browser restores the query cache before running middleware again.
+[Shared queries](../data/queries.md#shared-pinia-colada-queries) use a separate
+cache for each Go request or Node render.
 
 In Go, [`platform.New`](../../packages/platform/go/server.go) loads the embedded client or
 Vite's development shell and returns an HTTP mux. Each [page](../../packages/platform/go/page.go)

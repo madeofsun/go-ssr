@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/madeofsun/go-ssr/go-forks/colada"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/routine"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
@@ -205,6 +207,86 @@ func (v Portfolio) MarshalJSON() ([]byte, error) {
 		v.Compared = []string{}
 	}
 	type plain Portfolio
+	return json.Marshal(plain(v))
+}
+
+type PortfolioSnapshot struct {
+	Positions     []Position `json:"positions"`
+	Cash          float64    `json:"cash"`
+	Balance       string     `json:"balance"`
+	Assets        []Asset    `json:"assets"`
+	Trades        []Trade    `json:"trades"`
+	Segments      []Segment  `json:"segments"`
+	Donut         string     `json:"donut"`
+	SelectedRange string     `json:"selectedRange"`
+	Trend         *Trend     `json:"trend"`
+	Ranges        []string   `json:"ranges"`
+	Page          string     `json:"page"`
+	Unread        bool       `json:"unread"`
+}
+
+func (v *PortfolioSnapshot) UnmarshalJSON(data []byte) error {
+	return v.UnmarshalFreshJSON(data)
+}
+
+func (v *PortfolioSnapshot) UnmarshalFreshJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return fmt.Errorf("expected a PortfolioSnapshot object")
+	}
+	type plain PortfolioSnapshot
+	var next plain
+	in := struct {
+		*plain
+		Positions ssr.ArrayInput[Position] `json:"positions"`
+		Assets    ssr.ArrayInput[Asset]    `json:"assets"`
+		Trades    ssr.ArrayInput[Trade]    `json:"trades"`
+		Segments  ssr.ArrayInput[Segment]  `json:"segments"`
+		Ranges    ssr.ArrayInput[string]   `json:"ranges"`
+	}{plain: &next}
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	next.Positions = in.Positions
+	if next.Positions == nil {
+		next.Positions = []Position{}
+	}
+	next.Assets = in.Assets
+	if next.Assets == nil {
+		next.Assets = []Asset{}
+	}
+	next.Trades = in.Trades
+	if next.Trades == nil {
+		next.Trades = []Trade{}
+	}
+	next.Segments = in.Segments
+	if next.Segments == nil {
+		next.Segments = []Segment{}
+	}
+	next.Ranges = in.Ranges
+	if next.Ranges == nil {
+		next.Ranges = []string{}
+	}
+	*v = PortfolioSnapshot(next)
+	return nil
+}
+
+func (v PortfolioSnapshot) MarshalJSON() ([]byte, error) {
+	if v.Positions == nil {
+		v.Positions = []Position{}
+	}
+	if v.Assets == nil {
+		v.Assets = []Asset{}
+	}
+	if v.Trades == nil {
+		v.Trades = []Trade{}
+	}
+	if v.Segments == nil {
+		v.Segments = []Segment{}
+	}
+	if v.Ranges == nil {
+		v.Ranges = []string{}
+	}
+	type plain PortfolioSnapshot
 	return json.Marshal(plain(v))
 }
 
@@ -407,12 +489,15 @@ func LoadPerformance(ctx context.Context, client *data.Client, argRange string) 
 	return result0, nil
 }
 
-func sharedSnapshot(argSummary *PortfolioSummary, argParams *PortfolioQuery, argTrend *Trend) *Portfolio {
-	if ((argSummary.Page != argParams.Page) || (len(argSummary.Positions) == 0)) || (len(argSummary.Assets) != len(argSummary.Positions)) {
-		return (*Portfolio)(nil)
+func sharedSnapshot(ctx context.Context, client *data.Client, argSummary *PortfolioSummary, argParams *PortfolioQuery, argTrend *Trend) (*PortfolioSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return func() *Portfolio {
-		var result Portfolio
+	if ((argSummary.Page != argParams.Page) || (len(argSummary.Positions) == 0)) || (len(argSummary.Assets) != len(argSummary.Positions)) {
+		return nil, errors.New("Invalid portfolio snapshot")
+	}
+	return func() *PortfolioSnapshot {
+		var result PortfolioSnapshot
 		{
 			part := argSummary
 			result.Positions = part.Positions
@@ -428,20 +513,16 @@ func sharedSnapshot(argSummary *PortfolioSummary, argParams *PortfolioQuery, arg
 		}
 		result.SelectedRange = argParams.Range
 		result.Trend = argTrend
-		result.Filter = "All"
-		result.Compared = []string{}
-		result.Hidden = false
-		result.Drawer = false
 		return &result
-	}()
+	}(), nil
 }
 
-type _spread10 struct {
+type _spread11 struct {
 	Summary *PortfolioSummary
 	Chart   *Trend
 }
 
-func LoadDashboard(ctx context.Context, client *data.Client, argParams *PortfolioQuery) (*Portfolio, error) {
+func LoadDashboard(ctx context.Context, client *data.Client, argParams *PortfolioQuery) (*PortfolioSnapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -453,45 +534,79 @@ func LoadDashboard(ctx context.Context, client *data.Client, argParams *Portfoli
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		return sharedSnapshot(value0, argParams, (*Trend)(nil)), nil
+		value1, err := sharedSnapshot(ctx, client, value0, argParams, (*Trend)(nil))
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return value1, nil
 	}
-	group1 := &_spread10{}
+	group2 := &_spread11{}
 	if err := routine.Parallel(ctx,
 		func(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			value2, err := sharedRequiredSummary(ctx, client, argParams.Page)
+			value3, err := sharedRequiredSummary(ctx, client, argParams.Page)
 			if err != nil {
 				return err
 			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			group1.Summary = value2
+			group2.Summary = value3
 			return nil
 		},
 		func(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			value3, err := LoadPerformance(ctx, client, argParams.Range)
+			value4, err := LoadPerformance(ctx, client, argParams.Range)
 			if err != nil {
 				return err
 			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			group1.Chart = value3
+			group2.Chart = value4
 			return nil
 		},
 	); err != nil {
 		return nil, err
 	}
-	return sharedSnapshot(group1.Summary, argParams, group1.Chart), nil
+	value5, err := sharedSnapshot(ctx, client, group2.Summary, argParams, group2.Chart)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return value5, nil
 }
 
-func LoadDashboardSequential(ctx context.Context, client *data.Client, argParams *PortfolioQuery) (*Portfolio, error) {
+func PortfolioQueryOptions(params *PortfolioQuery) colada.Options[*PortfolioSnapshot] {
+	return colada.Options[*PortfolioSnapshot]{
+		Key:         []string{"portfolio", params.Page, params.Range},
+		StaleTimeMs: 30000,
+		Query: func(ctx context.Context, client *data.Client) (*PortfolioSnapshot, error) {
+			return LoadDashboard(ctx, client, params)
+		},
+	}
+}
+
+func TrendQueryOptions(params string) colada.Options[*Trend] {
+	return colada.Options[*Trend]{
+		Key:         []string{"trend", params},
+		StaleTimeMs: 30000,
+		Query: func(ctx context.Context, client *data.Client) (*Trend, error) {
+			return LoadPerformance(ctx, client, params)
+		},
+	}
+}
+
+func LoadDashboardSequential(ctx context.Context, client *data.Client, argParams *PortfolioQuery) (*PortfolioSnapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -503,16 +618,30 @@ func LoadDashboardSequential(ctx context.Context, client *data.Client, argParams
 		return nil, err
 	}
 	if argParams.Page != "Overview" {
-		return sharedSnapshot(value0, argParams, (*Trend)(nil)), nil
+		value1, err := sharedSnapshot(ctx, client, value0, argParams, (*Trend)(nil))
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return value1, nil
 	}
-	value1, err := LoadPerformance(ctx, client, argParams.Range)
+	value2, err := LoadPerformance(ctx, client, argParams.Range)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return sharedSnapshot(value0, argParams, value1), nil
+	value3, err := sharedSnapshot(ctx, client, value0, argParams, value2)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return value3, nil
 }
 
 func LoadWeekPercent(ctx context.Context, client *data.Client) (string, error) {

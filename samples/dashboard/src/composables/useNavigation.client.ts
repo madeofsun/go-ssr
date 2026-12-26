@@ -13,7 +13,7 @@ const first = (value: LocationQuery[string] | undefined) => {
   return Array.isArray(value) ? value[0] : value
 }
 
-const selectedRange = (query: LocationQuery) => {
+export const selectedRange = (query: LocationQuery) => {
   return first(query.range) || '6M'
 }
 

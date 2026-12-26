@@ -2,10 +2,95 @@
 
 [go-ssr](../../README.md) / [Documentation](../README.md) / [Data](../README.md#data)
 
-Use `defineQuery` for an HTTP endpoint. Load page data in a
-[Pinia initializer](../vue/pinia.md#loading-a-store-before-rendering) or await a loader in
+Use `defineQuery` for an HTTP endpoint. Prefetch page data with
+[Pinia Colada](#shared-pinia-colada-queries) or await a loader in
 [component setup](../vue/async-setup.md#async-component-setup) for data specific to one subtree.
 See [parallel loaders](loaders.md#parallel-loaders) for coordinating independent requests.
+
+## Shared Pinia Colada queries
+
+Install `@pinia/colada@2.0.4` in the app if you want to share a query
+between Go, route middleware and Vue. Import the optional adapter in the
+[app entry](../../samples/dashboard/platform/app.ts).
+
+```ts
+import { defineApp } from '@go-ssr/platform'
+import { colada } from '@go-ssr/platform/colada'
+
+export const app = defineApp({ root: App, routes, middleware, colada })
+```
+
+In a registered `.go.ts` module, declare the loader before the query.
+The same definition supplies the key, fetch operation and freshness window
+to [Go](../../go-forks/colada/cache.go) and [Vue](https://pinia-colada.esm.dev/advanced/query-cache.html).
+
+```ts
+import { defineQueryOptions } from '@pinia/colada'
+
+export const portfolioQueryOptions = defineQueryOptions((params: PortfolioQuery) => ({
+  key: ['portfolio', params.page, params.range],
+  query: () => loadDashboard(params),
+  staleTime: 30000,
+}))
+```
+
+Prefetch in sequential route middleware. The request cache is available to
+later guards and component setup. The compiler binds the browser guard to
+its own Pinia, including across awaits, and passes Colada's cancellation
+signal to the loader.
+
+```ts
+import { useQueryCache } from '@pinia/colada'
+import { defineRouteMiddleware } from '@go-ssr/runtime/router'
+import { portfolioQueryOptions } from '../core/portfolio.go'
+
+export default defineRouteMiddleware(async to => {
+  const cache = useQueryCache()
+  const range = to.query.range ?? '6M'
+  const options = portfolioQueryOptions({ page: to.name, range: range === '' ? '6M' : range })
+  await cache.refresh(cache.ensure(options))
+  return true
+})
+```
+
+A shared `.go.vue` component can read the same key. Use the returned ref
+directly in the template. Go waits for a successful result before rendering.
+
+```vue
+<script setup lang="ts">
+import { useQuery } from '@pinia/colada'
+import { portfolioQueryOptions } from '../core/portfolio.go'
+
+const props = defineProps<{
+  page: string
+  range: string
+}>()
+const { data } = useQuery(portfolioQueryOptions({ page: props.page, range: props.range }))
+</script>
+
+<template>
+  <span v-if="data">{{ data.balance }}</span>
+</template>
+```
+
+- A factory accepts zero arguments or one required typed parameter. Use a
+  nonempty array of strings for the key and a direct call to a shared loader
+  for `query`. The optional literal `staleTime` is in milliseconds and defaults
+  to 5000. A value of zero makes the next refresh eligible immediately.
+- `refresh` reuses fresh data and joins pending work for the same key.
+  `fetch` forces a new request. Both return a state whose `data` field is
+  available in shared guards. Only successful results enter `colada-state`.
+  Empty arrays, `false` and nullable results are valid data. Throw a loader
+  error when a response is invalid.
+- The [adapter](../../packages/platform/src/colada.ts) uses Colada's
+  `toCacheKey` and `hydrateQueryCache` before the first guard. Each entry
+  carries its relative age, so server and browser clocks can differ.
+  Treat keys and results as public. Query data is separate from `setup-data`
+  and `pinia-state`.
+- Use the full Colada API for browser-only behavior such as mutations,
+  optimistic updates, polling and cache invalidation. The
+  [dashboard](../samples/dashboard.md) prefetches on initial navigation and
+  lets the mounted view manage later refreshes and retries.
 
 ## Unified data client
 
@@ -45,21 +130,21 @@ export const loadPerformance = async (range: string): Promise<Trend | null> => {
   }
 }
 
-export const loadDashboard = async (params: PortfolioQuery): Promise<Portfolio | null> => {
+export const loadDashboard = async (params: PortfolioQuery): Promise<PortfolioSnapshot> => {
   if (params.page !== 'Overview') {
     const data = await requiredSummary(params.page)
-    return snapshot(data, params, null)
+    return await snapshot(data, params, null)
   }
   const { summary, chart } = await Routine.parallel({
     summary: async () => await requiredSummary(params.page),
     chart: async () => await loadPerformance(params.range),
   })
-  return snapshot(summary, params, chart)
+  return await snapshot(summary, params, chart)
 }
 ```
 
 The `snapshot` helper checks the page, positions and assets, then combines
-the summary, `selectedRange` and nullable chart into a `Portfolio`.
+the summary, `selectedRange` and nullable chart into a `PortfolioSnapshot`.
 The [compiler](../../packages/compiler/src/modules.ts) generates a typed Go query,
 a path constant and a [native loader](../../samples/dashboard/dist-go/core/portfolio.ts.go).
 The [HTTP handler](../../samples/dashboard/platform/http.go) validates the URL and runs the

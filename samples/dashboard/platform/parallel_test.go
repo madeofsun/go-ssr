@@ -95,7 +95,7 @@ func TestOverviewLoaders(t *testing.T) {
 
 				var handler http.Handler
 				if tc.name == "sequential baseline" {
-					handler, err = dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.Portfolio, error) {
+					handler, err = dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.PortfolioSnapshot, error) {
 						return core.LoadDashboardSequential(ctx, client, &q)
 					})
 				} else {

@@ -70,9 +70,23 @@ test('dashboard dev SSR hydrates, traces parallel queries and updates Vue and Go
   assert.match(html, /Total balance/)
   assert.deepEqual(calls.sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=6M'])
 
+  // Inspect the app's cache through Colada's public API in the temporary Vite app.
+  writeFileSync(join(root, 'cache.client.ts'), "export { useQueryCache } from '@pinia/colada'")
+  calls.length = 0
   await page.goto(origin)
   await mounted()
   await page.getByRole('button', { name: 'Hide balances' }).click()
+
+  const cached = await page.evaluate(async () => {
+    const { useQueryCache } = await import('/cache.client.ts')
+    const pinia = document.querySelector('#app').__vue_app__.config.globalProperties.$pinia
+    return useQueryCache(pinia).getQueryData(['portfolio', 'Overview', '6M'])
+  })
+
+  assert.equal(cached.balance, snapshot.balance)
+  assert.equal(cached.trend.range, '6M')
+  for (const key of ['hidden', 'filter', 'drawer', 'compared']) assert.ok(!Object.hasOwn(cached, key))
+  assert.deepEqual(calls.sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=6M'])
 
   const trace = logs.find(line => line.includes('[go-ssr] GET / '))
   assert.match(trace, /network=\S+ requests=2/)

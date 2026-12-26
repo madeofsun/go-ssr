@@ -1,16 +1,28 @@
 import type { RouteRecordName } from 'vue-router'
 import { renderPage as renderVue } from '@go-ssr/platform/server'
 import { app } from './app'
-import type { Portfolio } from '../src/core/portfolio.go'
+import { portfolioQueryOptions, type Portfolio } from '../src/core/portfolio.go'
 
 export const renderPage = async (initialState: Portfolio, setup?: Record<string, unknown>) => {
+  const { filter, compared, hidden, drawer, ...data } = initialState
+  const { page, selectedRange: range } = data
+  const { key } = portfolioQueryOptions({ page, range })
+  if (!key.every((segment): segment is string => typeof segment === 'string')) {
+    throw new Error('Invalid portfolio query key')
+  }
+
   const navigation = await app.navigate(
-    { name: initialState.page as RouteRecordName },
-    { stores: { portfolio: { model: initialState } } },
+    { name: page as RouteRecordName, query: { range } },
+    { stores: { portfolio: { model: initialState } }, queries: [{ key, data, ageMs: 0 }] },
   )
   if (navigation.failure) throw navigation.failure
 
-  return renderVue(navigation, { setup })
+  return renderVue(navigation, {
+    setup,
+    dehydrate({ stores }) {
+      stores.portfolio = { model: { compared, drawer, filter, hidden } }
+    },
+  })
 }
 
 export const render = async (initialState: Portfolio) => {

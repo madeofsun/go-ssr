@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/madeofsun/go-ssr/go-forks/colada"
 	platform "github.com/madeofsun/go-ssr/packages/platform/go"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 	"github.com/madeofsun/go-ssr/samples/dashboard/dist-go"
@@ -18,10 +19,10 @@ import (
 	"github.com/madeofsun/go-ssr/samples/dashboard/platform/render"
 )
 
-type loader func(context.Context, core.PortfolioQuery) (*core.Portfolio, error)
+type loader func(context.Context, core.PortfolioQuery) (*core.PortfolioSnapshot, error)
 
 // The benchmark and fixture tests provide an already loaded snapshot.
-// Live requests initialize Pinia exclusively in shared route middleware.
+// Live requests prefetch through the same query in shared middleware.
 func dashboard(load loader) (*http.ServeMux, error) {
 	return dashboardWithClient(load, nil)
 }
@@ -70,26 +71,29 @@ func dashboardWithClient(fixture loader, upstream *data.Client) (*http.ServeMux,
 		}
 
 		page.OnError = unavailable
+		params := core.PortfolioQuery{Page: route.Name, Range: period}
+		entry := colada.Ensure(page.Out.QueryCache(), core.PortfolioQueryOptions(&params))
 		if fixture != nil {
-			model, err := fixture(r.Context(), core.PortfolioQuery{Page: route.Name, Range: period})
+			model, err := fixture(r.Context(), params)
 			if err != nil || model == nil || len(model.Positions) == 0 {
 				unavailable(w, err)
 				return
 			}
-			stores.SeedPortfolioStore(&page.Out.Pinia, &stores.PortfolioStoreState{Model: model})
+			entry.Seed(model)
 		}
 
 		if !page.Navigate(upstream) {
 			return
 		}
 
-		state := stores.UsePortfolioStore(&page.Out.Pinia).State.Model
-		if state.Page != route.Name || state.SelectedRange != period ||
-			!validHoldings(state.Positions, state.Assets) {
+		snapshot, ok := entry.Get()
+		if !ok || snapshot == nil || snapshot.Page != route.Name || snapshot.SelectedRange != period ||
+			!validHoldings(snapshot.Positions, snapshot.Assets) {
 			unavailable(w, nil)
 			return
 		}
 
+		state := render.Model(snapshot)
 		state.Filter = filter
 		state.Hidden = query.Get("hidden") == "1"
 
@@ -103,6 +107,20 @@ func dashboardWithClient(fixture loader, upstream *data.Client) (*http.ServeMux,
 			state.Compared = symbols
 		}
 
+		stores.SeedPortfolioStore(&page.Out.Pinia, &stores.PortfolioStoreState{Model: state})
+		page.Dehydrate = func(public *platform.Hydration) {
+			// Benchmark fixtures have no service clock. Keep the Go and Vue
+			// response bytes stable regardless of how long each render takes.
+			if fixture != nil {
+				for i := range public.Queries {
+					public.Queries[i].AgeMs = 0
+				}
+			}
+
+			public.Stores["portfolio"] = map[string]any{"model": map[string]any{
+				"filter": state.Filter, "compared": state.Compared, "hidden": state.Hidden, "drawer": state.Drawer,
+			}}
+		}
 		page.Render(render.Page)
 	})
 }

@@ -56,9 +56,27 @@ demo uses memory history so its address stays at `/client`.
 
 The pages, rows, dialogs and composables read the same
 [Pinia store](../../samples/dashboard/src/stores/portfolio.go.ts).
-It owns the latest portfolio, page, filter, privacy setting and selected
-symbols. The table and CSV export share its `visible` getter. See
+It holds the current view, including simulated edits, the selected page,
+filter, privacy setting and selected symbols. The table and CSV export share its `visible` getter. See
 [Pinia stores](../vue/pinia.md) for how Go supplies the initial data.
+
+The dashboard registers the optional [Pinia Colada adapter](../data/queries.md#shared-pinia-colada-queries).
+[Middleware](../../samples/dashboard/src/middleware/portfolio.global.go.ts)
+prefetches `['portfolio', page, range]` for the first view. Go serializes the
+result once. The browser runs the guard again and reuses the query while
+it is fresh. A client-only start fills the same cache before mounting.
+
+[usePortfolio](../../samples/dashboard/src/composables/usePortfolio.client.ts)
+observes the displayed query. A page or range change requests fresh quotes,
+including on Back and Forward. Until that request succeeds the previous
+snapshot stays visible. A chart retry uses `['trend', range]` and updates
+only the chart. The query signal cancels the shared loader when a newer
+navigation replaces a pending request.
+
+The cache holds service data before local trades and watchlist edits.
+Filters, privacy settings, drawer state and selected symbols stay out of
+the cache. The Node reference renderer seeds the same key with the fixture.
+Other apps can use the platform without installing Pinia Colada.
 
 To follow a simulated purchase, start in
 [TradeForm.vue](../../samples/dashboard/src/components/dialogs/TradeForm.vue).

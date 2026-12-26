@@ -1,3 +1,4 @@
+import { defineQueryOptions } from '@pinia/colada'
 import { defineQuery } from '@go-ssr/runtime/data'
 import { Routine } from '@go-ssr/runtime/async'
 
@@ -73,6 +74,21 @@ export type Portfolio = {
   unread: boolean
 }
 
+export type PortfolioSnapshot = {
+  positions: Position[]
+  cash: number
+  balance: string
+  assets: Asset[]
+  trades: Trade[]
+  segments: Segment[]
+  donut: string
+  selectedRange: string
+  trend: Trend | null
+  ranges: string[]
+  page: string
+  unread: boolean
+}
+
 export type PortfolioQuery = {
   page: string
   range: string
@@ -124,39 +140,55 @@ export const loadPerformance = async (range: string): Promise<Trend | null> => {
   }
 }
 
-const snapshot = (summary: PortfolioSummary, params: PortfolioQuery, trend: Trend | null): Portfolio | null => {
+const snapshot = async (
+  summary: PortfolioSummary,
+  params: PortfolioQuery,
+  trend: Trend | null,
+): Promise<PortfolioSnapshot> => {
   if (
     summary.page !== params.page ||
     summary.positions.length === 0 ||
     summary.assets.length !== summary.positions.length
   ) {
-    return null
+    throw Error('Invalid portfolio snapshot')
   }
 
-  return { ...summary, selectedRange: params.range, trend, filter: 'All', compared: [], hidden: false, drawer: false }
+  return { ...summary, selectedRange: params.range, trend }
 }
 
-export const loadDashboard = async (params: PortfolioQuery): Promise<Portfolio | null> => {
+export const loadDashboard = async (params: PortfolioQuery): Promise<PortfolioSnapshot> => {
   if (params.page !== 'Overview') {
     const data = await requiredSummary(params.page)
-    return snapshot(data, params, null)
+    return await snapshot(data, params, null)
   }
 
   const { summary, chart } = await Routine.parallel({
     summary: async () => await requiredSummary(params.page),
     chart: async () => await loadPerformance(params.range),
   })
-  return snapshot(summary, params, chart)
+  return await snapshot(summary, params, chart)
 }
+
+export const portfolioQueryOptions = defineQueryOptions((params: PortfolioQuery) => ({
+  key: ['portfolio', params.page, params.range],
+  query: () => loadDashboard(params),
+  staleTime: 30000,
+}))
+
+export const trendQueryOptions = defineQueryOptions((range: string) => ({
+  key: ['trend', range],
+  query: () => loadPerformance(range),
+  staleTime: 30000,
+}))
 
 // Benchmark baseline. Reuse both queries, their deadlines and the same
 // snapshot logic so that only the scheduling changes on Overview.
-export const loadDashboardSequential = async (params: PortfolioQuery): Promise<Portfolio | null> => {
+export const loadDashboardSequential = async (params: PortfolioQuery): Promise<PortfolioSnapshot> => {
   const summary = await requiredSummary(params.page)
-  if (params.page !== 'Overview') return snapshot(summary, params, null)
+  if (params.page !== 'Overview') return await snapshot(summary, params, null)
 
   const chart = await loadPerformance(params.range)
-  return snapshot(summary, params, chart)
+  return await snapshot(summary, params, chart)
 }
 
 // WeeklyNote handles a rejected request at the component boundary.

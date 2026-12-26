@@ -20,7 +20,7 @@ import (
 	"github.com/madeofsun/go-ssr/samples/dashboard/platform/render"
 )
 
-type loader func(context.Context, *data.Client, *core.PortfolioQuery) (*core.Portfolio, error)
+type loader func(context.Context, *data.Client, *core.PortfolioQuery) (*core.PortfolioSnapshot, error)
 
 type delays struct{ summary, chart time.Duration }
 
@@ -66,7 +66,7 @@ func (p *probe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.api.ServeHTTP(w, r)
 }
 
-func overview(ctx context.Context, client *data.Client, load loader) (*core.Portfolio, error) {
+func overview(ctx context.Context, client *data.Client, load loader) (*core.PortfolioSnapshot, error) {
 	q := core.PortfolioQuery{Page: "Overview", Range: "6M"}
 	state, err := load(ctx, client, &q)
 	if err != nil {
@@ -98,7 +98,7 @@ func verify(api http.Handler) error {
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(sequential, parallel) || render.HTML(sequential) != render.HTML(parallel) {
+	if !reflect.DeepEqual(sequential, parallel) || render.HTML(render.Model(sequential)) != render.HTML(render.Model(parallel)) {
 		return errors.New("sequential and parallel dashboard results differ")
 	}
 	return nil

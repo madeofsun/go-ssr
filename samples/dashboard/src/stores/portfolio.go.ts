@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { loadDashboard, type Portfolio, type PortfolioQuery } from '../core/portfolio.go'
+import type { Portfolio } from '../core/portfolio.go'
 
 export const usePortfolioStore = defineStore('portfolio', () => {
   const model = ref<Portfolio>({
@@ -33,14 +33,6 @@ export const usePortfolioStore = defineStore('portfolio', () => {
     )
   })
 
-  const initialize = async (query: PortfolioQuery) => {
-    const next = await loadDashboard(query)
-    if (!next) return false
-
-    model.value = next
-    return true
-  }
-
   // Refreshes preserve choices made while the request was in flight.
   const applySnapshot = $clientOnly((data: Portfolio) => {
     const { page, filter, hidden, drawer, unread, compared } = model.value
@@ -65,7 +57,6 @@ export const usePortfolioStore = defineStore('portfolio', () => {
     heldCount,
     comparison,
     visible,
-    initialize,
     applySnapshot,
     visit,
     pruneComparisons,

@@ -20,10 +20,10 @@ func TestMeasurementWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Four loads start before the cutoff. The last finishes at 100 ms.
 		latencies := []time.Duration{10, 20, 30, 40}
-		load := func(_ context.Context, _ *data.Client, q *core.PortfolioQuery) (*core.Portfolio, error) {
+		load := func(_ context.Context, _ *data.Client, q *core.PortfolioQuery) (*core.PortfolioSnapshot, error) {
 			time.Sleep(latencies[0] * time.Millisecond)
 			latencies = latencies[1:]
-			return &core.Portfolio{Page: q.Page, SelectedRange: q.Range, Trend: &core.Trend{Range: q.Range}}, nil
+			return &core.PortfolioSnapshot{Page: q.Page, SelectedRange: q.Range, Trend: &core.Trend{Range: q.Range}}, nil
 		}
 
 		r, err := window(nil, load, 1, 80*time.Millisecond)
@@ -72,14 +72,14 @@ func TestDashboardComparison(t *testing.T) {
 		t.Fatalf("accepted partial dashboard: %v", err)
 	}
 
-	cached := func(_ context.Context, _ *data.Client, q *core.PortfolioQuery) (*core.Portfolio, error) {
-		return &core.Portfolio{Page: q.Page, SelectedRange: q.Range, Trend: &core.Trend{Range: q.Range}}, nil
+	cached := func(_ context.Context, _ *data.Client, q *core.PortfolioQuery) (*core.PortfolioSnapshot, error) {
+		return &core.PortfolioSnapshot{Page: q.Page, SelectedRange: q.Range, Trend: &core.Trend{Range: q.Range}}, nil
 	}
 	if _, err := measure(h, delays{}, cached, 1, 0, time.Millisecond); err == nil || !strings.Contains(err.Error(), "0 summaries") {
 		t.Fatalf("accepted missing requests: %v", err)
 	}
 
-	failed := func(context.Context, *data.Client, *core.PortfolioQuery) (*core.Portfolio, error) {
+	failed := func(context.Context, *data.Client, *core.PortfolioQuery) (*core.PortfolioSnapshot, error) {
 		return nil, context.DeadlineExceeded
 	}
 	if _, err := window(nil, failed, 2, time.Second); !errors.Is(err, context.DeadlineExceeded) {

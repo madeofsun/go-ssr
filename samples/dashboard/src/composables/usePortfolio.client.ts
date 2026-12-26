@@ -1,24 +1,25 @@
-import { onScopeDispose, type Ref } from 'vue'
-import { Routine, type RoutineController } from '@go-ssr/runtime/async'
-import {
-  loadDashboard,
-  loadPerformance,
-  type Portfolio,
-  type PortfolioQuery,
-  type Position,
-} from '../core/portfolio.go'
+import { onScopeDispose, shallowRef, type Ref } from 'vue'
+import { useQuery, useQueryCache, type UseQueryEntry } from '@pinia/colada'
+import { useRouter } from 'vue-router'
+import { portfolioQueryOptions, trendQueryOptions, type PortfolioQuery, type Position } from '../core/portfolio.go'
+import { selectedRange } from './useNavigation.client'
 import { usePortfolioStore } from '../stores/portfolio.go'
 import { createPortfolioEdits, type Order } from '../core/portfolio.client'
 
 export const usePortfolio = (status: Ref<string>) => {
   const portfolio = usePortfolioStore()
   const edits = createPortfolioEdits()
-  let snapshot = { ...portfolio.model }
-  let pending: RoutineController | undefined
-  onScopeDispose(() => pending?.cancel())
+  const cache = useQueryCache()
+  const route = useRouter().currentRoute.value
+  const displayed = shallowRef({ page: String(route.name), range: selectedRange(route.query) })
+  const { data } = useQuery(() => ({ ...portfolioQueryOptions(displayed.value), enabled: false }))
+  if (!data.value) throw new Error('Missing prefetched portfolio')
+
+  // Only view choices travel through Pinia. Rebuild the editable copy once.
+  portfolio.model = { ...portfolio.model, ...data.value }
 
   const applyEdits = () => {
-    portfolio.applySnapshot(edits.apply(snapshot))
+    if (data.value) portfolio.applySnapshot(edits.apply({ ...portfolio.model, ...data.value }))
   }
 
   const record = (order: Order) => {
@@ -31,38 +32,45 @@ export const usePortfolio = (status: Ref<string>) => {
     applyEdits()
   }
 
-  // A new navigation supersedes both a previous navigation and a chart retry.
-  const refresh = async (kind: 'chart' | 'loading', load: (ctx: RoutineController) => Promise<Portfolio | null>) => {
-    pending?.cancel()
-    const ctx = Routine.createContext()
-    pending = ctx
+  let cancelPending: (() => void) | undefined
+  onScopeDispose(() => {
+    cancelPending?.()
+    cancelPending = undefined
+  })
+
+  const refresh = async <T>(kind: 'chart' | 'loading', entry: UseQueryEntry<T>, apply: (value: T) => void) => {
+    cancelPending?.()
+    const cancel = () => cache.cancel(entry)
+    cancelPending = cancel
     status.value = kind
 
-    let next: Portfolio | null
-    try {
-      next = await load(ctx)
-    } catch {
-      next = null
+    // Navigation and explicit retries always request fresh service data.
+    const result = await cache.fetch(entry).catch(() => undefined)
+    if (cancelPending !== cancel) return
+    cancelPending = undefined
+    if (result?.status !== 'success') {
+      status.value = 'failed'
+      return
     }
 
-    if (ctx.cancelled) return
-    pending = undefined
-    status.value = next ? '' : 'failed'
-    if (!next) return
-
-    snapshot = next
+    status.value = ''
+    apply(result.data)
     applyEdits()
   }
 
   const reload = (query: PortfolioQuery) => {
-    return refresh('loading', ctx => Routine.run(ctx, loadDashboard, query))
+    return refresh('loading', cache.ensure(portfolioQueryOptions(query)), () => {
+      displayed.value = query
+    })
   }
 
   const retryChart = () => {
-    if (status.value) return
-    return refresh('chart', async ctx => {
-      const trend = await Routine.run(ctx, loadPerformance, snapshot.selectedRange)
-      return { ...snapshot, trend }
+    if (status.value || !data.value) return
+    const snapshot = data.value
+    const range = snapshot.selectedRange
+    const chart = cache.ensure(trendQueryOptions(range))
+    return refresh('chart', chart, trend => {
+      cache.setQueryData(portfolioQueryOptions(displayed.value).key, { ...snapshot, trend })
     })
   }
 

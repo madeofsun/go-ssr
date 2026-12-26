@@ -5,12 +5,11 @@ package vueApp
 
 import (
 	"context"
-	"github.com/madeofsun/go-ssr/go-forks/pinia"
+	"github.com/madeofsun/go-ssr/go-forks/colada"
 	"github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
-	view2 "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
-	view1 "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/stores"
+	view1 "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
 )
 
 func MiddlewarePortfolioGlobal(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {
@@ -20,26 +19,26 @@ func MiddlewarePortfolioGlobal(ctx context.Context, client *data.Client, to, fro
 	if from != nil {
 		return router.Allow(true), nil
 	}
-	store0 := view1.UsePortfolioStore(router.AppFrom(ctx).Pinia)
-	if len(store0.State.Model.Positions) > 0 {
-		return router.Allow(true), nil
-	}
-	local1 := ssr.Coalesce(to.Query.Get("range"), func() string { return "6M" })
-	if _, err := view1.InitializePortfolioStore(ctx, client, router.AppFrom(ctx).Pinia, func() *view2.PortfolioQuery {
-		var result view2.PortfolioQuery
+	local0 := ssr.Coalesce(to.Query.Get("range"), func() string { return "6M" })
+	query1 := view1.PortfolioQueryOptions(func() *view1.PortfolioQuery {
+		var result view1.PortfolioQuery
 		result.Page = to.Name
 		result.Range = func() string {
-			if local1 == "" {
+			if local0 == "" {
 				return "6M"
 			}
-			return local1
+			return local0
 		}()
 		return &result
-	}()); err != nil {
-		if err == pinia.ErrRejected {
-			return router.Allow(false), nil
-		}
+	}())
+	_ = query1
+	value2, err := colada.Ensure(router.AppFrom(ctx).Queries, query1).Refresh(ctx, client)
+	if err != nil {
 		return nil, err
 	}
-	return nil, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	_ = value2
+	return router.Allow(true), nil
 }

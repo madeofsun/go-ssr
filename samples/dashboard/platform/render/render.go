@@ -15,6 +15,16 @@ func Page(out *ssr.Buffer) {
 	vueApp.RenderApp(out)
 }
 
+// Model adds the dashboard's mutable view choices to an immutable query result.
+func Model(snapshot *core.PortfolioSnapshot) *core.Portfolio {
+	return &core.Portfolio{
+		Positions: snapshot.Positions, Cash: snapshot.Cash, Balance: snapshot.Balance, Assets: snapshot.Assets,
+		Trades: snapshot.Trades, Segments: snapshot.Segments, Donut: snapshot.Donut, SelectedRange: snapshot.SelectedRange,
+		Trend: snapshot.Trend, Ranges: snapshot.Ranges, Page: snapshot.Page, Unread: snapshot.Unread,
+		Filter: "All", Compared: []string{},
+	}
+}
+
 // HTML is for the in-memory Overview benchmark, which has no async children.
 func HTML(state *core.Portfolio) string {
 	out := ssr.Buffer{Route: vueApp.MatchRoute("/")}

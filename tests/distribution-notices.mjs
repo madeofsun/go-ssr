@@ -30,6 +30,7 @@ for (const app of ['dashboard', 'playground']) {
   ]
   if (app === 'dashboard') {
     files.push(
+      'node_modules/@pinia/colada/LICENSE',
       'node_modules/vuetify/LICENSE.md',
       'node_modules/lucide-static/LICENSE',
       'node_modules/@fontsource-variable/inter/LICENSE',

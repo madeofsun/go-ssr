@@ -24,6 +24,7 @@ To try the toolkit in a working project, [run a sample](samples/running.md).
 
 ## Data
 
+- [Shared Pinia Colada queries](data/queries.md#shared-pinia-colada-queries) cover prefetching, hydration and refreshes.
 - [Typed HTTP queries](data/queries.md) explain how the Go server and Vue client share an API contract.
 - [Async loaders](data/loaders.md) cover [parallel requests](data/loaders.md#parallel-loaders), [deadlines](data/loaders.md#deadlines-and-delays) and [error recovery](data/loaders.md#recovering-from-loader-errors).
 

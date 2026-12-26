@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { renderPage } from '../../samples/dashboard/dist/server/entry-server.js'
-import { stateScripts } from '@go-ssr/platform/server'
 import { benchmark, env } from './http.mjs'
 
 const template = readFileSync('samples/dashboard/dist/client/index.html', 'utf8')
@@ -35,9 +34,10 @@ try {
   for (const { path, label } of pages) {
     const response = await fetch(origin + path, { redirect: 'error' })
     assert.equal(response.status, 200)
-    const {
-      portfolio: { model },
-    } = JSON.parse((await response.text()).match(/id="pinia-state">(.+?)<\/script>/)[1])
+    const html = await response.text()
+    const stores = JSON.parse(html.match(/id="pinia-state">(.+?)<\/script>/)[1])
+    const [query] = JSON.parse(html.match(/id="colada-state">(.+?)<\/script>/)[1])
+    const model = { ...query.data, ...stores.portfolio.model }
     assert.deepEqual(model, { ...fixture, page: label, trend: label === 'Overview' ? fixture.trend : null })
 
     snapshots.set(path, model)
@@ -47,9 +47,11 @@ try {
     const initial = snapshots.get(req.url)
     if (!initial) return res.writeHead(404).end()
     const state = { ...initial }
-    const { html, stores } = await renderPage(state)
+    const { html, queries, stateScripts } = await renderPage(state)
+    // Match Go's fixed-age benchmark fixture.
+    for (const entry of queries) entry.ageMs = 0
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end(head + stateScripts(stores) + mount + html + tail)
+    res.end(head + stateScripts() + mount + html + tail)
   })
   node.listen(0, '127.0.0.1')
   await once(node, 'listening')

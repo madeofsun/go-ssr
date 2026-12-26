@@ -25,14 +25,14 @@ func TestIsolatedDashboardRequests(t *testing.T) {
 	}
 
 	var demo struct {
-		State  core.Portfolio
+		State  core.PortfolioSnapshot
 		Trends map[string]*core.Trend
 	}
 	if err := json.Unmarshal(raw, &demo); err != nil {
 		t.Fatal(err)
 	}
 
-	handler, err := dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.Portfolio, error) {
+	handler, err := dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.PortfolioSnapshot, error) {
 		state := demo.State
 		state.Trend = demo.Trends[q.Range]
 		state.SelectedRange = q.Range
@@ -176,11 +176,11 @@ func TestServiceErrors(t *testing.T) {
 	} {
 		ctx, cancel := context.WithCancel(context.Background())
 		req := httptest.NewRequest("GET", "/", nil).WithContext(ctx)
-		h, err := dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.Portfolio, error) {
+		h, err := dashboard(func(ctx context.Context, q core.PortfolioQuery) (*core.PortfolioSnapshot, error) {
 			if ctx != req.Context() {
 				t.Fatal("lost request context")
 			}
-			return &core.Portfolio{}, tc.err
+			return &core.PortfolioSnapshot{}, tc.err
 		})
 		if err != nil {
 			t.Fatal(err)

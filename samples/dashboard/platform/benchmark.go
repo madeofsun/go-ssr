@@ -22,12 +22,12 @@ func main() {
 		log.Fatal(err)
 	}
 
-	var fixture struct{ State core.Portfolio }
+	var fixture struct{ State core.PortfolioSnapshot }
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		log.Fatal(err)
 	}
 
-	handler, err := dashboard(func(_ context.Context, query core.PortfolioQuery) (*core.Portfolio, error) {
+	handler, err := dashboard(func(_ context.Context, query core.PortfolioQuery) (*core.PortfolioSnapshot, error) {
 		state := fixture.State
 		state.Page = query.Page
 		if query.Page != "Overview" {

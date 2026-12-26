@@ -55,10 +55,15 @@ after(async () => {
 
 const checkHTML = async html => {
   const stores = JSON.parse(html.match(/id="pinia-state">(.+?)<\/script>/)[1])
-  const {
-    portfolio: { model: state },
-  } = stores
-
+  const queries = JSON.parse(html.match(/id="colada-state">(.+?)<\/script>/)[1])
+  assert.equal(queries.length, 1)
+  const [{ key, data, ageMs }] = queries
+  assert.deepEqual(key, ['portfolio', data.page, data.selectedRange])
+  assert.ok(Number.isInteger(ageMs) && ageMs >= 0)
+  const view = stores.portfolio.model
+  assert.deepEqual(Object.keys(view).sort(), ['compared', 'drawer', 'filter', 'hidden'])
+  for (const name of Object.keys(view)) assert.ok(!Object.hasOwn(data, name))
+  const state = { ...data, ...view }
   assert.deepEqual(Object.keys(stores.portfolio), ['model'])
   assert.deepEqual(Object.keys(stores), ['portfolio'])
   assert.doesNotMatch(html, /id="portfolio"/)
@@ -68,8 +73,17 @@ const checkHTML = async html => {
   }
 
   const setup = JSON.parse(html.match(/id="setup-data">(.+?)<\/script>/)?.[1] ?? '{}')
-  const { html: expected, teleports, stores: reference } = await renderPage(state, setup)
+  const { html: expected, teleports, stores: reference, stateScripts } = await renderPage(state, setup)
   assert.deepEqual(JSON.parse(JSON.stringify(reference)), stores)
+  for (const document of [html, stateScripts()]) {
+    const entries = JSON.parse(document.match(/id="colada-state">(.+?)<\/script>/)[1])
+    assert.deepEqual(
+      entries.map(({ key, data }) => ({ key, data })),
+      [{ key, data }],
+    )
+    assert.doesNotMatch(document, /pinia-initialized|_pc_query|_pc_mutation/)
+    assert.equal(document.split('"positions":').length, 2)
+  }
 
   const [actual, destination] = html
     .split('<div id="app">')[1]

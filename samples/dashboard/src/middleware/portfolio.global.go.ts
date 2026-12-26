@@ -1,12 +1,14 @@
+import { useQueryCache } from '@pinia/colada'
 import { defineRouteMiddleware } from '@go-ssr/runtime/router'
-import { usePortfolioStore } from '../stores/portfolio.go'
+import { portfolioQueryOptions } from '../core/portfolio.go'
 
 export default defineRouteMiddleware(async (to, from) => {
-  // Later navigations refresh in place, preserving local trades and selections.
+  // After mount the view keeps the last snapshot visible during navigation.
   if (from !== undefined) return true
-  const portfolio = usePortfolioStore()
-  if (portfolio.model.positions.length > 0) return true
 
+  const cache = useQueryCache()
   const range = to.query.range ?? '6M'
-  return await portfolio.initialize({ page: to.name, range: range === '' ? '6M' : range })
+  const query = portfolioQueryOptions({ page: to.name, range: range === '' ? '6M' : range })
+  await cache.refresh(cache.ensure(query))
+  return true
 })
