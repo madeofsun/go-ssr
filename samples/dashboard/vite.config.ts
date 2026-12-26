@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig, mergeConfig } from 'vite'
 import { createVuetify } from 'vuetify'
-import { vueGo } from '@go-ssr/platform/vite'
+import { vueGo } from '@go-ssr/platform-vue/vite'
 
 const vuetifyCSS = fileURLToPath(import.meta.resolve('vuetify/dist/vuetify.min.css'))
 
@@ -49,7 +49,7 @@ export default mergeConfig(
       'Vuetify APCA': new URL('./licenses/APCA.txt', import.meta.url),
     },
     watch: [
-      '../../packages/platform/go',
+      '../../packages/platform-vue/go',
       '../../packages/runtime/go',
       '../../go-forks',
       '../portfolio-service/platform/api',

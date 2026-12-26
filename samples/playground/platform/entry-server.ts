@@ -1,4 +1,4 @@
-import { renderPage as renderVue } from '@go-ssr/platform/server'
+import { renderPage as renderVue } from '@go-ssr/platform-vue/server'
 import { app } from './app'
 import type { Book, ReadingList } from '../src/core/reading.go'
 

@@ -10,7 +10,7 @@ import (
 	"os"
 	"time"
 
-	platform "github.com/madeofsun/go-ssr/packages/platform/go"
+	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 	"github.com/madeofsun/go-ssr/samples/portfolio-service/platform/api"
 )
 

@@ -1,6 +1,6 @@
 import { routes } from 'vue-router/auto-routes'
-import { defineApp } from '@go-ssr/platform'
-import { colada } from '@go-ssr/platform/colada'
+import { defineApp } from '@go-ssr/platform-vue'
+import { colada } from '@go-ssr/platform-vue/colada'
 import type { Middleware } from '@go-ssr/runtime/router'
 import { createVuetify } from 'vuetify'
 import App from '../src/App.go.vue'

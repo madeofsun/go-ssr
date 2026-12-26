@@ -71,7 +71,7 @@ function before the first use of that store.
 
 After a successful render, `out.Pinia.State()` includes the public state
 of the stores actually used. Go serializes it once into the `pinia-state`
-script. [Browser startup](../../packages/platform/src/index.ts) restores
+script. [Browser startup](../../packages/platform-vue/src/index.ts) restores
 `pinia.state.value` before middleware, following
 [Pinia's SSR hydration guidance](https://pinia.vuejs.org/ssr/#state-hydration).
 Keep secrets out of the state types.

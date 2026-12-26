@@ -12,7 +12,7 @@
     "check:generated": "tsc -b ../../packages && node platform/generate.mjs --check"
   },
   "dependencies": {
-    "@go-ssr/platform": "workspace:*",
+    "@go-ssr/platform-vue": "workspace:*",
     "@go-ssr/runtime": "workspace:*",
     "pinia": "4.1.1",
     "sirv": "^3.0.2",

@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/madeofsun/go-ssr/internal/notices"
-	platform "github.com/madeofsun/go-ssr/packages/platform/go"
+	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	"github.com/madeofsun/go-ssr/samples/playground/dist-go"
 	core "github.com/madeofsun/go-ssr/samples/playground/dist-go/core"

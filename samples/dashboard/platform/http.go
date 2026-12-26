@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/madeofsun/go-ssr/go-forks/colada"
-	platform "github.com/madeofsun/go-ssr/packages/platform/go"
+	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 	"github.com/madeofsun/go-ssr/samples/dashboard/dist-go"
 	core "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"

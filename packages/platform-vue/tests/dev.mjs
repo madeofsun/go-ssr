@@ -16,7 +16,7 @@ export const devServer = async (t, app, extra = []) => {
     'go.sum',
     'go-forks',
     'internal/notices',
-    'packages/platform/go',
+    'packages/platform-vue/go',
     'packages/runtime/go',
     ...extra,
   ]

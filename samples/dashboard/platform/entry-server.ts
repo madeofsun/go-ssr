@@ -1,5 +1,5 @@
 import type { RouteRecordName } from 'vue-router'
-import { renderPage as renderVue } from '@go-ssr/platform/server'
+import { renderPage as renderVue } from '@go-ssr/platform-vue/server'
 import { app } from './app'
 import { portfolioQueryOptions, type Portfolio } from '../src/core/portfolio.go'
 

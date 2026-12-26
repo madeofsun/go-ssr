@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { devServer } from '../../../packages/platform/tests/dev.mjs'
+import { devServer } from '../../../packages/platform-vue/tests/dev.mjs'
 
 test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, async t => {
   const { origin, get, root, temp, logs, browser, page, mounted, issues } = await devServer(t, 'playground', [
@@ -92,7 +92,7 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
 
   // All shared Go roots live outside the Vite app directory.
   for (const file of [
-    'packages/platform/go/page.go',
+    'packages/platform-vue/go/page.go',
     'packages/runtime/go/ssr/html.go',
     'go-forks/vue-router/router.go',
   ]) {

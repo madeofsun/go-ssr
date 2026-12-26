@@ -50,7 +50,7 @@ run in the browser. Edits reset on reload. Hiding balances only masks the UI.
 [App.go.vue](../../samples/dashboard/src/App.go.vue) keeps the navigation rail and dialogs
 mounted while `RouterView` switches among the [four pages](../../samples/dashboard/src/pages).
 Their `definePage` names are the page values accepted by the portfolio service.
-The [Go matcher](../../samples/dashboard/dist-go/router.go) and [Vue Router](../../packages/platform/src/index.ts)
+The [Go matcher](../../samples/dashboard/dist-go/router.go) and [Vue Router](../../packages/platform-vue/src/index.ts)
 use the same files. The browser uses web history for deep links. The standalone
 demo uses memory history so its address stays at `/client`.
 

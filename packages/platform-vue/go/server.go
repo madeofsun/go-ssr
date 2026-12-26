@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/madeofsun/go-ssr/packages/platform/go/assets"
+	"github.com/madeofsun/go-ssr/packages/platform-vue/go/assets"
 )
 
 // Client uses either the embedded production build or Vite's transformed

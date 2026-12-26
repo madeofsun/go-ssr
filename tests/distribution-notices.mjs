@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 const read = file => readFileSync(file, 'utf8')
 const project = read('LICENSE')
-for (const pkg of ['compiler', 'compiler-vue', 'runtime', 'platform']) {
+for (const pkg of ['compiler', 'compiler-vue', 'runtime', 'platform-vue']) {
   assert.equal(read(`packages/${pkg}/LICENSE`), project, pkg)
 }
 

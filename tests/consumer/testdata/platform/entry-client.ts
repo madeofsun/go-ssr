@@ -1,4 +1,4 @@
-import { defineApp } from '@go-ssr/platform'
+import { defineApp } from '@go-ssr/platform-vue'
 import type { Middleware } from '@go-ssr/runtime/router'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'

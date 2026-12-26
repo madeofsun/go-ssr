@@ -11,7 +11,7 @@
       "path": "./compiler-vue"
     },
     {
-      "path": "./platform"
+      "path": "./platform-vue"
     }
   ]
 }

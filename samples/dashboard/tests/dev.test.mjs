@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import test from 'node:test'
-import { devServer } from '../../../packages/platform/tests/dev.mjs'
+import { devServer } from '../../../packages/platform-vue/tests/dev.mjs'
 import { initial, cash, history } from '../../portfolio-service/src/fixture.mjs'
 import { portfolio } from '../src/utils/portfolioView.ts'
 

@@ -830,7 +830,7 @@ for (const side of ['server', 'client']) {
       side,
       {
         [`entry-${side}.ts`]: `import {createPinia} from 'pinia'
-   import {colada} from '@go-ssr/platform/colada'
+   import {colada} from '@go-ssr/platform-vue/colada'
    import {Routine} from '@go-ssr/runtime/async'
    import rule from './middleware/load.go'
    const pinia=createPinia()

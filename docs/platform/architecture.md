@@ -25,7 +25,7 @@ the workspace [go.mod](../../go.mod).
 
 | Library | TypeScript | Go |
 | --- | --- | --- |
-| Platform | [Vite, app startup and Node SSR](../../packages/platform/src) | [HTTP, assets, page rendering and traces](../../packages/platform/go) |
+| Platform | [Vite, app startup and Node SSR](../../packages/platform-vue/src) | [HTTP, assets, page rendering and traces](../../packages/platform-vue/go) |
 | Runtime | [Browser and Node helpers](../../packages/runtime/src) | [SSR](../../packages/runtime/go/ssr), [data](../../packages/runtime/go/data) and [concurrency](../../packages/runtime/go/routine) |
 | Compiler | [Shared compiler](../../packages/compiler/src) and [Vue compiler](../../packages/compiler-vue/src) | [Go source linker](../../packages/compiler/go/gofiles) |
 
@@ -35,8 +35,8 @@ used by the generated code. The browser uses the upstream npm packages.
 
 ## Example projects
 
-The [dashboard and playground](../../samples) demonstrate how to use `@go-ssr/platform` and
-`github.com/madeofsun/go-ssr/packages/platform/go`. Each app keeps its business logic in
+The [dashboard and playground](../../samples) demonstrate how to use `@go-ssr/platform-vue` and
+`github.com/madeofsun/go-ssr/packages/platform-vue/go`. Each app keeps its business logic in
 `src/` and wires it to these libraries in `platform/`.
 Keep tooling configuration (`package.json`, `tsconfig.json` and `vite.config.ts`)
 at the project root so tools can discover it automatically.
@@ -49,11 +49,11 @@ at the project root so tools can discover it automatically.
 
 ## From request to hydration
 
-The [Vite configuration](../../packages/platform/src/vite.ts) and [generator](../../packages/platform/src/generate.ts)
+The [Vite configuration](../../packages/platform-vue/src/vite.ts) and [generator](../../packages/platform-vue/src/generate.ts)
 share one route scanner. Each app registers its root component, routes, global
-middleware and optional Vue plugins with [`defineApp`](../../packages/platform/src/index.ts).
+middleware and optional Vue plugins with [`defineApp`](../../packages/platform-vue/src/index.ts).
 The browser restores Pinia and async setup data before mounting. The
-[Node reference renderer](../../packages/platform/src/server.ts) uses the same
+[Node reference renderer](../../packages/platform-vue/src/server.ts) uses the same
 navigation and stores for middleware and rendering.
 Use the `stateScripts` function returned by `renderPage` to include
 public Pinia state, successful query data and async setup values.
@@ -61,8 +61,8 @@ The browser restores the query cache before running middleware again.
 [Shared queries](../data/queries.md#shared-pinia-colada-queries) use a separate
 cache for each Go request or Node render.
 
-In Go, [`platform.New`](../../packages/platform/go/server.go) loads the embedded client or
-Vite's development shell and returns an HTTP mux. Each [page](../../packages/platform/go/page.go)
+In Go, [`platform.New`](../../packages/platform-vue/go/server.go) loads the embedded client or
+Vite's development shell and returns an HTTP mux. Each [page](../../packages/platform-vue/go/page.go)
 owns a fresh SSR buffer. The app can validate input and seed stores between
 `Match` and `Navigate`, then pass its generated renderer to `Render`.
 An expired request deadline during navigation or rendering calls
@@ -71,7 +71,7 @@ returns HTTP 504. Client cancellation ends the request quietly. Both paths
 discard buffered HTML and state.
 
 Put `<!--app-state-->` before `<!--app-html-->` in `index.html`.
-The [shell](../../packages/platform/go/shell.go) fills these markers with escaped JSON scripts
+The [shell](../../packages/platform-vue/go/shell.go) fills these markers with escaped JSON scripts
 and rendered HTML. Place optional Teleport markers such as
 `<!--teleport:#comparison-status-->` inside their destination elements after
 the app root. See the [dashboard shell](../../samples/dashboard/index.html).

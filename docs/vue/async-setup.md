@@ -36,10 +36,10 @@ fields needed in the browser. Supported values are JSON scalars, named records,
 arrays and nullable records. Keep private intermediate requests inside a
 loader. A setup result cannot be `undefined` or an unnamed object spread.
 
-- The [Go platform](../../packages/platform/go/page.go) calls `SetRequest(ctx, client)`
+- The [Go platform](../../packages/platform-vue/go/page.go) calls `SetRequest(ctx, client)`
   and checks `Err()` before publishing a render. It encodes `SetupData()`
   with `encoding/json` in a separate JSON script.
-- The [browser platform](../../packages/platform/src/index.ts) calls
+- The [browser platform](../../packages/platform-vue/src/index.ts) calls
   `provideSetup(app, initial)` from `@go-ssr/runtime/setup` before mounting.
   An async instance claims its own values once. A later mount runs the JS
   loader. Unmounting cancels its request automatically. The runtime handles

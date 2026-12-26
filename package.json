@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build:packages": "tsc -b packages",
-    "pack:packages": "mkdir -p dist/packages && npm pack --pack-destination dist/packages ./packages/compiler ./packages/compiler-vue ./packages/runtime ./packages/platform",
+    "pack:packages": "mkdir -p dist/packages && npm pack --pack-destination dist/packages ./packages/compiler ./packages/compiler-vue ./packages/runtime ./packages/platform-vue",
     "dev:packages": "tsc -b packages --watch",
     "dev:registry": "node scripts/local-registry.mjs",
     "prepare": "tsc -b packages",
@@ -26,7 +26,7 @@
     "test:parity": "tsc -b packages && node --test packages/compiler-vue/tests/ssr-parity.test.ts",
     "test:go": "go test ./...",
     "test:consumer": "node --test tests/consumer/install.test.mjs",
-    "test:dev": "tsc -b packages && go test ./packages/platform/go && node --test samples/*/tests/dev.test.mjs",
+    "test:dev": "tsc -b packages && go test ./packages/platform-vue/go && node --test samples/*/tests/dev.test.mjs",
     "dev:playground": "npm run build:packages && npm --prefix samples/playground run dev --",
     "typecheck:playground": "npm --prefix samples/playground run typecheck",
     "generate:playground": "npm --prefix samples/playground run generate",
@@ -55,7 +55,7 @@
     "preview:portfolio": "./dist/portfolio-service"
   },
   "devDependencies": {
-    "@go-ssr/platform": "workspace:*",
+    "@go-ssr/platform-vue": "workspace:*",
     "@go-ssr/runtime": "workspace:*",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",

@@ -106,11 +106,11 @@ with the [Go module](go.mod).
 
 | Tool | Purpose |
 | --- | --- |
-| [`@go-ssr/platform`](packages/platform) | Connect Vite, code generation and Vue app startup. |
+| [`@go-ssr/platform-vue`](packages/platform-vue) | Connect Vite, code generation and Vue app startup. |
 | [`@go-ssr/runtime`](packages/runtime) | Share typed queries, navigation rules and async setup between server and browser. |
 | [`@go-ssr/compiler-vue`](packages/compiler-vue) | Compile Vue components, pages and Pinia stores into Go. |
 | [`@go-ssr/compiler`](packages/compiler) | Compile shared TypeScript modules independently of Vue. |
-| [Go HTTP platform](packages/platform/go) and [Go runtime](packages/runtime/go) | Serve pages with `net/http`, run loaders and render HTML. |
+| [Go HTTP platform](packages/platform-vue/go) and [Go runtime](packages/runtime/go) | Serve pages with `net/http`, run loaders and render HTML. |
 
 [Vue integration](docs/vue/README.md) · [Roadmap](ROADMAP.md)
 

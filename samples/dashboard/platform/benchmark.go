@@ -9,7 +9,7 @@ import (
 	"log"
 	"os"
 
-	platform "github.com/madeofsun/go-ssr/packages/platform/go"
+	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 	core "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
 )
 

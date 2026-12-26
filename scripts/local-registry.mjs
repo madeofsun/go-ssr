@@ -10,7 +10,7 @@ import { join } from 'node:path'
 const packLibraries = () => {
   const directory = mkdtempSync(join(tmpdir(), 'go-ssr-pack-'))
   try {
-    const packages = ['compiler', 'compiler-vue', 'runtime', 'platform']
+    const packages = ['compiler', 'compiler-vue', 'runtime', 'platform-vue']
     const result = execFileSync(
       'npm',
       ['pack', '--silent', '--json', '--pack-destination', directory, ...packages.map(pkg => './packages/' + pkg)],

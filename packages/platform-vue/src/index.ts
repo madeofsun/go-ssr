@@ -121,7 +121,7 @@ export const defineApp = ({ root, routes, middleware, install, colada }: Applica
   const mount = async (options: MountOptions = {}) => {
     const stores = readState<Stores>('pinia-state')
     const queries = readState<QuerySnapshot[]>('colada-state')
-    if (queries && !colada) throw new Error('Register @go-ssr/platform/colada before hydrating queries')
+    if (queries && !colada) throw new Error('Register @go-ssr/platform-vue/colada before hydrating queries')
     const { initialRoute, props } = options
     const navigation = initialRoute
       ? await navigate(initialRoute, { stores, queries })

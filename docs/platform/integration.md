@@ -3,7 +3,7 @@
 [go-ssr](../../README.md) / [Documentation](../README.md) / [Platform](../README.md#platform)
 
 Use the npm packages to build your Vue frontend and generate Go source.
-Import the [Go platform](../../packages/platform/go) and [runtime](../../packages/runtime/go)
+Import the [Go platform](../../packages/platform-vue/go) and [runtime](../../packages/runtime/go)
 in your server to render pages and serve the client bundle.
 
 This guide links to the [dashboard example](../../samples/dashboard) for working
@@ -20,9 +20,9 @@ The four npm libraries share a version. The corresponding Go module is
 install the matching versions in an application with its own `go.mod`.
 
 ```sh
-npm install @go-ssr/platform@0.1.0 @go-ssr/runtime@0.1.0 vue@3.5.48 vue-router@5.7.6 pinia@4.1.1
+npm install @go-ssr/platform-vue@0.1.0 @go-ssr/runtime@0.1.0 vue@3.5.48 vue-router@5.7.6 pinia@4.1.1
 npm install -D vite@8.4.5
-go get github.com/madeofsun/go-ssr/packages/platform/go@v0.1.0
+go get github.com/madeofsun/go-ssr/packages/platform-vue/go@v0.1.0
 ```
 
 ## Local packages
@@ -72,7 +72,7 @@ and middleware, then follows static component imports from `src/App.go.vue`
 and every page, including imports inside child components.
 
 ```js
-import { generate } from '@go-ssr/platform/generate'
+import { generate } from '@go-ssr/platform-vue/generate'
 
 await generate({
   root: new URL('../', import.meta.url),
@@ -92,7 +92,7 @@ The optional `components` map still accepts extra entry points by name and path.
 Run `node platform/generate.mjs` from the app directory. Pass `--check` to verify
 the output without rewriting it.
 
-`@go-ssr/platform` brings in both compilers. Its `generate` helper infers the
+`@go-ssr/platform-vue` brings in both compilers. Its `generate` helper infers the
 import path of `dist-go` from the enclosing module and the application's directory.
 Use `importPath` to override that destination. The separate `runtimeModule`
 option changes the source of the Go runtime and Go ports for a fork that has
@@ -122,7 +122,7 @@ Regenerate the Go files instead of editing them by hand.
 The minimal Vite config uses the app directory as its root.
 
 ```ts
-import { vueGo } from '@go-ssr/platform/vite'
+import { vueGo } from '@go-ssr/platform-vue/vite'
 
 export default vueGo({ root: new URL('./', import.meta.url) })
 ```
@@ -155,11 +155,11 @@ The preset writes `dist/client/index.html`, the browser assets and the required
 `icon.svg` in `public/assets/` and reference it as `/assets/icon.svg`.
 The embedded server serves static files under `/assets/` only.
 
-The [asset plugin](../../packages/platform/src/assets.ts) creates Brotli and
+The [asset plugin](../../packages/platform-vue/src/assets.ts) creates Brotli and
 gzip variants for compressible files when they are smaller. Set
 `precompress: false` in `vueGo` to skip compression and keep the index. The executable
 contains the original files, the smaller variants and an index of their ETags.
-The [Go handler](../../packages/platform/go/assets/assets.go) reads the index once at startup and
+The [Go handler](../../packages/platform-vue/go/assets/assets.go) reads the index once at startup and
 serves the requested representation directly from the embedded filesystem.
 
 - Use the original asset URL. The server honors `Accept-Encoding` preferences,

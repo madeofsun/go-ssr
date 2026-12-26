@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { defineApp } from '@go-ssr/platform'
-import { colada } from '@go-ssr/platform/colada'
-import { renderPage } from '@go-ssr/platform/server'
+import { defineApp } from '@go-ssr/platform-vue'
+import { colada } from '@go-ssr/platform-vue/colada'
+import { renderPage } from '@go-ssr/platform-vue/server'
 import { useQueryCache, useQuery } from '@pinia/colada'
 import { h } from 'vue'
 

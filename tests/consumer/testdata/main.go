@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"example.com/hello/dist-go"
-	platform "github.com/madeofsun/go-ssr/packages/platform/go"
+	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 )
 
 //go:embed dist/client

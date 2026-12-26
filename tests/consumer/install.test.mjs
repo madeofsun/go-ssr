@@ -24,11 +24,11 @@ const install = async app => {
     assert.equal((await fetch(registry.origin + '/@go-ssr%2fother')).status, 404)
     assert.equal((await fetch(registry.origin + '/@go-ssr%2fruntime', { method: 'PUT' })).status, 405)
 
-    const source = "import '@go-ssr/platform/server'\nimport '@go-ssr/runtime/async'"
+    const source = "import '@go-ssr/platform-vue/server'\nimport '@go-ssr/runtime/async'"
     await run(process.execPath, ['--input-type=module', '--eval', source], { cwd: app })
 
     const lock = JSON.parse(readFileSync(join(app, 'package-lock.json'), 'utf8'))
-    for (const name of ['compiler', 'compiler-vue', 'runtime', 'platform']) {
+    for (const name of ['compiler', 'compiler-vue', 'runtime', 'platform-vue']) {
       const pkg = lock.packages['node_modules/@go-ssr/' + name]
       assert.equal(new URL(pkg.resolved).origin, registry.origin)
       assert.match(pkg.integrity, /^sha512-/)
@@ -94,7 +94,7 @@ const buildApp = async (t, withColada = false) => {
     const pkg = JSON.parse(readFileSync(manifest, 'utf8'))
     // Use the workspace's locked Colada version in an isolated install, even
     // when npm's release-age policy excludes a recent version from resolution.
-    const source = join(root, 'packages/platform/node_modules/@pinia/colada')
+    const source = join(root, 'packages/platform-vue/node_modules/@pinia/colada')
     const { stdout } = await run('npm', ['pack', '--ignore-scripts', '--silent', '--json', source], { cwd: app })
     const [archive] = JSON.parse(stdout)
     pkg.dependencies['@pinia/colada'] = 'file:' + archive.filename

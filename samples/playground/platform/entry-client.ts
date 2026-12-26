@@ -1,5 +1,5 @@
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
-import { readState } from '@go-ssr/platform'
+import { readState } from '@go-ssr/platform-vue'
 import { app } from './app'
 import type { ReadingList } from '../src/core/reading.go'
 import '../src/style.css'

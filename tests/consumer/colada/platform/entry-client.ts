@@ -1,5 +1,5 @@
-import { defineApp } from '@go-ssr/platform'
-import { colada } from '@go-ssr/platform/colada'
+import { defineApp } from '@go-ssr/platform-vue'
+import { colada } from '@go-ssr/platform-vue/colada'
 import type { Middleware } from '@go-ssr/runtime/router'
 import { routes } from 'vue-router/auto-routes'
 import App from '../src/App.go.vue'

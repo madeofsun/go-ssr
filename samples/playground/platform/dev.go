@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	platform "github.com/madeofsun/go-ssr/packages/platform/go"
+	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 )
 
 var clientAssets = platform.Vite(os.Stdin)

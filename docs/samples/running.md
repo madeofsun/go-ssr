@@ -104,7 +104,7 @@ For example, a page that makes two sequential calls might produce this trace.
 The [Vite plugin](../../packages/compiler-vue/src/dev.ts) serves client modules and
 forwards page requests to the [playground](../../samples/playground/platform/main.go)
 or [dashboard](../../samples/dashboard/platform/http.go) Go handler.
-The [shared Vite preset](../../packages/platform/src/vite.ts) follows the client
+The [shared Vite preset](../../packages/platform-vue/src/vite.ts) follows the client
 entry's imports and adds stylesheet links to the HTML head. This lets the
 browser paint the styled page before hydration, including scoped Vue styles.
 The dashboard also supplies the initial Vuetify theme in the HTML.
@@ -175,7 +175,7 @@ npm run fmt        # Format files in place
 ```
 
 Use `type` for TypeScript declarations. Reserve `interface` for declaration
-merging, such as the [Vue Router augmentation](../../packages/platform/src/index.ts).
+merging, such as the [Vue Router augmentation](../../packages/platform-vue/src/index.ts).
 For those declarations, disable `typescript/consistent-type-definitions` on
 the specific line and explain why merging is needed.
 

@@ -14,8 +14,8 @@ between Go, route middleware and Vue. Import the optional adapter in the
 [app entry](../../samples/dashboard/platform/app.ts).
 
 ```ts
-import { defineApp } from '@go-ssr/platform'
-import { colada } from '@go-ssr/platform/colada'
+import { defineApp } from '@go-ssr/platform-vue'
+import { colada } from '@go-ssr/platform-vue/colada'
 
 export const app = defineApp({ root: App, routes, middleware, colada })
 ```
@@ -82,7 +82,7 @@ const { data } = useQuery(portfolioQueryOptions({ page: props.page, range: props
   available in shared guards. Only successful results enter `colada-state`.
   Empty arrays, `false` and nullable results are valid data. Throw a loader
   error when a response is invalid.
-- The [adapter](../../packages/platform/src/colada.ts) uses Colada's
+- The [adapter](../../packages/platform-vue/src/colada.ts) uses Colada's
   `toCacheKey` and `hydrateQueryCache` before the first guard. Each entry
   carries its relative age, so server and browser clocks can differ.
   Treat keys and results as public. Query data is separate from `setup-data`
