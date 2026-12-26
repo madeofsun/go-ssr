@@ -107,7 +107,7 @@ sources in memory.
   template against Vue SSR and check that unsupported templates fail compilation.
   Run them with `npm run test:compiler`.
 - [SSR parity tests](../../packages/compiler-vue/tests/ssr-parity.test.ts) compare generated
-  Go HTML and Teleport targets with Vue 3.5.48 for 365 templates across four input states.
+  Go HTML and Teleport targets with Vue 3.5.48 for 368 templates across four input states.
   Run `npm run test:parity` for the comparisons and offline mapping checks.
   See [Maintaining the matrix](../../ROADMAP.md#maintaining-the-matrix) to verify
   the inventory against a Vue checkout or update it for a new release.

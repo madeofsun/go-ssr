@@ -165,6 +165,9 @@ const examples = {
   ForwardedExplicit: '<ManualForward label="Read more"/><ManualForward/>',
   ForwardedOverride: '<OverrideForward label="parent"/><OverrideForward/>',
   ForwardedMixed: '<MixedForward flag/><MixedForward flag="flag"/><MixedForward :flag="false"/>',
+  ForwardedHiddenBoolean: '<FlagForward :hidden="enabled"/><FlagForward hidden/><FlagForward hidden="hidden"/>',
+  ForwardedHiddenNumber: '<CountForward :hidden="count"/><CountForward :hidden="amount"/>',
+  ForwardedHiddenString: '<TextForward hidden="until-found"/><TextForward hidden="false"/><TextForward hidden=""/>',
   ForwardedNames: '<NameForward line-label="first" lineLabel="last" title="extra"/>',
   ForwardedBoolean:
     '<BooleanBox flag/><ForwardBoolean flag/><ForwardBoolean :flag="false"/><ForwardBoolean :flag="flag"/>',
@@ -466,6 +469,11 @@ const asyncSetup = {
   setup: async props => ({ result: props.label + '!!' }),
 }
 const captureCount = Symbol('captureCount')
+const forwardToBoth = (child: string) => ({
+  script: `import ${child} from './${child}.go.vue'`,
+  template: `<${child} v-bind="$attrs"/><span v-bind="$attrs"/>`,
+})
+
 const children = {
   BoundaryBox: {
     script: `import { ref, onErrorCaptured } from 'vue'
@@ -558,9 +566,24 @@ const children = {
     script: "import ForwardLabel from './ForwardLabel.go.vue'",
     template: '<ForwardLabel label="local"/>',
   },
-  MixedForward: {
-    script: "import BooleanBox from './BooleanBox.go.vue'",
-    template: '<BooleanBox v-bind="$attrs"/><span v-bind="$attrs"/>',
+  MixedForward: forwardToBoth('BooleanBox'),
+  FlagForward: forwardToBoth('HiddenFlagBox'),
+  CountForward: forwardToBoth('HiddenCountBox'),
+  TextForward: forwardToBoth('HiddenTextBox'),
+  HiddenFlagBox: {
+    props: { hidden: Boolean },
+    script: 'defineProps<{ hidden?: boolean }>()',
+    template: '<i>{{ hidden }}</i>',
+  },
+  HiddenCountBox: {
+    props: { hidden: Number },
+    script: 'defineProps<{ hidden?: number }>()',
+    template: '<i>{{ hidden }}</i>',
+  },
+  HiddenTextBox: {
+    props: { hidden: String },
+    script: 'defineProps<{ hidden?: string }>()',
+    template: '<i>{{ hidden }}</i>',
   },
   NameForward: {
     script: "import LineBox from './LineBox.go.vue'",

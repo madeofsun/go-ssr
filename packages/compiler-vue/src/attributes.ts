@@ -58,6 +58,11 @@ export const attrName = (key, direct = false) => {
   return Object.hasOwn(propsToAttrMap, key) ? propsToAttrMap[key] : lower
 }
 
+// Vue treats hidden as a flag for numbers and booleans. Strings such as
+// "until-found" must survive unchanged, including through a wrapper.
+export const isHiddenFlag = (name: string, type: string) =>
+  name === 'hidden' && ['bool', 'int', 'float64'].includes(baseType(type))
+
 // Class/style values stay unescaped until the final HTML write.
 export const attributes = (scope, models, imports) => {
   const value = node => expression(node, scope, models, imports)
@@ -178,7 +183,7 @@ export const attributes = (scope, models, imports) => {
 
     const v = value(expr)
     if (isLiteral(v.type)) return `{${prefix}, Omit: true}`
-    if (name === 'hidden' && ['bool', 'int', 'float64'].includes(baseType(v.type))) {
+    if (isHiddenFlag(name, v.type)) {
       const omit = optionalScalar(v.type) ? `!ssr.OptionalTruthy(${v.code})` : `!ssr.Truthy(${v.code})`
       return `{${prefix}, Omit: ${omit}}`
     }

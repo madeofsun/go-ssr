@@ -21,7 +21,7 @@ import {
   type ModuleSymbols,
 } from '@go-ssr/compiler/core'
 import { isBooleanAttr, isSVGTag, camelize, capitalize, hyphenate } from '@vue/shared'
-import { attributes, attrName, properties } from './attributes.js'
+import { attributes, attrName, isHiddenFlag, properties } from './attributes.js'
 import { forms } from './forms.js'
 import { prepareScripts } from './setup.js'
 import { linkProps, pagePart, paramType, routerPackage, viewCases, type ComponentSource, type Pages } from './router.js'
@@ -69,8 +69,9 @@ const forwardedAttribute = (key: string, type: string, code: string, target: str
     throw new Error(`Unsupported forwarded prop ${prop}. Declare it on ${target} and bind it explicitly`)
   }
   const name = attrName(key)
+  const boolean = isBooleanAttr(name) || isHiddenFlag(name, type)
   if (!isOptional(type)) code = `ssr.Some[${type}](${code})`
-  return `ssr.ForwardProp(${quote(prop)}, ${quote(key)}, ${quote(name)}, ${code}, ${isBooleanAttr(name)})`
+  return `ssr.ForwardProp(${quote(prop)}, ${quote(key)}, ${quote(name)}, ${code}, ${boolean})`
 }
 
 const renderParameters = (name, setup) => {
