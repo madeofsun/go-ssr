@@ -60,6 +60,11 @@ In Go, [`platform.New`](../../packages/platform/go/server.go) loads the embedded
 Vite's development shell and returns an HTTP mux. Each [page](../../packages/platform/go/page.go)
 owns a fresh SSR buffer. The app can validate input and seed stores between
 `Match` and `Navigate`, then pass its generated renderer to `Render`.
+An expired request deadline during navigation or rendering calls
+`Page.OnError` with `context.DeadlineExceeded`. Without a callback the server
+returns HTTP 504. Client cancellation ends the request quietly. Both paths
+discard buffered HTML and state.
+
 Put `<!--app-state-->` before `<!--app-html-->` in `index.html`.
 The [shell](../../packages/platform/go/shell.go) fills these markers with escaped JSON scripts
 and rendered HTML. Place optional Teleport markers such as

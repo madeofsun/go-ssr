@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -45,6 +46,8 @@ var ErrBlocked = errors.New("navigation blocked")
 func (p *Page) fail(err error) {
 	if p.OnError != nil {
 		p.OnError(p.w, err)
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		http.Error(p.w, "Server rendering timed out", http.StatusGatewayTimeout)
 	} else if errors.Is(err, ErrBlocked) {
 		p.w.WriteHeader(http.StatusForbidden)
 	} else {
@@ -52,12 +55,24 @@ func (p *Page) fail(err error) {
 	}
 }
 
+// Only client cancellation makes writing a response unnecessary.
+func (p *Page) requestEnded() bool {
+	err := p.r.Context().Err()
+	if err == nil {
+		return false
+	}
+	if !errors.Is(err, context.Canceled) {
+		p.fail(err)
+	}
+	return true
+}
+
 // Navigate returns true only when the handler should continue to render.
 // OnError can translate navigation and setup failures to application statuses.
 func (p *Page) Navigate(client *data.Client) bool {
 	ctx := p.Out.SetRequest(p.r.Context(), client)
 	decision, err := p.Out.Route.Navigate(ctx, p.r.URL.RawQuery)
-	if ctx.Err() != nil {
+	if p.requestEnded() {
 		return false
 	}
 	if err != nil {
@@ -87,7 +102,7 @@ func (p *Page) Render(render func(*ssr.Buffer)) {
 		p.access.renderEnd = time.Now()
 	}
 
-	if p.r.Context().Err() != nil {
+	if p.requestEnded() {
 		return
 	}
 	if err := p.Out.Err(); err != nil {
