@@ -161,27 +161,42 @@ const parallel = async (parent: Context, tasks: Record<string, (child: RoutineCo
   }
 }
 
-// A route owns its prefetch until the promise settles. Later navigation
-// must not cancel a refresh started independently by a mounted component.
+type QueryEntry = { readonly pending: object | null }
+
+type QueryCache<T> = {
+  refresh(entry: QueryEntry): Promise<T>
+  fetch(entry: QueryEntry): Promise<T>
+  cancel(entry: QueryEntry): void
+}
+
 export const runCacheOperation = async <T>(
   ctx: Context,
-  cache: {
-    refresh(entry: unknown): Promise<T>
-    fetch(entry: unknown): Promise<T>
-    cancel(entry: unknown): void
-  },
+  cache: QueryCache<T>,
   method: 'refresh' | 'fetch',
-  entry: unknown,
+  entry: QueryEntry,
 ) => {
   const active = ctx[signal]
   active.throwIfAborted()
-  const cancel = () => cache.cancel(entry)
-  active.addEventListener('abort', cancel, { once: true })
-  try {
-    return await cache[method](entry)
-  } finally {
-    active.removeEventListener('abort', cancel)
-  }
+
+  // Colada replaces pending synchronously when it starts a fetch. A refresh
+  // can instead join a component's request or return an already fresh value.
+  const previous = entry.pending
+  const operation = cache[method](entry)
+  const owned = entry.pending === previous ? null : entry.pending
+
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => {
+      reject(active.reason)
+      if (owned && entry.pending === owned) cache.cancel(entry)
+    }
+
+    operation.finally(() => active.removeEventListener('abort', cancel)).then(resolve, reject)
+    if (active.aborted) {
+      cancel()
+      return
+    }
+    active.addEventListener('abort', cancel, { once: true })
+  })
 }
 
 // Direct browser calls can supply a signal. Compiled calls inherit the routine's signal.

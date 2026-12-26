@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import { defineApp } from '@go-ssr/platform-vue'
 import { colada } from '@go-ssr/platform-vue/colada'
 import { renderPage } from '@go-ssr/platform-vue/server'
+import { Routine, runCacheOperation } from '@go-ssr/runtime/async'
 import { useQueryCache, useQuery } from '@pinia/colada'
+import { createPinia } from 'pinia'
 import { h } from 'vue'
 
 const key = ['example', '</script>&\u2028']
@@ -35,3 +38,76 @@ test('Colada restores relative ages before navigation, isolates requests and hyd
   assert.equal(await page(0, 60000), 1)
   assert.equal(calls, 1)
 })
+
+const pendingQuery = () => {
+  const pinia = createPinia()
+  colada(pinia)
+  const cache = useQueryCache(pinia)
+  const requests = []
+  const entry = cache.ensure({
+    key: ['shared'],
+    query({ signal }) {
+      // Settle manually so cancellation can be checked before the transport responds.
+      const { promise, resolve } = Promise.withResolvers()
+      requests.push({ signal, resolve })
+      return promise
+    },
+  })
+
+  return { cache, entry, requests }
+}
+
+// The guard must stop waiting even when the transport ignores cancellation.
+const expectGuardCancellation = guard => assert.rejects(Promise.race([guard, setImmediate()]), { name: 'AbortError' })
+
+test('a canceled guard stops waiting without aborting a fetch it joined', async () => {
+  const { cache, entry, requests } = pendingQuery()
+  const component = cache.fetch(entry)
+  const ctx = Routine.createContext()
+
+  const guard = runCacheOperation(ctx, cache, 'refresh', entry)
+  ctx.cancel()
+
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].signal.aborted, false)
+  await expectGuardCancellation(guard)
+  requests[0].resolve('component')
+  assert.equal((await component).data, 'component')
+  assert.equal(cache.getQueryData(entry.key), 'component')
+})
+
+test('a canceled guard leaves a newer fetch for the same key running', async () => {
+  const { cache, entry, requests } = pendingQuery()
+  const ctx = Routine.createContext()
+  const guard = runCacheOperation(ctx, cache, 'refresh', entry)
+  const firstFetch = entry.pending.refreshCall
+
+  const component = cache.fetch(entry)
+  ctx.cancel()
+
+  assert.equal(requests[0].signal.aborted, true)
+  assert.equal(requests[1].signal.aborted, false)
+  await expectGuardCancellation(guard)
+  requests[1].resolve('new')
+  assert.equal((await component).data, 'new')
+  requests[0].resolve('late')
+  await firstFetch
+  assert.equal(cache.getQueryData(entry.key), 'new')
+})
+
+for (const method of ['refresh', 'fetch']) {
+  test(`canceling a guard aborts its own pending ${method}`, async () => {
+    const { cache, entry, requests } = pendingQuery()
+    const ctx = Routine.createContext()
+    const guard = runCacheOperation(ctx, cache, method, entry)
+    const pendingFetch = entry.pending.refreshCall
+
+    ctx.cancel()
+
+    assert.equal(requests[0].signal.aborted, true)
+    await expectGuardCancellation(guard)
+    requests[0].resolve('late')
+    await pendingFetch
+    assert.equal(cache.getQueryData(entry.key), undefined)
+  })
+}
