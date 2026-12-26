@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc -b ../../packages && node platform/generate.mjs --types && vue-tsc --noEmit",
-    "build:client": "tsc -b ../../packages && vite build --outDir dist/client --manifest && node ../../scripts/precompress.mjs",
+    "build:client": "tsc -b ../../packages && vite build",
     "preview": "tsc -b ../../packages && vite preview --outDir dist/client --host 127.0.0.1 --port 4180",
     "generate": "tsc -b ../../packages && node platform/generate.mjs",
     "check:generated": "tsc -b ../../packages && node platform/generate.mjs --check",

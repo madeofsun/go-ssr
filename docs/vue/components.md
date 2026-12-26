@@ -122,6 +122,8 @@ or `v-model`. A missing optional string renders empty content.
 - The [slot runtime](../../packages/runtime/go/ssr/slots.go) preserves Vue's fragment comments. Missing
   slots and comment-only branches select fallback content. A standalone
   interpolation that produces an empty string still supplies content.
+- Put static images in `public/assets/` and use URLs such as
+  `<img src="/assets/logo.svg">` in shared templates.
 - Undeclared attributes fall through to a single root element or component.
   Multiple roots receive no automatic attributes. Use
   `defineOptions({ inheritAttrs: false })` with `v-bind="$attrs"` to choose

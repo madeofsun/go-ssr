@@ -1,0 +1,21 @@
+{
+  "name": "hello",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node platform/generate.mjs && vue-tsc --noEmit && vite build && go build -mod=mod -o dist/hello ."
+  },
+  "dependencies": {
+    "@go-ssr/platform": "0.1.0",
+    "@go-ssr/runtime": "0.1.0",
+    "pinia": "4.1.1",
+    "vue": "3.5.48",
+    "vue-router": "5.7.6"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "6.0.3",
+    "vite": "8.4.5",
+    "vue-tsc": "3.4.4"
+  }
+}

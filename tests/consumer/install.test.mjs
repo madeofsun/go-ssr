@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { chromium } from 'playwright'
+import { startRegistry } from '../../scripts/local-registry.mjs'
+
+const run = promisify(execFile)
+const root = fileURLToPath(new URL('../../', import.meta.url))
+
+const install = async app => {
+  const registry = await startRegistry()
+  try {
+    writeFileSync(join(app, '.npmrc'), '@go-ssr:registry=' + registry.origin + '/\n')
+    await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: app })
+
+    assert.equal((await fetch(registry.origin + '/-/ping')).status, 200)
+    assert.equal((await fetch(registry.origin + '/@go-ssr%2fother')).status, 404)
+    assert.equal((await fetch(registry.origin + '/@go-ssr%2fruntime', { method: 'PUT' })).status, 405)
+
+    const source = "import '@go-ssr/platform/server'\nimport '@go-ssr/runtime/async'"
+    await run(process.execPath, ['--input-type=module', '--eval', source], { cwd: app })
+
+    const lock = JSON.parse(readFileSync(join(app, 'package-lock.json'), 'utf8'))
+    for (const name of ['compiler', 'compiler-vue', 'runtime', 'platform']) {
+      const pkg = lock.packages['node_modules/@go-ssr/' + name]
+      assert.equal(new URL(pkg.resolved).origin, registry.origin)
+      assert.match(pkg.integrity, /^sha512-/)
+    }
+  } finally {
+    await registry.close()
+  }
+}
+
+const start = async (t, app) => {
+  const server = spawn('./dist/hello', { cwd: app, stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(async () => {
+    if (server.exitCode !== null || server.signalCode !== null) return
+    const stopped = once(server, 'exit')
+    server.kill()
+    await stopped
+  })
+
+  const lines = createInterface({ input: server.stdout })
+  const [origin] = await Promise.race([
+    once(lines, 'line', { signal: AbortSignal.timeout(10000) }),
+    once(server, 'exit').then(() => {
+      throw new Error('Go consumer exited before listening')
+    }),
+  ])
+  return origin
+}
+
+const checkAssets = async (origin, html) => {
+  const paths = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1])
+  for (const extension of ['js', 'css', 'svg', 'txt']) {
+    assert.ok(
+      paths.some(path => path.endsWith('.' + extension)),
+      'missing ' + extension,
+    )
+  }
+
+  for (const path of paths) {
+    const url = new URL(path, origin)
+    const response = await fetch(url)
+    assert.equal(response.status, 200, path)
+    assert.equal(response.headers.get('content-encoding'), null)
+    if (path.endsWith('.js') || path.endsWith('.css')) {
+      assert.match(response.headers.get('cache-control'), /immutable/)
+    } else {
+      assert.equal(response.headers.get('cache-control'), 'no-cache')
+    }
+    assert.ok((await response.arrayBuffer()).byteLength)
+    const tag = response.headers.get('etag')
+    assert.ok(tag)
+    const cached = await fetch(url, { headers: { 'If-None-Match': tag } })
+    assert.equal(cached.status, 304, path)
+  }
+}
+
+test('an external npm and Go consumer builds, serves and hydrates a page', async t => {
+  const app = mkdtempSync(join(tmpdir(), 'go-ssr-consumer-'))
+  t.after(() => rmSync(app, { recursive: true, force: true }))
+  cpSync(new URL('./testdata/', import.meta.url), app, { recursive: true })
+  await install(app)
+
+  const options = { cwd: app, env: { ...process.env, GOWORK: 'off' } }
+  await run('go', ['mod', 'edit', '-replace=github.com/madeofsun/go-ssr=' + root], options)
+  await run('npm', ['run', 'build'], options)
+  await run(process.execPath, ['platform/generate.mjs', '--check'], options)
+  const origin = await start(t, app)
+
+  const response = await fetch(origin)
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.ok(html.includes('<button>Hello 0</button>'))
+  await checkAssets(origin, html)
+
+  const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text())
+  })
+  await page.goto(origin)
+  await page.getByRole('button', { name: 'Hello 0' }).click()
+  await page.getByRole('button', { name: 'Hello 1' }).waitFor()
+  assert.deepEqual(errors, [])
+})

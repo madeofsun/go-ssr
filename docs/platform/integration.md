@@ -27,6 +27,38 @@ go get github.com/madeofsun/go-ssr/packages/platform/go@v0.1.0
 
 ## Local packages
 
+Run `npm run dev:registry` in the workspace to serve all four libraries from
+the current checkout. It runs `npm pack` at startup and keeps the archives in
+memory. It listens only on `127.0.0.1:4873` and accepts reads only. Stop it
+with Ctrl+C and restart it after edits.
+
+In a disposable app outside the workspace, add this line to the app's `.npmrc`.
+It routes only the `@go-ssr` scope to the local registry. Vue and other
+third-party dependencies still come from your usual registry.
+
+```ini
+@go-ssr:registry=http://127.0.0.1:4873/
+```
+
+Use the install commands above for the npm packages. For Go, point the app
+at your checkout before resolving imports.
+
+```sh
+go mod edit -replace=github.com/madeofsun/go-ssr=/absolute/path/to/vue-go-ssr
+```
+
+Local builds reuse the package version. Start with a fresh app when testing
+a new snapshot to avoid reusing a locked tarball. Keep local registry URLs
+and filesystem replacements out of release lockfiles and modules.
+
+Run `npm run test:consumer` from the workspace for a repeatable installation
+check. It starts its own registry on a free port, installs the packages in
+a temporary copy of the [example app](../../tests/consumer/testdata), and
+checks the lockfile and public entry points. It runs strict `vue-tsc` checks,
+uses a local Go module replacement, builds the executable, checks embedded assets and exercises
+hydration with Playwright Chromium or Chrome. It cleans up on exit.
+Run [all local checks](../samples/running.md#local-checks) with `npm run test:local`.
+
 To pack the libraries locally after installing workspace dependencies, run
 `npm run pack:packages` from the workspace root. It writes the archives to `dist/packages/`.
 Install all four tarballs together for an unpublished version. For local Go
@@ -116,16 +148,23 @@ for the `$clientOnly` declaration. See the [dashboard TypeScript config](../../s
 
 ## Embedded browser assets
 
-The client builds for both samples run [precompression](../../scripts/precompress.mjs)
-after Vite. JavaScript, CSS and other compressible files in `dist/client/assets/`
-get Brotli and gzip variants when those variants are smaller. The executable
+Run `vite build` with the `vueGo` preset before building your Go binary.
+The preset writes `dist/client/index.html`, the browser assets and the required
+`dist/client/asset-index.json`. Embed the entire `dist/client` directory as in
+[main.go](../../tests/consumer/testdata/main.go). For static files, put
+`icon.svg` in `public/assets/` and reference it as `/assets/icon.svg`.
+The embedded server serves static files under `/assets/` only.
+
+The [asset plugin](../../packages/platform/src/assets.ts) creates Brotli and
+gzip variants for compressible files when they are smaller. Set
+`precompress: false` in `vueGo` to skip compression and keep the index. The executable
 contains the original files, the smaller variants and an index of their ETags.
 The [Go handler](../../packages/platform/go/assets/assets.go) reads the index once at startup and
 serves the requested representation directly from the embedded filesystem.
 
 - Use the original asset URL. The server honors `Accept-Encoding` preferences,
   favors Brotli on ties and sets `Vary: Accept-Encoding`.
-- Vite manifest entries with a fingerprint in the filename get
+- Vite bundle files with a fingerprint in the filename get
   `Cache-Control: public, max-age=31536000, immutable`. Changing the content
   produces a new URL.
 - Stable URLs such as `/assets/NOTICES.txt` use `no-cache` so clients revalidate

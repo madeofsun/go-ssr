@@ -132,7 +132,7 @@ The build regenerates the Go code, bundles the browser assets and compiles the b
 The server loads embedded public JSON at startup and renders fresh HTML for every request.
 For a production dashboard preview, [build and run the dashboard and its API](dashboard.md#production-preview).
 
-To run the full suite first, use the commands below. The browser tests use
+To run the workspace tests first, use the commands below. The browser tests use
 Playwright Chromium or locally installed Google Chrome.
 If neither is available, run `npx playwright install chromium`.
 
@@ -147,6 +147,19 @@ or print the list. The print button becomes interactive after Vue mounts.
 Try [the empty list](http://127.0.0.1:4174/empty) and [escaping cases](http://127.0.0.1:4174/escaping).
 Run `npm run preview:playground:reference` in another terminal for the [Vue reference](http://127.0.0.1:4173).
 If you skipped the tests, build it first with `npm run build:playground:reference`.
+
+## Local checks
+
+Run `npm run test:local` for formatting, lint, workspace tests, the
+[external consumer](../platform/integration.md#local-packages), Go vet and
+the race detector. The Go checks include all three sample build tags.
+The race detector requires a supported platform and cgo.
+
+Use `npm run test:consumer` to check the packed libraries alone. It uses
+a temporary project outside the workspace and installs third-party
+dependencies from your configured npm registry. The test starts its own
+local registry, so you can leave `npm run dev:registry` running for manual
+experiments.
 
 ## Code style
 

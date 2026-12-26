@@ -104,6 +104,16 @@ type RenderBody = {
   location: (position?: Position) => { start: Position }
 }
 
+const assetLocation = (node, path: string) => {
+  for (const prop of node.props ?? []) {
+    if (prop.type === NodeTypes.ATTRIBUTE && prop.value?.content.includes(path)) return prop.value
+  }
+  for (const child of node.children ?? []) {
+    const found = assetLocation(child, path)
+    if (found) return found
+  }
+}
+
 // Use Vue's own SSR transforms for whitespace, static escaping, comments and
 // fragment placement. Parse the compiler output as data. Never execute it.
 export const ssrBody = ({ source, filename, original = source }: TemplateSource, development: boolean): RenderBody => {
@@ -133,6 +143,17 @@ export const ssrBody = ({ source, filename, original = source }: TemplateSource,
   // Preserve assertions as AST nodes so the native expression checker can
   // reject them at the template source location.
   const { program } = babelParse(result.code, { sourceType: 'module', plugins: ['typescript'] })
+  for (const node of program.body) {
+    if (node.type !== 'ImportDeclaration') continue
+    const path = node.source.value
+    if (path === 'vue' || path === 'vue/server-renderer') continue
+
+    throw failure(
+      assetLocation(template.ast, path) ?? template,
+      `Cannot resolve the bundled asset ${path} in Go.`,
+      'Place the file under public/assets/ and reference it with an absolute /assets/ URL.',
+    )
+  }
   const body = program.body.filter(node => node.type !== 'ImportDeclaration')
   if (
     body.length !== 1 ||

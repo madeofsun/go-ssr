@@ -151,6 +151,17 @@ test('generator exits unsuccessfully with one plain diagnostic and preserves une
   )
 })
 
+test('relative assets identify the original path and the embedded public directory', () => {
+  const source = '<template>\n  <img src="./logo.svg">\n</template>'
+  const components = { Page: { filename: 'Page.go.vue', source } }
+
+  const error = capture(() => compile({ packageName: 'demo', components }))
+
+  assert.deepEqual(error.start, { line: 2, column: 12 })
+  assert.match(error.reason, /\.\/logo\.svg/)
+  assert.match(error.hint, /public\/assets/)
+})
+
 test('setup variables cannot compile into the same Go local', () => {
   const source = `<script setup lang="ts">
 const id = 'a'

@@ -5,6 +5,7 @@ import VueRouter from 'vue-router/vite'
 import { vueGoBoundaries, vueGoDev } from '@go-ssr/compiler-vue'
 import { routing } from '@go-ssr/compiler-vue/routing'
 import { licenseNotices } from './notices.js'
+import { embeddedAssets } from './assets.js'
 
 type Options = {
   root: URL
@@ -13,6 +14,7 @@ type Options = {
   platformDir?: string
   clientEntry?: string
   notices?: Record<string, URL>
+  precompress?: boolean
 }
 
 // Walk the client imports in evaluation order so the first paint has the same
@@ -54,6 +56,7 @@ export const vueGo = ({
   tags = [],
   watch = [],
   notices = {},
+  precompress = true,
   platformDir = 'platform',
   clientEntry = `/${platformDir}/entry-client.ts`,
 }: Options): UserConfig => {
@@ -77,6 +80,7 @@ export const vueGo = ({
         },
       },
       licenseNotices(notices),
+      embeddedAssets(precompress),
       vueGoDev({ tags, watch, platformDir }),
     ],
     optimizeDeps: { include: ['vue', 'pinia', 'vue-router', 'vue-router/experimental'] },
