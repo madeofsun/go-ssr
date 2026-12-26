@@ -258,6 +258,19 @@ export const queryOperations = (env, fresh) => {
   }
 }
 
+// Vue tracks reads inside the getter. Go evaluates the same factory once
+// with the props and bindings of the current render.
+const setupOptions = (node: Expression, env) => {
+  if (node.type !== 'ArrowFunctionExpression') return queryOptions(node, env.scope, env)
+
+  check(
+    !node.async && !node.typeParameters && !node.params.length && node.body.type === 'CallExpression',
+    'Use a synchronous options getter like () => optionsFactory(props.id)',
+    node,
+  )
+  return queryOptions(node.body, env.scope, env)
+}
+
 export const setupQuery = (id, call, env) => {
   const prop = id?.properties?.[0]
   check(
@@ -273,7 +286,7 @@ export const setupQuery = (id, call, env) => {
     'Use const { data } = useQuery(optionsFactory(...)) in shared setup',
     call,
   )
-  const options = queryOptions(call.arguments[0], env.scope, env)
+  const options = setupOptions(call.arguments[0], env)
   const name = prop.value.name
   const code = 'v' + env.declareLocalName(name, prop.value)
   // A cold browser mount exposes undefined until the first request settles.

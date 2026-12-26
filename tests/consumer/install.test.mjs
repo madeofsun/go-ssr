@@ -110,6 +110,13 @@ const buildApp = async (t, withColada = false) => {
   return start(t, app)
 }
 
+const navigate = (page, path) =>
+  page.evaluate(async target => {
+    const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router
+    const failure = await router.push(target)
+    return [!!failure, router.currentRoute.value.fullPath]
+  }, path)
+
 test('an external npm and Go consumer builds, serves and hydrates a page', async t => {
   const origin = await buildApp(t)
 
@@ -138,18 +145,12 @@ test('an external npm and Go consumer builds, serves and hydrates a page', async
   await page.getByRole('button', { name: 'Hello 0' }).click()
   await page.getByRole('button', { name: 'Hello 1' }).waitFor()
 
-  const navigate = path =>
-    page.evaluate(async target => {
-      const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router
-      const failure = await router.push(target)
-      return [!!failure, router.currentRoute.value.fullPath]
-    }, path)
-
-  assert.deepEqual(await navigate('/?preview=1'), [false, '/?preview=1'])
-  assert.deepEqual(await navigate(initial), [true, '/?preview=1'])
+  assert.deepEqual(await navigate(page, '/?preview=1'), [false, '/?preview=1'])
+  assert.deepEqual(await navigate(page, initial), [true, '/?preview=1'])
   assert.deepEqual(errors, [])
 })
-test('an external Colada app hydrates the Go query before both the browser guard and setup', async t => {
+
+test('an external Colada app hydrates before guards and follows route props without remounting', async t => {
   const origin = await buildApp(t, true)
   const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
   t.after(() => browser.close())
@@ -160,16 +161,22 @@ test('an external Colada app hydrates the Go query before both the browser guard
     if (['warning', 'error'].includes(message.type())) errors.push(message.text())
   })
 
-  const response = await page.goto(origin)
+  const response = await page.goto(origin + '/Go')
   const html = await response.text()
   assert.equal(response.status(), 200)
   assert.match(html, /<button>from Go 0<\/button>/)
   const entries = JSON.parse(html.match(/id="colada-state">(.+?)<\/script>/)[1])
   assert.equal(entries.length, 1)
-  assert.deepEqual(entries[0].key, ['hello', '</script>&'])
+  assert.deepEqual(entries[0].key, ['hello', '</script>&', 'Go'])
   assert.equal(entries[0].data, 'from Go')
   assert.doesNotMatch(html, /pinia-initialized|setup-data|_pc_query/)
   await page.getByRole('button', { name: 'from Go 0' }).click()
+  await page.getByRole('button', { name: 'from Go 1' }).waitFor()
+
+  // The label follows the prefetched key while the button keeps its local count.
+  assert.deepEqual(await navigate(page, '/Vue'), [false, '/Vue'])
+  await page.getByRole('button', { name: 'from Vue 1' }).waitFor()
+  assert.deepEqual(await navigate(page, '/Go'), [false, '/Go'])
   await page.getByRole('button', { name: 'from Go 1' }).waitFor()
   assert.deepEqual(errors, [])
 })

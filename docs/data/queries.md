@@ -53,8 +53,11 @@ export default defineRouteMiddleware(async to => {
 })
 ```
 
-A shared `.go.vue` component can read the same key. Use the returned ref
-directly in the template. Go waits for a successful result before rendering.
+A shared `.go.vue` component can read the same key. When inputs can change,
+pass a getter to `useQuery` so Vue follows the new key even when the router
+reuses the component. Go evaluates the getter once per render and waits for
+a successful result. For a fixed key, a direct call such as
+`useQuery(settingsQueryOptions())` also works.
 
 ```vue
 <script setup lang="ts">
@@ -65,7 +68,7 @@ const props = defineProps<{
   page: string
   range: string
 }>()
-const { data } = useQuery(portfolioQueryOptions({ page: props.page, range: props.range }))
+const { data } = useQuery(() => portfolioQueryOptions({ page: props.page, range: props.range }))
 </script>
 
 <template>

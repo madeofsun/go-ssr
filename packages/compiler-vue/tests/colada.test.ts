@@ -15,8 +15,9 @@ export const load = async (input: Params):Promise<string> => {
 export const greeting = options((params: Params) => ({
  key:['hello',params.name], query:()=>load(params), staleTime:30000,
 }))`
-const setup = `import { useQuery as read } from '@pinia/colada'
-import { greeting as message } from './queries.go'
+const queryImports = `import { useQuery as read } from '@pinia/colada'
+import { greeting as message } from './queries.go'`
+const setup = `${queryImports}
 const { data: text }=read(message({ name:'world' }))`
 
 const generate = (source = queries, script = setup) =>
@@ -52,6 +53,25 @@ test('setup consumes a shared query without a second setup-data copy', t => {
   )
   assert.equal(execFileSync('go', ['run', file, runner], { encoding: 'utf8' }), '<p>world</p><p>world</p>1 0')
 })
+
+test('a reactive options getter reads the current props during Go rendering', () => {
+  const script = `${queryImports}
+    const props = defineProps<{ name: string }>()
+    const { data: text } = read(() => message({ name: props.name }))`
+
+  const code = generate(queries, script)
+
+  assert.equal(code, generate(queries, script.replace('() => message', 'message')))
+})
+
+for (const getter of ['async () => message()', 'value => message(value)', '() => { return message() }']) {
+  test('reject unsupported query options getter ' + getter, () => {
+    const script = `${queryImports}
+      const { data: text } = read(${getter})`
+
+    assert.throws(() => generate(queries, script), /synchronous.*getter/)
+  })
+}
 
 for (const [before, after, reason] of [
   ["'hello',params.name", '123', /Expected string/],
