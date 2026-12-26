@@ -16,6 +16,8 @@ import {
   isLiteral,
   isRecordDeclaration,
   member,
+  moduleSymbols,
+  type ModuleSymbols,
   pureFunction,
   readRecord,
   record,
@@ -149,7 +151,7 @@ export const transformLoaders = (filename, source, output = source, read, routes
     return result
   }
 
-  const common = { modules, dependency, routes, imports: new Set(), functions: new Set() }
+  const common = { modules, dependency, routes, imports: new Set(), functions: new Set(), symbols: moduleSymbols(true) }
   sharedModule(filename, source, { ...common, ...sourceFile(records), edits })
   return edits.result()
 }
@@ -541,11 +543,12 @@ export const prepareScripts = (
   models,
   imports,
   routes,
+  symbols: ModuleSymbols,
   readComponent?: (filename: string) => string,
 ) => {
   const files = new Map()
   const shared = new Map()
-  const common = { imports, functions: new Set(), modules: shared }
+  const common = { imports, functions: new Set(), modules: shared, symbols }
   if (routes) {
     const unit = sourceFile(models)
     files.set('src/pages', unit)

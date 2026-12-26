@@ -18,6 +18,7 @@ import {
   optionalScalar,
   recordFields,
   validateSourcePath,
+  type ModuleSymbols,
 } from '@go-ssr/compiler/core'
 import { isBooleanAttr, isSVGTag, camelize, capitalize, hyphenate } from '@vue/shared'
 import { attributes, attrName, properties } from './attributes.js'
@@ -920,14 +921,17 @@ const component = (name, spec, components, models, imports, resolve, development
   return { code: lines.join('\n'), contract, needsSuspense, forwarded }
 }
 
-const lower = ({
-  records = {},
-  components = {},
-  readComponent,
-  modules = {},
-  pages,
-  development = false,
-}: Omit<CompileOptions, 'packageName'>) => {
+const lower = (
+  {
+    records = {},
+    components = {},
+    readComponent,
+    modules = {},
+    pages,
+    development = false,
+  }: Omit<CompileOptions, 'packageName'>,
+  symbols: ModuleSymbols,
+) => {
   if (pages) {
     for (const name of Object.keys(pages.components)) {
       if (Object.hasOwn(components, name)) throw new Error(`Conflicting page component ${name}`)
@@ -939,7 +943,15 @@ const lower = ({
 
   const imports = new Set<string>()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))
-  const { files, prepared } = prepareScripts(components, modules, models, imports, pages?.routes, readComponent)
+  const { files, prepared } = prepareScripts(
+    components,
+    modules,
+    models,
+    imports,
+    pages?.routes,
+    symbols,
+    readComponent,
+  )
   for (const [name, spec] of Object.entries(prepared)) {
     if (!spec.setup) models.set(name + 'Bindings', spec.bindings)
   }

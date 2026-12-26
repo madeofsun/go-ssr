@@ -20,6 +20,7 @@ import (
 
 type request struct {
 	Sources      map[string]string
+	Names        map[string]string
 	Imports      []string
 	ImportPath   string
 	PackageNames map[string]string
@@ -74,7 +75,10 @@ func link(req request) (map[string]string, error) {
 
 	// Within a directory, keep the same private identifiers as a single-file
 	// build. Only declarations referenced across a directory need exporting.
-	exports := make(map[string]string)
+	exports := req.Names
+	if exports == nil {
+		exports = make(map[string]string)
+	}
 	edges := make(map[string]map[string]bool)
 
 	for _, name := range names {
@@ -96,11 +100,22 @@ func link(req request) (map[string]string, error) {
 			if !id.IsExported() {
 				private := strings.TrimPrefix(id.Name, "_")
 				public := strings.ToUpper(private[:1]) + private[1:]
-				if _, exists := owners[public]; exists {
-					return nil, fmt.Errorf("conflicting generated name %s", public)
-				}
 				exports[id.Name] = public
 			}
+		}
+	}
+
+	// Two imports may resolve to the same spelling in different packages.
+	// Check final names after promotions, within their destination directory.
+	published := make(map[string]string)
+	for _, name := range names {
+		for _, symbol := range slices.Sorted(maps.Keys(files[name].Scope.Objects)) {
+			final := cmp.Or(exports[symbol], symbol)
+			key := path.Join(path.Dir(name), final)
+			if previous, found := published[key]; found {
+				return nil, fmt.Errorf("conflicting generated name %s in %s and %s", final, previous, name)
+			}
+			published[key] = name
 		}
 	}
 

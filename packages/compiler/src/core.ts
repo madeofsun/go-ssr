@@ -33,4 +33,4 @@ export {
   optionalScalar,
   union,
 } from './types.js'
-export { fieldScope } from './symbols.js'
+export { fieldScope, moduleSymbols, type ModuleSymbols } from './symbols.js'

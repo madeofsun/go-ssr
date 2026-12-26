@@ -113,7 +113,7 @@ test('a store can declare a local record type alongside its factory', () => {
     })`,
   )
 
-  assert.match(code, /Book\s+\*Book/)
+  assert.match(code, /Book\s+\*localBook/)
 })
 
 test('store IDs must be unique across the compiled app', () => {

@@ -31,6 +31,14 @@ additional Go `importPath` to `compileFiles` and use `writeGenerated(directory, 
 For example, `src/books.go.ts` becomes `books.ts.go`. Use a separate output
 directory for each generator. Each recognizes its own generated file header.
 
+The standalone compiler exports named TypeScript exports as Go identifiers.
+After importing the generated package as `catalog`, call
+`catalog.Title(&catalog.Book{Title: "Dune"})`. Declare records used by
+external Go callers with `export type` or `export interface`. Private
+declarations are scoped to their source module. With `compileFiles`, separate
+directories can each export a type named `Item`. With `compile`, all modules
+share one Go package, so public names must be distinct.
+
 Use [`@go-ssr/compiler-vue`](../../packages/compiler-vue/src/index.ts) for components,
 Pinia stores, route middleware, browser-only code and Vite integration.
 It uses the same shared compiler and accepts components and pages alongside

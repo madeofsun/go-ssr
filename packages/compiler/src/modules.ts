@@ -1,3 +1,6 @@
+import type { FunctionBinding, RecordEnvironment } from './functions.js'
+import type { AsyncBinding } from './loaders.js'
+import type { ModuleSymbols } from './symbols.js'
 import { goPackages } from './go-imports.js'
 import { diagnose, failure } from './diagnostics.js'
 import { check, script, typeOf, readRecord, pureFunction, importFormats } from './functions.js'
@@ -8,6 +11,27 @@ import { baseType, field } from './types.js'
 export const formatModule = '@go-ssr/runtime/format'
 export const asyncModule = '@go-ssr/runtime/async'
 export const dataModule = '@go-ssr/runtime/data'
+
+type QueryContract = {
+  params: string[]
+  output: string
+  records: Record<string, Record<string, string>>
+}
+
+type ModuleContext = Omit<RecordEnvironment, 'types'> & {
+  functions: Set<string>
+  symbols: ModuleSymbols
+  exportHelpers?: boolean
+  edits?: { query(call: object, contract: QueryContract): void }
+}
+
+type ModuleEnvironment = ModuleContext & {
+  filename: string
+  scope: Map<string, FunctionBinding | AsyncBinding>
+  types: Map<string, string>
+  routine?: string
+  query?: string
+}
 
 // Only ship the records reachable from this query's output. Array element
 // types use Go value names while individual records use pointer names.
@@ -28,7 +52,7 @@ const queryRecords = (output: string, models: { get(name: string): Record<string
 }
 
 // Only an awaited call in a loader can consume an async binding.
-const declareQuery = (variable, env) => {
+const declareQuery = (variable, env: ModuleEnvironment) => {
   const { id, init } = variable
   const types = init.typeParameters?.params ?? []
   check(
@@ -39,7 +63,9 @@ const declareQuery = (variable, env) => {
     'Expected defineQuery<Input, Output> with two named records',
   )
   const [input, output] = types.map(t => typeOf(t, env.types))
-  const params = Object.entries(env.models.get(input))
+  const fields = env.models.get(input)
+  check(fields && env.models.has(output), 'Expected named query records', id)
+  const params = Object.entries(fields)
   check(
     params.every(([, type]) => type === 'string'),
     'Query parameters must be required strings',
@@ -56,25 +82,26 @@ const declareQuery = (variable, env) => {
     output,
     records: queryRecords(output, env.models),
   })
-  const name = field(id.name)
+  const name = env.symbols.declare(env.filename, field(id.name), id, true)
+  const pathName = env.symbols.declare(env.filename, field(id.name) + 'Path', id, true)
   env.scope.set(id.name, { type: 'async', query: true, code: name, params: [input], result: output })
-  for (const symbol of [name, name + 'Path']) {
+  for (const symbol of [name, pathName]) {
     check(!env.functions.has(symbol) && !env.models.has('*' + symbol), `Duplicate query symbol ${symbol}`)
     env.functions.add(symbol)
   }
 
   for (const pkg of ['context', 'net/url', goPackages.data]) env.imports.add(pkg)
   const pairs = params.map(([key]) => `"${key}": {params.${field(key)}}`)
-  env.declarations.push(`const ${name}Path = ${JSON.stringify(route.value)}
+  env.declarations.push(`const ${pathName} = ${JSON.stringify(route.value)}
 
 func ${name}(ctx context.Context, client *data.Client, params ${input.slice(1)}) (${output}, error) {
-  return data.Get[${output.slice(1)}](ctx, client, ${name}Path, url.Values{${pairs.join(', ')}})
+  return data.Get[${output.slice(1)}](ctx, client, ${pathName}, url.Values{${pairs.join(', ')}})
 }`)
 }
 
 // Modules are explicitly provided by the project. Compilation never runs application code.
-export const compileModule = (filename: string, source: string, common, visit?) => {
-  const env = { ...common, types: new Map(), scope: new Map() }
+export const compileModule = (filename: string, source: string, common: ModuleContext, visit?) => {
+  const env: ModuleEnvironment = { ...common, filename, types: new Map(), scope: new Map() }
   const exports = new Map()
   const nodes = diagnose(filename, source, () => script(source))
 
@@ -124,7 +151,9 @@ export const compileModule = (filename: string, source: string, common, visit?) 
         let name
         if (isRecordDeclaration(decl)) {
           name = decl.id.name
-          value = readRecord(decl, env, '')
+          const external = node !== decl
+          const symbol = env.symbols.declare(filename, (external ? '' : 'local') + field(name), decl.id, external)
+          value = readRecord(decl, env, '', symbol)
         } else {
           const variable =
             decl.type === 'VariableDeclaration' && decl.kind === 'const' && decl.declarations.length === 1
@@ -154,7 +183,9 @@ export const compileModule = (filename: string, source: string, common, visit?) 
             fn = decl
           }
 
-          const code = (fn.async && node !== decl ? '' : 'shared') + field(name)
+          const external = node !== decl && (fn.async || !!env.exportHelpers)
+          const identifier = variable?.id ?? fn.id!
+          const code = env.symbols.declare(filename, (external ? '' : 'shared') + field(name), identifier, external)
           check(!env.functions.has(code) && !env.models.has('*' + code), `Duplicate shared function ${name}`)
           env.functions.add(code)
 

@@ -408,7 +408,7 @@ const viewQuery = `
       import { defineQuery } from '@go-ssr/runtime/data'
       type Input = { page: string }
       type Row = { title: string }
-      type Result = {
+      export type Result = {
         selected: Row
         rows: Row[]
         hint?: string

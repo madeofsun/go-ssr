@@ -1,3 +1,4 @@
+import type { ModuleSymbols } from './symbols.js'
 import { compileModule } from './modules.js'
 import { createCompiler, validateSourcePath } from './output.js'
 import { checkSharedOperation } from './safety.js'
@@ -21,7 +22,7 @@ const checkStatement = (node: unknown) => {
   }
 }
 
-const lower = ({ modules }: Omit<CompileOptions, 'packageName'>) => {
+const lower = ({ modules }: Omit<CompileOptions, 'packageName'>, symbols: ModuleSymbols) => {
   const files = new Map<string, ReturnType<typeof sourceFile>>()
   const records = new Map()
   const imports = new Set<string>()
@@ -30,7 +31,7 @@ const lower = ({ modules }: Omit<CompileOptions, 'packageName'>) => {
   for (const [filename, source] of Object.entries(modules)) {
     if (!filename.endsWith('.go.ts')) throw new Error(`Expected a shared *.go.ts module: ${filename}`)
     const unit = sourceFile(records)
-    compileModule(filename, source, { ...unit, imports, functions }, checkStatement)
+    compileModule(filename, source, { ...unit, imports, functions, symbols, exportHelpers: true }, checkStatement)
     files.set(filename, unit)
   }
 

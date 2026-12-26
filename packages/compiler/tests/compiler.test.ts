@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -102,4 +103,70 @@ test('parameter and inferred field names must stay distinct in Go', () => {
       /Conflicting Go name Title/,
     )
   }
+})
+
+test('two generated packages expose independent Item and Title declarations to Go callers', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'go-ssr-symbols-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const options = {
+    packageName: 'catalog',
+    importPath: 'example.org/library',
+    modules: {
+      'src/a/types.go.ts': `
+        export type Item = { text: string }
+        export const title = (item: Item) => item.text
+      `,
+      'src/b/types.go.ts': `
+        export type Item = { label: string }
+        export function title(item: Item) { return item.label }
+      `,
+    },
+  }
+
+  const files = compileFiles(options)
+  writeGenerated(dir, files)
+  writeFileSync(join(dir, 'go.mod'), 'module example.org/library\n\ngo 1.26.0\n')
+  writeFileSync(
+    join(dir, 'main.go'),
+    `package main
+import (
+  "fmt"
+  a "example.org/library/a"
+  b "example.org/library/b"
+)
+func main() {
+  fmt.Print(a.Title(&a.Item{Text: "first"}), b.Title(&b.Item{Label: "second"}))
+}`,
+  )
+  const result = execFileSync('go', ['run', '.'], {
+    cwd: dir,
+    env: { ...process.env, GOWORK: 'off' },
+    encoding: 'utf8',
+  })
+
+  assert.equal(result, 'firstsecond')
+  assert.throws(() => compile(options), /Conflicting Go export Item.*src\/a\/types.go.ts/)
+})
+
+test('same-package helpers and records stay local to their TypeScript module', () => {
+  const module = name => `
+    type Item = { title: string }
+    const label = (item: Item) => item.title
+    export const ${name} = (title: string) => label({ title })
+  `
+  const options = {
+    packageName: 'demo',
+    importPath: 'example.org/demo',
+    modules: {
+      'src/first.go.ts': module('first'),
+      'src/second.go.ts': module('second'),
+    },
+  }
+  const go = compile(options)
+  assert.match(go, /func First\(/)
+  assert.match(go, /func Second\(/)
+  assert.equal(new Set([...go.matchAll(/func (sharedLabel\w*)\(/g)].map(match => match[1])).size, 2)
+
+  options.modules['src/second.go.ts'] = module('first')
+  assert.throws(() => compileFiles(options), /Conflicting Go export First.*src\/first.go.ts/)
 })

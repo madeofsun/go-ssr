@@ -99,14 +99,14 @@ export const record = (name: string, members: TypeLiteral['members'], env: Recor
   return '*' + name
 }
 
-export const readRecord = (node, env, prefix) => {
+export const readRecord = (node, env: RecordEnvironment, prefix: string, symbol?: string) => {
   check(!node.extends && !node.typeParameters, 'Record inheritance and generics are unsupported', node)
   const alias = node.type === 'TSTypeAliasDeclaration'
   check(!alias || node.typeAnnotation.type === 'TSTypeLiteral', 'Use an object type literal for a shared record', node)
 
   const name = node.id.name
   const members = alias ? node.typeAnnotation.members : node.body.body
-  const type = record(prefix + field(name), members, env)
+  const type = record(symbol ?? prefix + field(name), members, env)
   env.types.set(name, type)
   return type
 }

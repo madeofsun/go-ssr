@@ -209,3 +209,34 @@ test('explain Go import cycles before writing a source tree', () => {
     /Go import cycle.*move shared sources/,
   )
 })
+
+test('aliased imports of same-named records resolve to their own Go packages', t => {
+  const { output, importPath } = project(t)
+  const files = compileFiles({
+    packageName: 'view',
+    importPath,
+    modules: {
+      'src/a/types.go.ts': 'export type Item = { title: string }',
+      'src/b/types.go.ts': 'export type Item = { label: string }',
+    },
+    components: {
+      App: {
+        filename: 'src/App.go.vue',
+        source: `<script setup lang="ts">
+          import type { Item as Book } from './a/types.go'
+          import type { Item as Link } from './b/types.go'
+          defineProps<{
+            book: Book
+            link: Link
+          }>()
+        </script>
+        <template><div>{{ book.title }} {{ link.label }}</div></template>`,
+      },
+    },
+  })
+
+  writeGenerated(output, files)
+  execFileSync('go', ['test', './...'], { cwd: output })
+  assert.match(files.get('App.vue.go'), /Book\s+\*view\d+\.Item\b/)
+  assert.match(files.get('App.vue.go'), /Link\s+\*view\d+\.Item\b/)
+})
