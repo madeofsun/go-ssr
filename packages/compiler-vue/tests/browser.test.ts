@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkSource } from '../dist/boundaries.js'
+import { boundaryGraph, checkSource } from '../dist/boundaries.js'
 import { compile } from '@go-ssr/compiler-vue'
 
 const page = (script, template) => `<script setup lang="ts">\n${script}\n</script><template>${template}</template>`
@@ -335,4 +335,49 @@ for (const [extra, template] of [
 test('a same-named local wrapper cannot authorize plain Vue components', () => {
   const fake = widget.replace('@go-ssr/runtime/ClientOnly.go.vue', './ClientOnly.go.vue')
   assert.throws(() => generate(page(fake, '<ClientOnly><Editor/></ClientOnly>')), /ClientOnly default slot/)
+})
+
+const browserLabel = 'export const label = $clientOnly((s: string) => s)'
+const sharedLabel = 'export const label = (s: string) => s'
+const labelPage = page("import { label } from './helpers.go'", "<b>{{ label('Hi') }}</b>")
+
+test('editing a browser-only export replaces its previous classification', () => {
+  const graph = boundaryGraph()
+  const update = source => checkSource('src/helpers.go.ts', source, undefined, graph)
+  update(browserLabel)
+  update(sharedLabel)
+
+  checkSource('src/App.go.vue', labelPage, undefined, graph)
+  assert.throws(() => update(browserLabel), /Browser-only binding label/)
+  update(sharedLabel)
+})
+
+test('removing an importer retains the other file reading the same export', () => {
+  const graph = boundaryGraph()
+  const update = () => checkSource('src/helpers.go.ts', browserLabel, undefined, graph)
+  checkSource('src/A.go.vue', labelPage, undefined, graph)
+  checkSource('src/B.go.vue', labelPage, undefined, graph)
+
+  graph.invalidate('src/B.go.vue')
+  assert.throws(update, /A.go.vue/)
+  checkSource('src/A.go.vue', '<template><b/></template>', undefined, graph)
+  update()
+})
+
+test('a Pinia ID can move after a store is edited or deleted', () => {
+  const graph = boundaryGraph()
+  const store = id => `import { defineStore } from 'pinia'
+    import { ref } from 'vue'
+    export const useCounterStore = defineStore('${id}', () => {
+      const count = ref(0)
+      return { count }
+    })`
+  const update = (file, id) => checkSource('src/stores/' + file + '.go.ts', store(id), undefined, graph)
+  update('first', 'counter')
+  assert.throws(() => update('second', 'counter'), /Duplicate Pinia store ID/)
+  update('first', 'next')
+  update('second', 'counter')
+
+  graph.invalidate('src/stores/second.go.ts')
+  update('third', 'counter')
 })

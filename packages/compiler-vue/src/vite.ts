@@ -67,6 +67,16 @@ export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } =>
       root = clean(config.root)
       target = config.build.ssr ? 'server' : 'client'
     },
+    watchChange(id, { event }) {
+      if (event !== 'delete') return
+      const file = local(id)
+      if (!file) return
+
+      graph.invalidate(file)
+      clientImports.delete(file)
+      originals.delete(file)
+      widgets.delete(file)
+    },
     transform(code, id) {
       const file = local(id)
       if (!file || id.includes('?') || !/\.(?:vue|[cm]?[jt]s)$/.test(file)) return

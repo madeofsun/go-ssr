@@ -123,12 +123,33 @@ export const checkEdge = (filename, target, location, { resolved, browser, widge
 
 // Browser exports have ordinary names. Check both ends of a named import
 // regardless of which module Vite visits first or how the import is aliased.
-export const boundaryGraph = () => {
-  const clients = new Set()
-  const reads = new Map()
+type BoundaryRead = {
+  file: string
+  source: string
+  spec: { local: { name: string } }
+  path: string[]
+}
 
-  const verify = key => {
-    const read = reads.get(key)
+export const boundaryGraph = () => {
+  const clients = new Map<string, string>()
+  const reads = new Map<string, Map<string, BoundaryRead>>()
+  const storeIDs = new Map<string, string>()
+
+  const invalidate = (file: string) => {
+    for (const [key, owner] of clients) {
+      if (owner === file) clients.delete(key)
+    }
+    for (const [key, importers] of reads) {
+      importers.delete(file)
+      if (!importers.size) reads.delete(key)
+    }
+    for (const [id, owner] of storeIDs) {
+      if (owner === file) storeIDs.delete(id)
+    }
+  }
+
+  const verify = (key: string) => {
+    const read = reads.get(key)?.values().next().value
     if (!read || !clients.has(key)) return
     diagnose(read.file, read.source, () => {
       throw failure(
@@ -140,14 +161,15 @@ export const boundaryGraph = () => {
   }
 
   return {
-    storeIDs: new Map(),
+    storeIDs,
+    invalidate,
     inspect(file, source, program, { browser, paths }) {
       for (const stmt of program.body) {
         if (stmt.type === 'ExportNamedDeclaration' && browser.has(stmt)) {
           const decl = stmt.declaration
           const id = decl.id ?? decl.declarations[0].id
           const key = path.normalize(file) + ':' + id.name
-          clients.add(key)
+          clients.set(key, file)
           verify(key)
         }
         if (
@@ -164,7 +186,9 @@ export const boundaryGraph = () => {
           const via = paths.get(spec.local.name)
           if (!via || spec.type !== 'ImportSpecifier' || spec.importKind === 'type') continue
           const key = (base.endsWith('.ts') ? base : base + '.ts') + ':' + spec.imported.name
-          reads.set(key, { file, source, spec, path: via })
+          const importers = reads.get(key) ?? new Map<string, BoundaryRead>()
+          importers.set(file, { file, source, spec, path: via })
+          reads.set(key, importers)
           verify(key)
         }
       }
@@ -180,6 +204,8 @@ export const checkSource = (
   requiredExtension?: string,
   graph?: ReturnType<typeof boundaryGraph>,
 ) => {
+  // A new SFC may have lost its script entirely.
+  graph?.invalidate(filename)
   return diagnose(filename, source, () => inspectSource(filename, source, requiredExtension, graph))
 }
 
