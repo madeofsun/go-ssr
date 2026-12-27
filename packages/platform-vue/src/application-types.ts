@@ -1,4 +1,5 @@
-import { existsSync, globSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import type { PluginFiles } from './plugin-files.js'
 import { basename } from 'node:path'
 import type { scanPages } from '@go-ssr/compiler-vue/routing'
 
@@ -10,14 +11,17 @@ const union = (names: string[]) =>
     .map(name => JSON.stringify(name))
     .join(' | ') || 'never'
 
-export const writeApplicationTypes = (root: URL, pages: Pages) => {
-  const plugins = globSync('src/plugins/*.ts', { cwd: root })
-    .filter(file => !file.endsWith('.d.ts'))
-    .sort()
+export const writeApplicationTypes = (root: URL, pages: Pages, plugins: PluginFiles, check: boolean) => {
+  const browser = [...plugins.browser.values()]
+  const shared = [...plugins.browser].filter(([name]) => !name.endsWith('.client.ts')).map(([, file]) => file)
   const provided = (files: string[]) =>
     files.map(file => `Provided<typeof import(${JSON.stringify('../' + file.slice(0, -3))}).default>`).join(' & ') ||
     'object'
-  const shared = plugins.filter(file => file.endsWith('.go.ts') || existsSync(new URL(file.slice(0, -3) + '.go', root)))
+  // Resolving all providers as interface bases creates a type cycle when one setup reads another.
+  const services = [...plugins.providers].map(([name, file]) => {
+    const key = JSON.stringify(name)
+    return `    ${key}: ${provided([file])}[${key}]`
+  })
   const middleware = Object.keys(pages.modules).map(file => basename(file, '.go.ts'))
   const metadata = pages.routes.map(route => `  ${JSON.stringify(route.name)}: ${JSON.stringify(route.meta ?? {})}`)
   const config = existsSync(new URL('go-ssr.config.ts', root))
@@ -38,7 +42,13 @@ type Provided<T> = T extends { setup: (...args: never[]) => infer R }
   : object
 
 export type SharedContext = ${provided(shared)}
-export type BrowserContext = ${provided(plugins)}
+export type BrowserContext = ${provided(browser)}
+
+declare module '@go-ssr/platform-vue' {
+  interface PluginServices {
+${services.join('\n')}
+  }
+}
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -46,6 +56,10 @@ declare module 'vue-router' {
   }
 }
 `
+  const file = new URL('.go-ssr/application.d.ts', root)
+  if (existsSync(file) && readFileSync(file, 'utf8') === contents) return
+  if (check) throw new Error('Stale declaration: .go-ssr/application.d.ts')
+
   mkdirSync(new URL('.go-ssr/', root), { recursive: true })
-  writeFileSync(new URL('.go-ssr/application.d.ts', root), contents)
+  writeFileSync(file, contents)
 }

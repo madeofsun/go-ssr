@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -73,6 +74,7 @@ type Handlers struct {
 type HandlerOptions struct {
 	Match      func(string) *router.Route
 	DataClient *data.Client
+	Plugins    []Plugin
 	// Prepare runs after a route matches and before its middleware. It may seed
 	// request-local state or write a response and return false to stop.
 	Prepare func(http.ResponseWriter, *http.Request, *Page) bool
@@ -94,21 +96,26 @@ func NewHandlers(client Client, options HandlerOptions) (Handlers, error) {
 		return Handlers{}, errors.New("a route matcher and document callback are required")
 	}
 
+	plugins, err := planPlugins(options.Plugins)
+	if err != nil {
+		return Handlers{}, err
+	}
+
 	app, err := client.load()
 	if err != nil {
 		return Handlers{}, err
 	}
 
-	document := options.routeHandler(app, "go-ssr.document", func(page *Page) {
+	document := options.routeHandler(app, plugins, "go-ssr.document", func(page *Page) {
 		if page.Navigate(options.DataClient) {
 			options.Document(page.w, page.r, page)
 		}
 	})
-	navigation := options.routeHandler(app, "go-ssr.navigation", options.serveNavigation)
+	navigation := options.routeHandler(app, plugins, "go-ssr.navigation", options.serveNavigation)
 	return Handlers{Document: document, Navigation: navigation, Assets: app.assets}, nil
 }
 
-func (options HandlerOptions) routeHandler(app clientBuild, operation string, serve func(*Page)) http.Handler {
+func (options HandlerOptions) routeHandler(app clientBuild, plugins pluginPlan, operation string, serve func(*Page)) http.Handler {
 	return app.pageHandler(operation, options.Logger, options.Tracer, func(w http.ResponseWriter, r *http.Request, page *Page) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -124,6 +131,14 @@ func (options HandlerOptions) routeHandler(app clientBuild, operation string, se
 			return
 		}
 
+		if len(plugins) > 0 {
+			// Successful plugins may use their context in AfterRender collectors.
+			ctx, cancel := context.WithCancelCause(r.Context())
+			defer cancel(nil)
+			page.setupPlugins = func() (Services, []hydrationValue, error) {
+				return plugins.run(ctx, cancel, &page.Out.Pinia)
+			}
+		}
 		serve(page)
 	})
 }

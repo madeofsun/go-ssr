@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { RouterView } from 'vue-router'
-import { VAvatar, VBtn } from 'vuetify/components'
+import { VAvatar, VBtn as DashboardButton } from 'vuetify/components'
 import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
 import DashboardDialog from './components/DashboardDialog.vue'
 import { usePortfolioStore } from './stores/portfolio.go'
@@ -116,26 +116,31 @@ onUnmounted(() => {
       </aside>
       <main>
         <header class="top">
-          <VBtn
+          <DashboardButton
             variant="text"
             class="mobile-menu square"
             aria-label="Open navigation"
             @click="model.drawer = !model.drawer"
             ><i class="ico menu"></i
-          ></VBtn>
+          ></DashboardButton>
           <div>
             <h1>{{ model.page }}</h1>
             <p>June 30, 2025</p>
           </div>
           <div class="actions">
-            <VBtn variant="text" class="search" aria-label="Search assets" @click="open('search')"
-              ><i class="ico magnify"></i><span>Search assets</span><kbd>⌘ K</kbd></VBtn
+            <DashboardButton variant="text" class="search" aria-label="Search assets" @click="open('search')"
+              ><i class="ico magnify"></i><span>Search assets</span><kbd>⌘ K</kbd></DashboardButton
             >
-            <VBtn variant="text" class="square bell" aria-label="Notifications" @click="open('notifications')">
+            <DashboardButton
+              variant="text"
+              class="square bell"
+              aria-label="Notifications"
+              @click="open('notifications')"
+            >
               <i class="ico notify"></i><b v-if="model.unread"></b>
-            </VBtn>
-            <VBtn variant="flat" class="primary-btn" aria-label="Add transaction" @click="open('trade')"
-              ><i class="ico plus"></i><span>Add transaction</span></VBtn
+            </DashboardButton>
+            <DashboardButton variant="flat" class="primary-btn" aria-label="Add transaction" @click="open('trade')"
+              ><i class="ico plus"></i><span>Add transaction</span></DashboardButton
             >
           </div>
         </header>

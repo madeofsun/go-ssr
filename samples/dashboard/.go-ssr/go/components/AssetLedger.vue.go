@@ -4,7 +4,7 @@
 package vueApp
 
 import (
-	"github.com/madeofsun/go-ssr/go-forks/vuetify"
+	_integration1 "github.com/madeofsun/go-ssr/go-forks/vuetify"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/stores"
 	"strconv"
@@ -50,7 +50,7 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 				return vPortfolio.State.Model.Filter
 			}())
 		}
-		vuetify.VBtn(out, "text", ssr.Attrs{{Name: "class", Value: ssr.ClassString("filter")}}, ssr.Slots{
+		_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("filter")}}, ssr.Slots{
 			{Name: "default", Render: slot1},
 		})
 		var slot2 func(string)
@@ -60,7 +60,7 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 			out.WriteString(slotScope)
 			out.WriteString("></i>Export")
 		}
-		vuetify.VBtn(out, "text", ssr.Attrs{{Name: "class", Value: ssr.ClassString("export")}}, ssr.Slots{
+		_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("export")}}, ssr.Slots{
 			{Name: "default", Render: slot2},
 		})
 		out.WriteString("</div></div>")
@@ -136,7 +136,7 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 					out.WriteString(slotScope)
 					out.WriteString("></i>")
 				}
-				vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(slot5Props.Asset.Symbol))}}, ssr.Slots{
+				_integration1.VAvatar(out, struct{}{}, ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(slot5Props.Asset.Symbol))}}, ssr.Slots{
 					{Name: "default", Render: slot6},
 				})
 				out.WriteString("<span")
@@ -171,7 +171,7 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 					out.WriteString("></i>")
 					out.Text(slot5Props.Asset.Change)
 				}
-				vuetify.VChip(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("change"), ssr.ClassString(func() string {
+				_integration1.VChip(out, _integration1.VChipProps{Variant: "flat"}, ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("change"), ssr.ClassString(func() string {
 					if slot5Props.Asset.Down {
 						return "negative"
 					}
@@ -212,7 +212,7 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 			}
 			renderAssetRowsWith(out, &AssetRowsProps{Items: vPortfolio.Visible()}, nil, slotsAssetRows{Render0: slot5}, ssr.Scope{Slotted: slotScope})
 		}
-		vuetify.VTable(out, "", ssr.Attrs{{Name: "class", Value: ssr.ClassString("holdings")}}, ssr.Slots{
+		_integration1.VTable(out, struct{}{}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("holdings")}}, ssr.Slots{
 			{Name: "default", Render: slot4},
 		})
 		if len(vPortfolio.Visible()) == 0 {
@@ -223,7 +223,7 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 			out.WriteString("<!---->")
 		}
 	}
-	vuetify.VCard(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel ledger")}}, ssr.Slots{
+	_integration1.VCard(out, _integration1.VCardProps{Variant: "flat"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel ledger")}}, ssr.Slots{
 		{Name: "default", Render: slot0},
 	})
 }

@@ -236,8 +236,70 @@ shared.dialog`,
   rmSync(probe)
   rmSync(join(app, 'src/plugins/dialog.client.ts'))
 
+  writeFileSync(
+    join(app, 'src/plugins/01-config.go.ts'),
+    `
+import { definePlugin } from '@go-ssr/platform-vue'
+export default definePlugin({
+  name: 'config',
+  async setup(ctx) {
+    ctx.publish('label', 'from Go')
+    return { provide: { label: 'hello', privateLabel: 'not-in-html' } }
+  }
+})
+`,
+  )
+  writeFileSync(
+    join(app, 'src/plugins/02-summary.go.ts'),
+    `
+import { definePlugin } from '@go-ssr/platform-vue'
+export default definePlugin({
+  dependsOn: ['config'],
+  setup(ctx) {
+    const copy = ctx.services.label
+    ctx.afterRender('summary', () => copy)
+    const services = { copy }
+    return { provide: services }
+  }
+})
+`,
+  )
+  writeFileSync(
+    join(app, 'src/plugins/session.go'),
+    `package plugins
+
+import platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
+
+var PluginSession = platform.Plugin{
+  Setup: func(ctx *platform.PluginContext) (platform.Services, error) {
+    return platform.Services{"answer": float64(42)}, ctx.Publish("session", "public session")
+  },
+}
+`,
+  )
+  writeFileSync(
+    join(app, 'src/plugins/session.ts'),
+    `import { definePlugin } from '@go-ssr/platform-vue'
+export default definePlugin({
+  dependsOn: ['config'],
+  setup(ctx) {
+    document.title = [ctx.read('label'), ctx.read('session'), ctx.services.copy].join(' / ')
+    const services = { answer: 42 }
+    return { provide: services }
+  }
+})`,
+  )
   const page = join(app, 'src/pages/index.go.vue')
   const original = readFileSync(page, 'utf8')
+    .replace(
+      'definePage(',
+      `import { usePluginServices } from '@go-ssr/platform-vue'
+const services = usePluginServices()
+const { answer } = usePluginServices()
+const label = usePluginServices().label
+definePage(`,
+    )
+    .replace('</h1>', '</h1><p>{{ services.copy }} {{ answer }} {{ label }}</p>')
   writeFileSync(page, original.replace("name: 'home'", "name: 'home', meta: {layout:'missing'}"))
   await assert.rejects(typecheck(), /Unknown layout missing/)
   writeFileSync(page, original)
@@ -247,5 +309,22 @@ shared.dialog`,
   const origin = await start(t, app, './dist/server', ['-addr', '127.0.0.1:0'])
   const response = await fetch(origin)
   assert.equal(response.status, 200)
-  assert.match(await response.text(), /<h1>Hello from Go<\/h1>/)
+  const html = await response.text()
+  assert.match(html, /<h1>Hello from Go<\/h1>/)
+  assert.match(html, /<p>hello 42 hello<\/p>/)
+  assert.doesNotMatch(html, /not-in-html/)
+  assert.deepEqual(JSON.parse(html.match(/id="plugin-state">(.+?)<\/script>/)[1]), {
+    label: 'from Go',
+    session: 'public session',
+    summary: 'hello',
+  })
+
+  const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
+  t.after(() => browser.close())
+  const tab = await browser.newPage()
+  await tab.goto(origin)
+  await tab.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
+  assert.equal(await tab.title(), 'from Go / public session / hello')
+
+  assert.equal(await tab.locator('#app p').textContent(), 'hello 42 hello')
 })

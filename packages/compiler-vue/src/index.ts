@@ -10,7 +10,8 @@ import {
   expression,
   field,
   fieldScope,
-  goPackages,
+  integrationRegistry,
+  type IntegratedComponent,
   goType,
   isArray,
   isLiteral,
@@ -23,26 +24,40 @@ import {
 import { isBooleanAttr, isSVGTag, camelize, capitalize, hyphenate } from '@vue/shared'
 import { attributes, attrName, isHiddenFlag, properties } from './attributes.js'
 import { forms } from './forms.js'
+import type { ServiceType } from './plugins.js'
 import { prepareScripts } from './setup.js'
 import { linkProps, pagePart, paramType, routerPackage, viewCases, type ComponentSource, type Pages } from './router.js'
 import { slotBindings, slotContract } from './slots.js'
 import { ssrBody } from './template.js'
-import { vuetifyProps } from './vuetify.js'
+import { nativeModules } from './boundaries.js'
+import type { IntegrationOptions } from '@go-ssr/compiler'
 
 export { fileRoutes } from './router.js'
-export { CompilerDiagnostic, formatDiagnostic, runGenerator } from '@go-ssr/compiler'
+export {
+  CompilerDiagnostic,
+  formatDiagnostic,
+  runGenerator,
+  type CompilerIntegration,
+  type ComponentIntegration,
+  type IntegrationOptions,
+} from '@go-ssr/compiler'
 export { vueGoBoundaries } from './vite.js'
 export { vueGoDev } from './dev.js'
 
-export type CompileOptions = {
+export type CompileOptions = IntegrationOptions & {
   development?: boolean
   packageName: string
-  runtimeModule?: string
   components?: Record<string, ComponentSource>
   readComponent?: (filename: string) => string
+  services?: ReadonlyMap<string, ServiceType>
   modules?: Record<string, string>
   records?: Record<string, Record<string, string>>
   pages?: Pages
+}
+
+type IntegratedReference = {
+  name: string
+  contract: IntegratedComponent
 }
 
 type SpreadBinding = {
@@ -122,7 +137,7 @@ const component = (name, spec, components, models, imports, resolve, development
 
   // The slot parameter type is known once every outlet has been checked.
   const bodyStart = lines.length
-  const children = new Map()
+  const children = new Map<string, string | IntegratedReference>()
   const temps = new Set()
   const textareas = new Set()
   let loop = 0
@@ -334,6 +349,67 @@ const component = (name, spec, components, models, imports, resolve, development
     return { args: Array.from(args, ([key, code]) => `${field(key)}: ${code}`), inherited, trailingScope }
   }
 
+  const integratedInputs = (target: string, contract: IntegratedComponent, node, outer, ids: string[]) => {
+    if (scopeID && contract.attributes !== true) throw new Error(`${target} requires unscoped styles`)
+    const scope = new Map(outer)
+    const attrs = attributes(scope, models, imports)
+    const args = new Map<string, string>()
+    const groups = calls(node, '_mergeProps') ? node.arguments : [node]
+    let inherited = 'nil'
+
+    for (const group of groups) {
+      if (group.type === 'NullLiteral') continue
+
+      let part: string
+      if (identifier(group, '_attrs')) {
+        if (setup.inheritAttrs === false) continue
+        if (contract.attributes !== true) {
+          throw new Error(
+            `${target} needs explicit props and attributes. Use a native HTML wrapper for inherited attributes`,
+          )
+        }
+        part = 'scopeIDs.Apply(attrs)'
+      } else {
+        const bindings: SpreadBinding[] = []
+        const extra: [string, object][] = []
+        for (const [key, value] of expand(group, scope, bindings)) {
+          if (['key', 'ref', 'ref_for', 'ref_key'].includes(key)) continue
+          const listener = /^on[^a-z]/.test(key)
+          if (listener && (contract.listeners === true || contract.listeners?.includes(key))) continue
+          current = value
+          const prop = camelize(key)
+          const shape = contract.props.get(prop)
+          if (shape) {
+            const absent = isOptional(shape.type) && identifier(value, 'undefined')
+            if (shape.literals && !absent && !shape.literals.includes(value.value)) {
+              throw new Error(
+                `Unsupported ${target} prop ${prop}. Expected ${shape.literals.map(value => quote(value)).join(' or ')}`,
+              )
+            }
+            if (args.has(prop)) throw new Error(`Duplicate ${target} prop ${prop}`)
+            const read = expression(value, scope, models, imports, false, baseType(shape.type))
+            args.set(prop, expect(read, shape.type))
+          } else if (!listener && (contract.attributes === true || contract.attributes?.includes(key))) {
+            extra.push([key, value])
+          } else {
+            throw new Error(`Unsupported ${target} prop or attribute ${key}`)
+          }
+        }
+
+        part = attrs.local(extra, slotDepth > 0)
+        for (const { binding, rhs } of bindings) emit(binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`)
+      }
+
+      if (part !== 'nil') inherited = inherited === 'nil' ? part : `ssr.MergeAttrs(${inherited}, ${part})`
+    }
+
+    for (const [key, shape] of contract.props) {
+      if (!args.has(key) && !isOptional(shape.type)) throw new Error(`Missing ${target} prop ${key}`)
+    }
+    if (ids.length && contract.attributes === true) inherited = `ssr.Scope{${ids.join(', ')}}.Apply(${inherited})`
+    return { args: Array.from(args, ([key, value]) => `${field(key)}: ${value}`), inherited }
+  }
+
   const binding = (node, scope) => {
     current = node
     const value = n => expression(n, scope, models, imports)
@@ -436,7 +512,7 @@ const component = (name, spec, components, models, imports, resolve, development
   let slotDepth = 0
   let slotIndex = 0
 
-  const slotTable = (node, scope, childSlots) => {
+  const slotTable = (node, scope, childSlots, validateKey?: (key: string) => void) => {
     const table = new Map()
     if (node.type === 'NullLiteral') return childSlots.provide(table)
     const start = lines.length
@@ -450,6 +526,7 @@ const component = (name, spec, components, models, imports, resolve, development
 
     const named =
       fixed.properties.some(p => p.computed) || dynamic?.elements.some(e => calls(e, '_renderList') || dynamicName(e))
+    if (named && validateKey) throw new Error('Expected static integration slot names')
     const container = 'provided' + slotIndex
     const provider = named && childSlots.namedProvider(container)
     if (provider) {
@@ -460,6 +537,7 @@ const component = (name, spec, components, models, imports, resolve, development
     const propType = key => provider?.type ?? childSlots.dynamicType ?? childSlots.scoped.get(key)?.type
 
     const register = (key, fn, inner = scope) => {
+      validateKey?.(key)
       const callback = calls(fn, '_withCtx') && fn.arguments[0]
       const branch = callback?.body?.body?.[0]
       // Vue emits both SSR and VNode implementations. Only lower the push branch.
@@ -574,16 +652,23 @@ const component = (name, spec, components, models, imports, resolve, development
     emit('})')
   }
 
-  const child = (node, scope, selected?, routeParams?) => {
+  const integratedReference = (name: string): IntegratedReference | undefined => {
+    const contract = setup?.integrated.get(name)
+    if (contract) return { name, contract }
+  }
+
+  const child = (node, scope, selected?: string | IntegratedReference, routeParams?) => {
     const [ref, props, slots, parent, slotted] = node.arguments
-    const target = selected ?? children.get(ref.name)
-    if (!target || !identifier(parent, '_parent') || (slotted && !(slotDepth && identifier(slotted, '_scopeId')))) {
+    const reference = selected ?? children.get(ref.name)
+    if (!reference || !identifier(parent, '_parent') || (slotted && !(slotDepth && identifier(slotted, '_scopeId')))) {
       throw new Error('Expected a static component')
     }
 
     const ids = [scopeID && 'Owner: ' + quote(scopeID), slotted && 'Slotted: slotScope'].filter(Boolean)
+    const target = typeof reference === 'string' ? reference : reference.name
+    const integrated = typeof reference === 'string' ? undefined : reference.contract
 
-    if (setup?.router.has(target)) {
+    if (!integrated && setup?.router.has(target)) {
       if (target === 'RouterView') {
         if (slots.type !== 'NullLiteral') throw new Error('RouterView slots are unsupported')
         emit('switch out.Route.Name {')
@@ -603,7 +688,7 @@ const component = (name, spec, components, models, imports, resolve, development
       return emit(`out.RouterLink(${destination}, ${params}, ${provided}, ssr.Scope{${ids.join(', ')}})`)
     }
 
-    if (target === 'ClientOnly' && setup?.clientOnly) {
+    if (!integrated && target === 'ClientOnly' && setup?.clientOnly) {
       // Its browser content has already been removed. Emit the fallback here
       // so unrelated Go packages never depend on an artificial component.
       const provided = slotTable(slots, scope, slotContract(target, models))
@@ -611,21 +696,23 @@ const component = (name, spec, components, models, imports, resolve, development
       return emit(`out.Slot(${fallback}, "", nil)`)
     }
 
-    if (setup?.vuetify.has(target)) {
-      if (scopeID) throw new Error('Native Vuetify components require unscoped styles')
-      // Vue emits _mergeProps(props, _attrs) even when the component
-      // opted out of fallthrough. Only discard that implicit empty input.
-      const explicit =
-        setup.inheritAttrs === false &&
-        calls(props, '_mergeProps') &&
-        props.arguments.length === 2 &&
-        identifier(props.arguments[1], '_attrs')
-          ? props.arguments[0]
-          : props
-      const { variant, attrs } = vuetifyProps(target, explicit, slots, attributes(scope, models, imports))
-      const provided = slotTable(slots, scope, slotContract(target, models))
-      imports.add(goPackages.vuetify)
-      return emit(`vuetify.${target}(out, ${quote(variant)}, ${attrs}, ${provided})`)
+    if (integrated) {
+      const provide = (key: string) => {
+        if (!integrated.slots.has(key)) throw new Error(`Unsupported slot ${key} for ${target}`)
+      }
+      const fixed = calls(slots, '_createSlots') ? slots.arguments[0] : slots
+      const supplied = new Set(
+        fixed.type === 'ObjectExpression'
+          ? fixed.properties.filter(prop => !prop.computed).map(prop => prop.key?.name ?? prop.key?.value)
+          : [],
+      )
+      for (const [key, required] of integrated.slots) {
+        if (required && !supplied.has(key)) throw new Error(`${target} requires the ${key} slot`)
+      }
+
+      const { args, inherited } = integratedInputs(target, integrated, props, scope, ids)
+      const provided = slotTable(slots, scope, slotContract(target, models), provide)
+      return emit(`${integrated.code}(out, ${integrated.propsType}{${args.join(', ')}}, ${inherited}, ${provided})`)
     }
 
     const { args, inherited } = inputs(props, scope, target, false, routeParams)
@@ -663,8 +750,10 @@ const component = (name, spec, components, models, imports, resolve, development
       if (checking) emit('out.SlotContent()')
       if (value.type === 'MemberExpression' && identifier(value.object, '_ctx') && !value.computed) {
         const target = value.property.name
-        const component = name =>
-          child({ arguments: [null, props, slots, parent, slotted] }, local, setup.children.get(name) ?? name)
+        const component = name => {
+          const reference = setup.children.get(name) ?? integratedReference(name)
+          child({ arguments: [null, props, slots, parent, slotted] }, local, reference)
+        }
         const choice = setup?.selectors.get(target)
         if (choice) {
           choice.used = true
@@ -675,7 +764,7 @@ const component = (name, spec, components, models, imports, resolve, development
           return emit('}')
         }
 
-        if (setup?.children.has(target) || setup?.vuetify.has(target)) return component(target)
+        if (setup?.children.has(target) || setup?.integrated.has(target)) return component(target)
       }
 
       const tag = value.value
@@ -831,12 +920,14 @@ const component = (name, spec, components, models, imports, resolve, development
         const { id, init } = node.declarations[0]
         if (!calls(init, '_resolveComponent')) throw new Error('Unsupported SSR declaration')
         const tag = init.arguments[0].value
-        const target = setup?.children.get(tag) ?? setup?.children.get(capitalize(camelize(tag)))
-        const external = setup?.router.has(tag) || setup?.vuetify.has(tag)
+        const pascal = capitalize(camelize(tag))
+        const target = setup?.children.get(tag) ?? setup?.children.get(pascal)
+        const integrated = integratedReference(tag) ?? integratedReference(pascal)
+        const external = setup?.router.has(tag) || integrated
         if (!target && !external && !spec.globals?.has(tag)) {
           throw new Error(`Unknown component ${tag}`)
         }
-        children.set(id.name, target ?? tag)
+        children.set(id.name, target ?? integrated ?? tag)
       } else if (node.type === 'IfStatement') {
         const guard = condition(node.test, scope, models, imports)
         emit(`if ${guard.code} {`)
@@ -927,9 +1018,11 @@ const lower = (
     records = {},
     components = {},
     readComponent,
+    services,
     modules = {},
     pages,
     development = false,
+    ...options
   }: Omit<CompileOptions, 'packageName'>,
   symbols: ModuleSymbols,
 ) => {
@@ -942,6 +1035,7 @@ const lower = (
     modules = { ...modules, ...pages.modules }
   }
 
+  const registry = integrationRegistry(options, nativeModules)
   const imports = new Set<string>()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))
   const { files, prepared } = prepareScripts(
@@ -951,7 +1045,9 @@ const lower = (
     imports,
     pages?.routes,
     symbols,
+    registry,
     readComponent,
+    services,
   )
   for (const [name, spec] of Object.entries(prepared)) {
     if (!spec.setup) models.set(name + 'Bindings', spec.bindings)
@@ -977,7 +1073,8 @@ const lower = (
     files.get(spec.filename).renders.push(resolve(name).code)
   }
 
-  return { files, imports, packageNames: { [routerPackage]: 'router' } }
+  registry.verify()
+  return { files, imports, packageNames: { [routerPackage]: 'router' }, packageAliases: registry.packageAliases }
 }
 
 const outputName = filename => {
@@ -1001,3 +1098,4 @@ export const { compile, compileFiles, writeGenerated } = createCompiler<CompileO
   outputName,
   lower,
 )
+export { sharedPlugin, pluginServices, type ServiceType } from './plugins.js'

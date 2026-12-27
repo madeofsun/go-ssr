@@ -7,7 +7,6 @@ export const goPackages = {
   colada: 'go-forks/colada',
   pinia: 'go-forks/pinia',
   router: 'go-forks/vue-router',
-  vuetify: 'go-forks/vuetify',
 } as const
 
 const paths = new Set<string>(Object.values(goPackages))

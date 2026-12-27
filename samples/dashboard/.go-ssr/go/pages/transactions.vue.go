@@ -4,7 +4,7 @@
 package vueApp
 
 import (
-	"github.com/madeofsun/go-ssr/go-forks/vuetify"
+	_integration1 "github.com/madeofsun/go-ssr/go-forks/vuetify"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/stores"
 )
@@ -30,7 +30,7 @@ func RenderPageTransactionsWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slot
 			out.WriteString(slotScope)
 			out.WriteString("></i>Export")
 		}
-		vuetify.VBtn(out, "text", ssr.Attrs{{Name: "class", Value: ssr.ClassString("export")}}, ssr.Slots{
+		_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("export")}}, ssr.Slots{
 			{Name: "default", Render: slot1},
 		})
 		var slot2 func(string)
@@ -71,7 +71,7 @@ func RenderPageTransactionsWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slot
 					out.WriteString(slotScope)
 					out.WriteString("></i>")
 				}
-				vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(vPortfolio.State.Model.Trades[i0].Symbol))}}, ssr.Slots{
+				_integration1.VAvatar(out, struct{}{}, ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(vPortfolio.State.Model.Trades[i0].Symbol))}}, ssr.Slots{
 					{Name: "default", Render: slot3},
 				})
 				out.WriteString("<b")
@@ -112,11 +112,11 @@ func RenderPageTransactionsWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slot
 			}
 			out.WriteString("<!--]--></tbody>")
 		}
-		vuetify.VTable(out, "", ssr.Attrs{{Name: "class", Value: ssr.ClassString("holdings activity")}}, ssr.Slots{
+		_integration1.VTable(out, struct{}{}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("holdings activity")}}, ssr.Slots{
 			{Name: "default", Render: slot2},
 		})
 	}
-	vuetify.VCard(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel ledger")}}, ssr.Slots{
+	_integration1.VCard(out, _integration1.VCardProps{Variant: "flat"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel ledger")}}, ssr.Slots{
 		{Name: "default", Render: slot0},
 	})
 }

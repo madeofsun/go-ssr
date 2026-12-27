@@ -19,11 +19,12 @@ import (
 )
 
 type request struct {
-	Sources      map[string]string
-	Names        map[string]string
-	Imports      []string
-	ImportPath   string
-	PackageNames map[string]string
+	Sources        map[string]string
+	Names          map[string]string
+	Imports        []string
+	ImportPath     string
+	PackageNames   map[string]string
+	PackageAliases map[string]string
 }
 
 func main() {
@@ -51,6 +52,9 @@ func link(req request) (map[string]string, error) {
 	paths := make(map[string]string)
 	for _, pkg := range req.Imports {
 		paths[cmp.Or(req.PackageNames[pkg], path.Base(pkg))] = pkg
+	}
+	for pkg, alias := range req.PackageAliases {
+		paths[alias] = pkg
 	}
 
 	fset := token.NewFileSet()
@@ -155,7 +159,11 @@ func link(req request) (map[string]string, error) {
 		aliases := make(map[string]string)
 		for _, id := range file.Unresolved {
 			if pkg, ok := paths[id.Name]; ok {
-				imports[pkg] = ""
+				alias := req.PackageAliases[pkg]
+				imports[pkg] = alias
+				if alias != "" && alias != id.Name {
+					rename(id, alias)
+				}
 				continue
 			}
 

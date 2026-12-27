@@ -1,14 +1,15 @@
 import type { ModuleSymbols } from './symbols.js'
-import { compileModule } from './modules.js'
+import { asyncModule, compileModule, dataModule, formatModule } from './modules.js'
+import { integrationRegistry, type IntegrationOptions } from './integrations.js'
 import { createCompiler, validateSourcePath } from './output.js'
 import { checkSharedOperation } from './safety.js'
 import { sourceFile } from './spread.js'
 
 export { CompilerDiagnostic, formatDiagnostic, runGenerator } from './diagnostics.js'
+export type { CompilerIntegration, ComponentIntegration, IntegrationOptions } from './integrations.js'
 
-export type CompileOptions = {
+export type CompileOptions = IntegrationOptions & {
   packageName: string
-  runtimeModule?: string
   modules: Record<string, string>
 }
 
@@ -22,7 +23,8 @@ const checkStatement = (node: unknown) => {
   }
 }
 
-const lower = ({ modules }: Omit<CompileOptions, 'packageName'>, symbols: ModuleSymbols) => {
+const lower = ({ modules, ...options }: Omit<CompileOptions, 'packageName'>, symbols: ModuleSymbols) => {
+  const registry = integrationRegistry(options, [asyncModule, dataModule, formatModule])
   const files = new Map<string, ReturnType<typeof sourceFile>>()
   const records = new Map()
   const imports = new Set<string>()
@@ -31,11 +33,17 @@ const lower = ({ modules }: Omit<CompileOptions, 'packageName'>, symbols: Module
   for (const [filename, source] of Object.entries(modules)) {
     if (!filename.endsWith('.go.ts')) throw new Error(`Expected a shared *.go.ts module: ${filename}`)
     const unit = sourceFile(records)
-    compileModule(filename, source, { ...unit, imports, functions, symbols, exportHelpers: true }, checkStatement)
+    compileModule(
+      filename,
+      source,
+      { ...unit, imports, functions, symbols, registry, exportHelpers: true },
+      checkStatement,
+    )
     files.set(filename, unit)
   }
 
-  return { files, imports }
+  registry.verify()
+  return { files, imports, packageAliases: registry.packageAliases }
 }
 
 const outputName = (filename: string) => {

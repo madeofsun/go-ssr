@@ -13,13 +13,21 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:4173", "HTTP listen address")
 	flag.Parse()
 
-	mux, err := platform.New(client, func(w http.ResponseWriter, r *http.Request, page *platform.Page) {
-		if page.Match(vueApp.MatchRoute) && page.Navigate(nil) {
+	handlers, err := platform.NewHandlers(client, platform.HandlerOptions{
+		Match:   vueApp.MatchRoute,
+		Plugins: vueApp.Plugins(),
+		Document: func(w http.ResponseWriter, r *http.Request, page *platform.Page) {
 			page.Render(vueApp.RenderApp)
-		}
+		},
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
+	mux := http.NewServeMux()
+	if handlers.Assets != nil {
+		mux.Handle("/assets/", handlers.Assets)
+	}
+	mux.Handle("/navigation/", http.StripPrefix("/navigation", handlers.Navigation))
+	mux.Handle("/", handlers.Document)
 	log.Fatal(platform.Serve(*addr, mux))
 }

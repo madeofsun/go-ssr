@@ -1,4 +1,12 @@
-import { asyncModule, checkSharedOperation, dataModule, diagnose, failure, formatModule } from '@go-ssr/compiler/core'
+import {
+  asyncModule,
+  checkSharedOperation,
+  dataModule,
+  diagnose,
+  failure,
+  formatModule,
+  type IntegrationRegistry,
+} from '@go-ssr/compiler/core'
 import { isBuiltin } from 'node:module'
 import { posix as path } from 'node:path'
 import { babelParse, parse } from 'vue/compiler-sfc'
@@ -18,7 +26,18 @@ import { setupEffects } from './safety.js'
 export { clientOnly }
 
 export const routerModule = '@go-ssr/runtime/router'
-export const vuetifyModule = 'vuetify/components'
+export const nativeModules = [
+  'vue',
+  'pinia',
+  '@pinia/colada',
+  'vue-router',
+  formatModule,
+  dataModule,
+  asyncModule,
+  routerModule,
+  clientOnly,
+  '@go-ssr/platform-vue',
+]
 
 export const clean = id => id.replaceAll('\\', '/').split(/[?#]/)[0]
 const serverAPI = id =>
@@ -72,9 +91,15 @@ type EdgeOptions = {
   resolved?: boolean
   browser?: boolean
   widget?: boolean
+  integrations?: Pick<IntegrationRegistry, 'has'>
 }
 
-export const checkEdge = (filename, target, location, { resolved, browser, widget }: EdgeOptions = {}) => {
+export const checkEdge = (
+  filename,
+  target,
+  location,
+  { resolved, browser, widget, integrations }: EdgeOptions = {},
+) => {
   const name = clean(target)
   if ((resolved || target.startsWith('.') || path.isAbsolute(target)) && plainVue(name)) {
     // Plain components can compose further Vue children. The first edge
@@ -99,18 +124,8 @@ export const checkEdge = (filename, target, location, { resolved, browser, widge
     !browser &&
     !resolved &&
     nativeSource(filename) &&
-    ![
-      'vue',
-      'pinia',
-      '@pinia/colada',
-      'vue-router',
-      formatModule,
-      dataModule,
-      asyncModule,
-      routerModule,
-      clientOnly,
-      vuetifyModule,
-    ].includes(target)
+    !nativeModules.includes(target) &&
+    !integrations?.has(target)
   ) {
     if (!target.startsWith('.')) {
       fail(`Unsupported import: shared dependency ${target} needs a paired Go implementation`)
@@ -204,10 +219,11 @@ export const checkSource = (
   source: string,
   requiredExtension?: string,
   graph?: ReturnType<typeof boundaryGraph>,
+  integrations?: Pick<IntegrationRegistry, 'has'>,
 ) => {
   // A new SFC may have lost its script entirely.
   graph?.invalidate(filename)
-  return diagnose(filename, source, () => inspectSource(filename, source, requiredExtension, graph))
+  return diagnose(filename, source, () => inspectSource(filename, source, requiredExtension, graph, integrations))
 }
 
 const declarationName = stmt => {
@@ -216,7 +232,7 @@ const declarationName = stmt => {
   return id?.type === 'Identifier' ? id.name : undefined
 }
 
-const inspectSource = (filename, source, requiredExtension, graph) => {
+const inspectSource = (filename, source, requiredExtension, graph, integrations) => {
   const native = nativeSource(filename)
   const vue = filename.endsWith('.vue')
 
@@ -320,7 +336,7 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
       if (specifier.value === 'pinia') checkPiniaImport(filename, node, native && !browser)
       const widget =
         browser && node.type === 'ImportDeclaration' && filename.endsWith('.go.vue') && widgetImport(specifier.value)
-      checkEdge(filename, specifier.value, location, { browser, widget })
+      checkEdge(filename, specifier.value, location, { browser, widget, integrations })
       if (browser) clientImports.add(specifier.value)
     } else if (native && specifier) {
       throw failure(location, 'Expected a literal module path')
@@ -352,7 +368,7 @@ const inspectSource = (filename, source, requiredExtension, graph) => {
 
     for (const block of [descriptor.script, descriptor.scriptSetup]) {
       if (!block) continue
-      if (block.src) checkEdge(filename, block.src, block)
+      if (block.src) checkEdge(filename, block.src, block, { integrations })
       const { line, column, offset } = block.loc.start
       blocks.push({
         code: block.content,

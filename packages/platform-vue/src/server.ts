@@ -7,6 +7,7 @@ type Hydration = {
 }
 
 type ServerRenderOptions = RenderOptions & {
+  serializeStores?: boolean
   dehydrate?: (state: Hydration) => void
 }
 
@@ -14,6 +15,7 @@ type ServerRenderOptions = RenderOptions & {
 export const renderPage = async (navigation: Navigation, options?: ServerRenderOptions) => {
   const context: SSRContext = {}
   const html = await renderToString(navigation.create(true, options), context)
+  const plugins = await navigation.collectPluginState?.()
   const state: Hydration = {
     stores: { ...navigation.pinia.state.value },
     queries: navigation.queries?.snapshot() ?? [],
@@ -27,7 +29,8 @@ export const renderPage = async (navigation: Navigation, options?: ServerRenderO
     stores,
     queries,
     teleports: context.teleports ?? {},
-    stateScripts: (state?: unknown) => stateScripts(stores, state, options?.setup, queries),
+    stateScripts: (state?: unknown) =>
+      stateScripts(options?.serializeStores === false ? undefined : stores, state, options?.setup, queries, plugins),
   }
 }
 
@@ -40,11 +43,18 @@ const script = (id: string, value: unknown) => {
   return `<script type="application/json" id="${id}">${json}</script>`
 }
 
-export const stateScripts = (stores: object, state?: unknown, setup?: object, queries?: QuerySnapshot[]) => {
+export const stateScripts = (
+  stores: object | undefined,
+  state?: unknown,
+  setup?: object,
+  queries?: QuerySnapshot[],
+  plugins?: Record<string, unknown>,
+) => {
   return (
     (state === undefined ? '' : script('state', state)) +
-    script('pinia-state', stores) +
+    (stores === undefined ? '' : script('pinia-state', stores)) +
     (queries?.length ? script('colada-state', queries) : '') +
-    (setup === undefined ? '' : script('setup-data', setup))
+    (setup === undefined ? '' : script('setup-data', setup)) +
+    (stores === undefined || (plugins && Object.keys(plugins).length) ? script('plugin-state', plugins ?? {}) : '')
   )
 }

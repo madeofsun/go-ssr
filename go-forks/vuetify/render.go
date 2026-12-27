@@ -47,9 +47,13 @@ func defaults(out *ssr.Buffer, slots ssr.Slots) {
 	out.WriteString(ssr.FragmentEnd)
 }
 
-func VBtn(out *ssr.Buffer, variant string, attrs ssr.Attrs, slots ssr.Slots) {
+type VBtnProps struct {
+	Variant string
+}
+
+func VBtn(out *ssr.Buffer, props VBtnProps, attrs ssr.Attrs, slots ssr.Slots) {
 	out.WriteString(`<button type="button"`)
-	classes(out, "v-btn", variant, attrs)
+	classes(out, "v-btn", props.Variant, attrs)
 	for _, a := range attrs {
 		if a.Name == "aria-label" && !a.Omit {
 			out.MergedAttr(a.Name, a.Value)
@@ -61,7 +65,7 @@ func VBtn(out *ssr.Buffer, variant string, attrs ssr.Attrs, slots ssr.Slots) {
 	out.WriteString(`</span><!----><!----></button>`)
 }
 
-func VAvatar(out *ssr.Buffer, _ string, attrs ssr.Attrs, slots ssr.Slots) {
+func VAvatar(out *ssr.Buffer, _ struct{}, attrs ssr.Attrs, slots ssr.Slots) {
 	out.WriteString("<div")
 	classes(out, "v-avatar", "flat", attrs)
 	out.WriteString(">")
@@ -69,15 +73,19 @@ func VAvatar(out *ssr.Buffer, _ string, attrs ssr.Attrs, slots ssr.Slots) {
 	out.WriteString(`<!--[--><!----><span class="v-avatar__underlay"></span><!--]--></div>`)
 }
 
-func VChip(out *ssr.Buffer, variant string, attrs ssr.Attrs, slots ssr.Slots) {
+type VChipProps struct {
+	Variant string
+}
+
+func VChip(out *ssr.Buffer, props VChipProps, attrs ssr.Attrs, slots ssr.Slots) {
 	out.WriteString("<span")
-	classes(out, "v-chip", variant, attrs)
+	classes(out, "v-chip", props.Variant, attrs)
 	out.WriteString(` draggable="false"><!--[--><!----><span class="v-chip__underlay"></span><!--]--><!----><!----><div class="v-chip__content" data-no-activator>`)
 	out.Slot(slots.Get("default"), "", nil)
 	out.WriteString(`</div><!----><!----></span>`)
 }
 
-func VTable(out *ssr.Buffer, _ string, attrs ssr.Attrs, slots ssr.Slots) {
+func VTable(out *ssr.Buffer, _ struct{}, attrs ssr.Attrs, slots ssr.Slots) {
 	out.WriteString("<div")
 	classes(out, "v-table", "", attrs)
 	out.WriteString(`><!----><div class="v-table__wrapper" style=""><table><!---->`)
@@ -93,9 +101,13 @@ const inactiveLoader = `<div class="v-card__loader"><div class="v-progress-linea
 	`<div class="v-progress-linear__indeterminate"><!----><!--[--><div class="v-progress-linear__indeterminate long" style=""></div>` +
 	`<div class="v-progress-linear__indeterminate short" style=""></div><!--]--></div><!--]--><!----></div></div>`
 
-func VCard(out *ssr.Buffer, variant string, attrs ssr.Attrs, slots ssr.Slots) {
+type VCardProps struct {
+	Variant string
+}
+
+func VCard(out *ssr.Buffer, props VCardProps, attrs ssr.Attrs, slots ssr.Slots) {
 	out.WriteString("<div")
-	classes(out, "v-card", variant, attrs)
+	classes(out, "v-card", props.Variant, attrs)
 	out.WriteString("><!---->" + inactiveLoader + "<!----><!---->")
 	out.Slot(slots.Get("default"), "", nil)
 	out.WriteString(`<!----><!--[--><!----><span class="v-card__underlay"></span><!--]--></div>`)

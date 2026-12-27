@@ -845,3 +845,15 @@ test('computed component selectors compile both prop contracts without a runtime
     '<b>First selected</b><b>Second selected</b>',
   )
 })
+
+test('shared setup rejects plugin services missing from the shared registry', () => {
+  const script = `import { usePluginServices } from '@go-ssr/platform-vue'`
+  const message = /Unknown shared plugin service dialog/
+
+  assert.throws(
+    () => generate(script + '\nconst services = usePluginServices()', '<p>{{ services.dialog }}</p>'),
+    message,
+  )
+  assert.throws(() => generate(script + '\nconst dialog = usePluginServices().dialog', '<p>{{ dialog }}</p>'), message)
+  assert.throws(() => generate(script + '\nconst { dialog } = usePluginServices()', '<p>{{ dialog }}</p>'), message)
+})

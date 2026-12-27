@@ -12,6 +12,9 @@ import {
   functionResult,
   goType,
   importFormats,
+  importIntegration,
+  type IntegratedComponent,
+  type IntegrationRegistry,
   initializer,
   isLiteral,
   isRoutineResult,
@@ -40,12 +43,12 @@ import {
   type PreparedComponent,
 } from './router.js'
 import { bindStore, compileStore, storeRefs } from './pinia.js'
-import { sourceFile } from './bindings.js'
-import { boundaryGraph, checkSource, clientOnly, routerModule, vuetifyModule } from './boundaries.js'
+import { serviceBinding, sourceFile } from './bindings.js'
+import type { ServiceType } from './plugins.js'
+import { boundaryGraph, checkSource, clientOnly, routerModule } from './boundaries.js'
 import { queryModule, setupQuery } from './colada.js'
 import { compileMiddleware } from './middleware.js'
 import { loaderEdits, type TransformResult } from './transforms.js'
-import { variants } from './vuetify.js'
 import { setupEffects, watchParts } from './safety.js'
 
 const sharedModule = (filename, source, common) => {
@@ -138,7 +141,7 @@ const sharedModule = (filename, source, common) => {
   return result
 }
 
-export const transformLoaders = (filename, source, output = source, read, routes) => {
+export const transformLoaders = (filename, source, output = source, read, routes, registry?: IntegrationRegistry) => {
   const edits = loaderEdits(output, filename)
   const records = new Map()
   const modules = new Map()
@@ -149,20 +152,36 @@ export const transformLoaders = (filename, source, output = source, read, routes
     if (!read || !file.startsWith('src/') || !file.endsWith('.go.ts') || file.startsWith('src/middleware/')) return
     if (modules.has(file)) throw new Error('Circular middleware dependency ' + file)
     modules.set(file, null)
-    const { source, store } = checkSource(file, read(file), 'ts')
+    const { source, store } = checkSource(file, read(file), 'ts', undefined, registry)
     const result = sharedModule(file, source, { ...common, ...sourceFile(records), store })
     modules.set(file, result)
     return result
   }
 
-  const common = { modules, dependency, routes, imports: new Set(), functions: new Set(), symbols: moduleSymbols(true) }
+  const common = {
+    modules,
+    dependency,
+    routes,
+    imports: new Set(),
+    functions: new Set(),
+    symbols: moduleSymbols(true),
+    registry,
+  }
   sharedModule(filename, source, { ...common, ...sourceFile(records), edits })
   return edits.result()
 }
 
-const readImport = (node, env) => {
+const readImport = (node, env, original: string) => {
   const source = node.source.value
   if (source === formatModule) return importFormats(node, env)
+
+  if (
+    importIntegration(node, env, original, (name, value) => {
+      check(!Object.hasOwn(env.components, name), `Conflicting component name ${name}`, node)
+      env.integrated.set(name, value)
+    })
+  )
+    return
 
   if (source === clientOnly) {
     const [spec] = node.specifiers
@@ -196,6 +215,12 @@ const readImport = (node, env) => {
 
     check(spec.type === 'ImportSpecifier', 'Expected named imports')
     const symbol = spec.imported.name
+    if (source === '@go-ssr/platform-vue') {
+      check(!typeOnly && symbol === 'usePluginServices', 'Import usePluginServices by name', spec)
+      env.apis.set(name, symbol)
+      env.scope.set(name, { type: 'usePluginServices', services: env.services })
+      continue
+    }
     if (source === 'vue-router') {
       check(
         env.routes &&
@@ -219,15 +244,6 @@ const readImport = (node, env) => {
     if (source === 'pinia') {
       check(!typeOnly && symbol === 'storeToRefs', 'Import storeToRefs from pinia in shared setup', spec)
       env.apis.set(name, symbol)
-      continue
-    }
-
-    if (source === vuetifyModule) {
-      check(
-        !typeOnly && name === symbol && Object.hasOwn(variants, name) && !env.components[name],
-        `Unsupported native Vuetify component: ${name}`,
-      )
-      env.vuetify.add(name)
       continue
     }
 
@@ -415,6 +431,30 @@ const setupValue = (expr, api, env, declared) => {
   return initializer(expr, declared, env, env.scope)
 }
 
+const bindServices = (id, call, env) => {
+  check(id && !call.arguments.length, 'Bind usePluginServices() to a constant', call)
+  const bind = (name, value) => {
+    env.scope.set(name, value)
+    env.members.set(name, value)
+  }
+  if (id.type === 'Identifier') {
+    bind(id.name, { type: 'pluginServices', services: env.services })
+    return
+  }
+  check(id.type === 'ObjectPattern', 'Destructure plugin services by name', id)
+  for (const prop of id.properties) {
+    check(
+      prop.type === 'ObjectProperty' &&
+        !prop.computed &&
+        prop.key.type === 'Identifier' &&
+        prop.value.type === 'Identifier',
+      'Destructure plugin services by name',
+      prop,
+    )
+    bind(prop.value.name, serviceBinding(env.services, prop.key.name, prop))
+  }
+}
+
 const setupDeclaration = (node, env) => {
   const { id, init } = setupBinding(node)
   check(init, `Unsupported setup statement: ${node.type}`)
@@ -422,6 +462,7 @@ const setupDeclaration = (node, env) => {
   const name = id?.name
   const callee = init.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name
   const api = env.apis.get(callee)
+  if (api === 'usePluginServices') return bindServices(id, init, env)
   const factory = env.scope.get(callee)
 
   if (api === 'useQuery') return setupQuery(id, init, env)
@@ -467,7 +508,7 @@ const setupDeclaration = (node, env) => {
     // Keep component references out of the data model. Only the selector
     // boolean needs storage in Go. Both targets remain known to the compiler.
     const choice = api === 'computed' ? expr.body : expr
-    const imported = n => n.type === 'Identifier' && (env.children.has(n.name) || env.vuetify.has(n.name))
+    const imported = n => n.type === 'Identifier' && (env.children.has(n.name) || env.integrated.has(n.name))
     if (
       (!api || api === 'computed') &&
       choice?.type === 'ConditionalExpression' &&
@@ -516,7 +557,7 @@ const setupDeclaration = (node, env) => {
 const componentGraph = (entries: Record<string, ComponentSource>, read?: (filename: string) => string) => {
   const sources = new Map(Object.entries(entries))
   const names = new Map<string, string>()
-  const reserved = new Set(['ClientOnly', 'RouterLink', 'RouterView', ...Object.keys(variants)])
+  const reserved = new Set(['ClientOnly', 'RouterLink', 'RouterView'])
 
   for (const [name, { filename }] of sources) {
     if (names.has(filename)) throw new Error(`Duplicate component source: ${filename}`)
@@ -555,11 +596,13 @@ export const prepareScripts = (
   imports,
   routes,
   symbols: ModuleSymbols,
+  registry: IntegrationRegistry,
   readComponent?: (filename: string) => string,
+  services: ReadonlyMap<string, ServiceType> = new Map(),
 ) => {
   const files = new Map()
   const shared = new Map()
-  const common = { imports, functions: new Set(), modules: shared, symbols }
+  const common = { imports, functions: new Set(), modules: shared, symbols, registry }
   if (routes) {
     const unit = sourceFile(models)
     files.set('src/pages', unit)
@@ -578,7 +621,7 @@ export const prepareScripts = (
   const graph = boundaryGraph()
 
   for (const [file, original] of Object.entries(modules)) {
-    const { source, store, routes: records } = checkSource(file, original, 'ts', graph)
+    const { source, store, routes: records } = checkSource(file, original, 'ts', graph, registry)
     const unit = sourceFile(models)
     files.set(file, unit)
     if (records) {
@@ -610,7 +653,7 @@ export const prepareScripts = (
 
   // Map iteration includes children added by readImport after browser-only code is removed.
   for (const [name, component] of sources) {
-    const { source } = checkSource(component.filename, component.source, 'vue', graph)
+    const { source } = checkSource(component.filename, component.source, 'vue', graph, registry)
     const spec = { ...component, source, original: component.source }
     const unit = sourceFile(models)
     files.set(spec.filename, unit)
@@ -651,6 +694,7 @@ export const prepareScripts = (
       declareLocalName: fieldScope(),
       components,
       resolveComponent,
+      services,
       modules: shared,
       types: new Map(),
       scope: new Map(),
@@ -659,7 +703,7 @@ export const prepareScripts = (
       routes,
       router: new Set(),
       children: new Map<string, string>(),
-      vuetify: new Set(),
+      integrated: new Map<string, IntegratedComponent>(),
       selectors: new Map(),
       locals: [],
     }
@@ -670,7 +714,7 @@ export const prepareScripts = (
         spec.original ?? spec.source,
         () => {
           if (node.type === 'ImportDeclaration') {
-            readImport(node, env)
+            readImport(node, env, spec.original)
           } else if (isRecordDeclaration(node)) {
             readRecord(node, env, name)
           } else {
@@ -681,7 +725,7 @@ export const prepareScripts = (
       )
     }
 
-    const { props, members, locals, children, inheritAttrs, vuetify } = env
+    const { props, members, locals, children, inheritAttrs, integrated } = env
     prepared[name] = {
       ...spec,
       bindings: models.get(props) ?? {},
@@ -693,7 +737,7 @@ export const prepareScripts = (
         locals,
         children,
         inheritAttrs,
-        vuetify,
+        integrated,
         clientOnly: env.clientOnly,
         selectors: env.selectors,
         async: env.async,

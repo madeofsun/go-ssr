@@ -15,6 +15,12 @@ export {
   typeOf,
 } from './functions.js'
 export { goPackages } from './go-imports.js'
+export {
+  importIntegration,
+  integrationRegistry,
+  type IntegratedComponent,
+  type IntegrationRegistry,
+} from './integrations.js'
 export { compileBody, requireNode, type AsyncBinding } from './loaders.js'
 export { asyncModule, compileModule, dataModule, formatModule } from './modules.js'
 export { createCompiler, validateSourcePath } from './output.js'

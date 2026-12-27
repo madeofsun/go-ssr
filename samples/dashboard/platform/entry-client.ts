@@ -1,4 +1,3 @@
-import 'vuetify/styles'
 import '../src/style.css'
 import { app } from './app'
 

@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, createServer } from 'vite'
 import { generate } from './generate.js'
 import type { Project } from './project.js'
-import { vueGo } from './vite.js'
+import { projectVite } from './vite.js'
 
 const usage = 'go-ssr generate [--check] | typecheck | dev | build | preview [server flags]'
 
@@ -20,40 +20,32 @@ const main = async () => {
     throw new Error(usage)
   }
 
+  if (command === 'dev') {
+    const configFile = fileURLToPath(new URL('./dev-config.js', import.meta.url))
+    const server = await createServer({ configFile, configLoader: 'native' })
+    await server.listen()
+    server.printUrls()
+    return
+  }
+
   const config = resolve('go-ssr.config.ts')
   const project: Project = (await import(pathToFileURL(config).href)).default
   const { root, vite } = project
   const run = (binary: string, flags: string[]) => execFileSync(binary, flags, { cwd: root, stdio: 'inherit' })
 
-  await generate(project, {
-    typesOnly: command === 'typecheck' || command === 'dev',
+  const resolved = await generate(project, {
+    typesOnly: command === 'typecheck',
     check,
     development,
     output: development ? args[0] : undefined,
   })
   if (process.exitCode || command === 'generate' || development) return
 
-  if (command !== 'dev') {
-    const require = createRequire(config)
-    run(process.execPath, [require.resolve('vue-tsc/bin/vue-tsc.js'), '--noEmit'])
-    if (command === 'typecheck') return
-  }
+  const require = createRequire(config)
+  run(process.execPath, [require.resolve('vue-tsc/bin/vue-tsc.js'), '--noEmit'])
+  if (command === 'typecheck') return
 
-  const options = vueGo({
-    ...vite,
-    root,
-    generator: fileURLToPath(import.meta.url),
-    inputs: [config, ...(project.watch ?? [])],
-  })
-  const viteConfig = { ...options, configFile: false as const }
-  if (command === 'dev') {
-    const server = await createServer(viteConfig)
-    await server.listen()
-    server.printUrls()
-    return
-  }
-
-  await build(viteConfig)
+  await build({ ...projectVite(resolved), configFile: false })
   const tags = vite?.tags?.join(',')
   const flags = tags ? ['-tags', tags] : []
   run('go', ['build', '-mod=mod', ...flags, './.go-ssr/go/...'])

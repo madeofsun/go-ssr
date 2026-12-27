@@ -193,3 +193,12 @@ func (b *Buffer) SetupData() map[string]any {
 	}
 	return b.request.results
 }
+
+// Fail stops this subtree before its render or setup data can be published.
+func (b *Buffer) Fail(err error) {
+	if b.request == nil {
+		b.request = &setupState{err: err}
+	} else if b.request.err == nil {
+		b.request.err = err
+	}
+}

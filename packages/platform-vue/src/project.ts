@@ -1,7 +1,12 @@
+import type { CompilerIntegration } from '@go-ssr/compiler-vue'
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { vueGo } from './vite.js'
+import { moduleResources, orderModules, type ModuleRegistration } from './modules.js'
+
+export { defineModule } from './modules.js'
+export type { ModuleContext, ModuleRegistration, ProjectResource, ProjectResources } from './modules.js'
 
 export type Template = {
   filename: string
@@ -19,7 +24,9 @@ export type Project = {
   runtimeModule?: string
   modules?: string[]
   components?: Record<string, string>
-  vite?: Omit<Parameters<typeof vueGo>[0], 'root'>
+  vite?: Omit<Parameters<typeof vueGo>[0], 'root' | 'resources' | 'integrations'>
+  integrations?: readonly CompilerIntegration[]
+  extensions?: readonly ModuleRegistration[]
   watch?: string[]
   setup?(ctx: ProjectContext): void | Promise<void>
 }
@@ -31,37 +38,46 @@ const sourceDirectory = `${generated}/templates`
 const typeDirectory = `${generated}/types`
 const typeEntry = `${generated}/types.d.ts`
 
+type TemplateRegistration = {
+  contents: Template['contents']
+  owner: string
+}
+
 export const resolveProject = async (project: Project) => {
   if (project.root.protocol !== 'file:' || !project.root.pathname.endsWith('/')) {
     throw new Error('The project root must be a file URL ending in /')
   }
 
-  const registrations = new Map<string, Template['contents']>()
-  const register = ({ filename, contents }: Template, declaration: boolean) => {
+  const modules = orderModules(project.extensions ?? [])
+  const resources = moduleResources(project.root, project.integrations)
+  const registrations = new Map<string, TemplateRegistration>()
+  const register = ({ filename, contents }: Template, declaration: boolean, owner: string) => {
     if (!/^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/.test(filename) || declaration !== filename.endsWith('.d.ts')) {
       throw new Error(`Invalid ${declaration ? 'type template' : 'template'} filename: ${filename}`)
     }
 
     const output = `${declaration ? typeDirectory : sourceDirectory}/${filename}`
     const key = output.toLowerCase()
-    for (const previous of registrations.keys()) {
+    for (const [previous, registration] of registrations) {
       const existing = previous.toLowerCase()
       if (key === existing || key.startsWith(existing + '/') || existing.startsWith(key + '/')) {
-        throw new Error(`Conflicting templates ${previous} and ${output}`)
+        throw new Error(`Conflicting templates ${previous} (${registration.owner}) and ${output} (${owner})`)
       }
     }
-    registrations.set(output, contents)
+    registrations.set(output, { contents, owner })
     return output
   }
 
-  await project.setup?.({
-    addTemplate: template => register(template, false),
-    addTypeTemplate: template => register(template, true),
+  const context = (owner: string): ProjectContext => ({
+    addTemplate: template => register(template, false, owner),
+    addTypeTemplate: template => register(template, true, owner),
   })
+  await project.setup?.(context('project'))
+  for (const module of modules) await module.setup(resources.context(module.name, context(module.name)))
 
   const templates = new Map<string, string>()
   const references: string[] = []
-  for (const [filename, contents] of registrations) {
+  for (const [filename, { contents }] of registrations) {
     templates.set(filename, typeof contents === 'string' ? contents : await contents())
     if (filename.startsWith(typeDirectory + '/')) {
       references.push(`/// <reference path="./${posix.relative(generated, filename)}" />`)
@@ -69,10 +85,10 @@ export const resolveProject = async (project: Project) => {
   }
   if (references.length) templates.set(typeEntry, references.join('\n') + '\n')
 
-  return { ...project, templates }
+  return { ...project, templates, ...resources.collect() }
 }
 
-type ResolvedProject = Awaited<ReturnType<typeof resolveProject>>
+export type ResolvedProject = Awaited<ReturnType<typeof resolveProject>>
 
 export const writeProjectTemplates = ({ root, templates }: ResolvedProject, { check = false } = {}) => {
   const directory = fileURLToPath(root)

@@ -26,6 +26,7 @@ type Output = {
   imports: Set<string>
   // A Go package can declare a name different from its directory.
   packageNames?: Record<string, string>
+  packageAliases?: Record<string, string>
 }
 
 type CompilerOptions = {
@@ -82,7 +83,7 @@ export const validateSourcePath = (filename: string, extensions: string[]) => {
 
 const singleFile = (
   packageName: string,
-  { files, imports }: Output,
+  { files, imports, packageAliases = {} }: Output,
   generatedBanner: string,
   resolveImport: (name: string) => string,
 ) => {
@@ -94,6 +95,14 @@ const singleFile = (
   // string literals when looking for references to shared rendering helpers.
   if (functions || /\bssr\./.test(definitions.replace(/"(?:\\.|[^"\\])*"/g, ''))) {
     imports.add(goPackages.ssr)
+  }
+
+  if (Object.keys(packageAliases).length) {
+    return linkSources({
+      sources: { 'views.go': `${generatedBanner}\npackage ${packageName}\n\n${definitions}\n\n${functions}\n` },
+      imports: [...imports].map(resolveImport),
+      packageAliases,
+    }).get('views.go')!
   }
 
   const input = `${generatedBanner}
@@ -124,7 +133,7 @@ ${functions}
 const splitFiles = (
   packageName: string,
   importPath: string,
-  { files, imports, packageNames }: Output,
+  { files, imports, packageNames, packageAliases }: Output,
   names: Record<string, string>,
   generatedBanner: string,
   outputName: (filename: string) => string,
@@ -146,23 +155,34 @@ ${[...declarations, ...renders].join('\n\n')}
 `
   }
 
-  // Resolve references with Go's parser, so a field, local or HTML string
-  // that happens to share a name with a package never creates an import.
+  return linkSources({
+    sources,
+    names,
+    importPath,
+    imports: [...imports, goPackages.ssr].map(resolveImport),
+    packageAliases,
+    packageNames: Object.fromEntries(
+      Object.entries(packageNames ?? {}).map(([pkg, name]) => [resolveImport(pkg), name]),
+    ),
+  })
+}
+
+type LinkRequest = {
+  sources: Record<string, string>
+  imports: string[]
+  names?: Record<string, string>
+  importPath?: string
+  packageAliases?: Record<string, string>
+  packageNames?: Record<string, string>
+}
+
+// Resolve references with Go's parser, so a field, local or HTML string
+// that happens to share a name with a package never creates an import.
+const linkSources = (input: LinkRequest) => {
   const dir = mkdtempSync(join(tmpdir(), 'vue-go-files-'))
   try {
     const request = join(dir, 'input.json')
-    writeFileSync(
-      request,
-      JSON.stringify({
-        sources,
-        names,
-        importPath,
-        imports: [...imports, goPackages.ssr].map(resolveImport),
-        packageNames: Object.fromEntries(
-          Object.entries(packageNames ?? {}).map(([pkg, name]) => [resolveImport(pkg), name]),
-        ),
-      }),
-    )
+    writeFileSync(request, JSON.stringify(input))
     const result = execFileSync('go', ['run', linker, request], {
       encoding: 'utf8',
       stdio: 'pipe',

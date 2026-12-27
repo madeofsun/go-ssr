@@ -4,7 +4,7 @@
 package vueApp
 
 import (
-	"github.com/madeofsun/go-ssr/go-forks/vuetify"
+	_integration1 "github.com/madeofsun/go-ssr/go-forks/vuetify"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	view2 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/pages"
 	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/stores"
@@ -57,7 +57,7 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 		out.SlotContent()
 		out.WriteString("JD")
 	}
-	vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.ClassString("person")}}, ssr.Slots{
+	_integration1.VAvatar(out, struct{}{}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("person")}}, ssr.Slots{
 		{Name: "default", Render: slot0},
 	})
 	var slot1 func(string)
@@ -68,7 +68,7 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 		out.WriteString(slotScope)
 		out.WriteString("></i>")
 	}
-	vuetify.VBtn(out, "text", ssr.Attrs{
+	_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{
 		{Name: "class", Value: ssr.ClassString("mobile-menu square")},
 		{Name: "aria-label", Value: "Open navigation"},
 	}, ssr.Slots{
@@ -88,7 +88,7 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 		out.WriteString(slotScope)
 		out.WriteString(">⌘ K</kbd>")
 	}
-	vuetify.VBtn(out, "text", ssr.Attrs{
+	_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{
 		{Name: "class", Value: ssr.ClassString("search")},
 		{Name: "aria-label", Value: "Search assets"},
 	}, ssr.Slots{
@@ -108,7 +108,7 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 			out.WriteString("<!---->")
 		}
 	}
-	vuetify.VBtn(out, "text", ssr.Attrs{
+	_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{
 		{Name: "class", Value: ssr.ClassString("square bell")},
 		{Name: "aria-label", Value: "Notifications"},
 	}, ssr.Slots{
@@ -123,7 +123,7 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 		out.WriteString(slotScope)
 		out.WriteString(">Add transaction</span>")
 	}
-	vuetify.VBtn(out, "flat", ssr.Attrs{
+	_integration1.VBtn(out, _integration1.VBtnProps{Variant: "flat"}, ssr.Attrs{
 		{Name: "class", Value: ssr.ClassString("primary-btn")},
 		{Name: "aria-label", Value: "Add transaction"},
 	}, ssr.Slots{

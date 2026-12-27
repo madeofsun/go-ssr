@@ -198,6 +198,54 @@ extra files or directories relative to the app. Vite watches the enclosing
 Include `@go-ssr/runtime/macros` in `compilerOptions.types` in `tsconfig.json`
 for the `$clientOnly` declaration. See the [dashboard TypeScript config](../../samples/dashboard/tsconfig.json).
 
+## Install a build module
+
+Call the function returned by `defineModule()` to configure a module. Add the
+result to `extensions` in `go-ssr.config.ts`. A module receives its typed
+options in `setup()`. When the module declares `defaults`, callers can
+supply any subset of the options to override them.
+
+```ts
+import { defineModule, defineProject } from '@go-ssr/platform-vue/project'
+
+const account = defineModule({
+  name: 'account',
+  defaults: { stylesheet: true },
+  setup(options, ctx) {
+    ctx.addPage({ filename: 'login.go.vue', source: new URL('./account/Login.go.vue', import.meta.url) })
+    if (options.stylesheet) ctx.addCSS(new URL('./account/style.css', import.meta.url))
+  },
+})
+
+export default defineProject({
+  root: new URL('./', import.meta.url),
+  extensions: [account({ stylesheet: false })],
+})
+```
+
+Use `dependsOn` for required module names and `optionalDependencies` for
+module names that must run first when present. Declare every enabled module
+in `extensions`. Each module's setup completes before its dependents run.
+
+Fields passed to `addPage()`, `addLayout()`, `addMiddleware()`, and
+`addPlugin()` are the logical `filename` under the corresponding app
+directory and a `source` URL or project-relative path. To register generated
+source, pass the path returned by `addTemplate()` as `source`. Module setup
+can also register type templates, Vite plugins, and Vite configuration with
+`addTypeTemplate()`, `addVitePlugin()`, and `extendViteConfig()`.
+
+Use `projectVite()` in `vite.config.ts` to apply module registrations to the
+client build. Styles can be file URLs, paths relative to the project such as
+`./styles.css`, or package imports such as `example/styles.css`.
+
+```ts
+import { resolveProject } from '@go-ssr/platform-vue/project'
+import { projectVite } from '@go-ssr/platform-vue/vite'
+import project from './go-ssr.config'
+
+export default projectVite(await resolveProject(project))
+```
+
 ## Connect the entry points
 
 1. Register the root, routes and middleware with `defineApp` in [app.ts](../../samples/dashboard/platform/app.ts).
@@ -300,3 +348,29 @@ run `go mod download` and `npm run generate:notices`, then review the updated te
 `npm test` runs `npm run check:notices` after building both samples and their reference
 servers. The check compares the embedded notices with the licenses on disk and
 the modules linked into each binary.
+
+## Discover runtime plugins
+
+Put plugin files in `src/plugins`. A module can register the same files
+with `addPlugin({ filename, source })`. Each filename selects one form.
+
+- `name.go.ts` defines a shared plugin. Use a named `definePlugin` import
+  from `@go-ssr/platform-vue` and a default export. Setup can publish
+  JSON literals, read `ctx.services.name`, register an after-render
+  collector and return a `provide` object.
+- `name.ts` and `name.go` form a pair. Export a `platform.Plugin` variable
+  called `PluginName` in the Go package. For example, `02-session.go`
+  exports `Plugin02Session`. The two implementations must agree on their
+  dependencies and public services.
+- `name.client.ts` runs in the browser. Shared services exclude these files.
+
+Pass `vueApp.Plugins()` to `HandlerOptions.Plugins`. Import `plugins` and
+`middleware` from `.go-ssr/templates/registrations.client` in your
+[client entry](../../tests/consumer/fixture/platform/entry-client.ts).
+For a Node reference renderer, import the matching exports from
+`.go-ssr/templates/registrations.server`. That entry excludes browser modules
+before evaluation, including top-level DOM access. Shared plugins can only
+depend on other shared or paired plugins.
+
+Merge the module's global middleware with the app's global middleware.
+Regenerate when you add or rename a file.

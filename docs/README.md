@@ -13,6 +13,7 @@ To try the toolkit in a working project, [run a sample](samples/running.md).
 
 - [Set up go-ssr](platform/integration.md) · [Generate Go](platform/integration.md#generate-go) · [Configure Vite](platform/integration.md#configure-vite)
 - [How it works](platform/architecture.md) · [From request to hydration](platform/architecture.md#from-request-to-hydration) · [Generated files](platform/architecture.md#generated-files)
+- [Runtime plugins and hydration](platform/plugin-runtime.md)
 - [Embedded browser assets](platform/integration.md#embedded-browser-assets) · [License notices](platform/integration.md#license)
 
 ## Vue
@@ -30,7 +31,7 @@ To try the toolkit in a working project, [run a sample](samples/running.md).
 
 ## Compiler
 
-- [Compiler APIs](compiler/api.md) · [Export a Vue component](compiler/api.md#export-a-vue-component) · [Verify HTML parity](compiler/api.md#what-must-match)
+- [Compiler APIs](compiler/api.md) · [Compiler integrations](compiler/integrations.md) · [Export a Vue component](compiler/api.md#export-a-vue-component) · [Verify HTML parity](compiler/api.md#what-must-match)
 - [Shared TypeScript](compiler/typescript.md) · [Missing fields and null](compiler/typescript.md#missing-fields-and-null) · [Control-flow narrowing](compiler/typescript.md#control-flow-narrowing) · [Formatting](compiler/typescript.md#deterministic-formatting)
 
 ## Performance

@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/madeofsun/go-ssr/go-forks/vuetify"
+	_integration1 "github.com/madeofsun/go-ssr/go-forks/vuetify"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
 	"strconv"
@@ -112,7 +112,7 @@ func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Att
 			out.WriteString(slotScope)
 			out.WriteString("></i>")
 		}
-		vuetify.VAvatar(out, "", ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(props.Items[i0].Symbol))}}, ssr.Slots{
+		_integration1.VAvatar(out, struct{}{}, ssr.Attrs{{Name: "class", Value: ssr.Classes(ssr.ClassString("token"), ssr.ClassString(props.Items[i0].Symbol))}}, ssr.Slots{
 			{Name: "default", Render: slot0},
 		})
 		out.WriteString("<div><strong>")

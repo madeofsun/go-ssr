@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, realpathSync } from 'node:fs'
-import { posix, relative, sep } from 'node:path'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, posix, relative, sep } from 'node:path'
 import { compileFiles, runGenerator, writeGenerated } from '@go-ssr/compiler-vue'
 import { scanPages } from '@go-ssr/compiler-vue/routing'
+import { discoverPlugins, vueRegistrations, nativeRegistrations } from './plugin-files.js'
 import { writeApplicationTypes } from './application-types.js'
-import { resolveProject, writeProjectTemplates, type Project } from './project.js'
+import { resolveProject, writeProjectTemplates, type Project, type ResolvedProject } from './project.js'
 
 type GenerateOptions = {
   check?: boolean
@@ -29,6 +31,25 @@ const outputPath = (root: URL) => {
   return posix.join(module.Path, ...relative(module.Dir, realpathSync(root)).split(sep), outputDir)
 }
 
+const scanProjectPages = async (resources: ResolvedProject, check: boolean) => {
+  const { root } = resources
+  if (!check) return scanPages({ root, resources })
+
+  // Vue Router writes declarations itself. Keep check mode read-only in the project.
+  const file = new URL('.go-ssr/typed-router.d.ts', root)
+  const scratch = mkdtempSync(join(tmpdir(), 'go-ssr-router-'))
+  try {
+    const dts = join(scratch, 'typed-router.d.ts')
+    const pages = await scanPages({ root, resources, dts })
+    if (!existsSync(file) || readFileSync(file, 'utf8') !== readFileSync(dts, 'utf8')) {
+      throw new Error('Stale declaration: .go-ssr/typed-router.d.ts')
+    }
+    return pages
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
 export const generate = async (
   project: Project,
   {
@@ -40,14 +61,24 @@ export const generate = async (
 ) => {
   const resolved = await resolveProject(project)
   const { root, importPath, runtimeModule, modules = [], components, templates } = resolved
+  const plugins = discoverPlugins(resolved)
+  for (const target of ['client', 'server']) {
+    const registry = `.go-ssr/templates/registrations.${target}.ts`
+    if (templates.has(registry)) throw new Error(`Reserved template: ${registry}`)
+    templates.set(registry, vueRegistrations(plugins, resolved, target === 'server'))
+  }
   writeProjectTemplates(resolved, { check })
 
-  const pages = await scanPages({ root, check: check || development })
-  if (!check) writeApplicationTypes(root, pages)
-  if (typesOnly) return
+  const pages = await scanProjectPages(resolved, check)
+  writeApplicationTypes(root, pages, plugins, check)
+  if (typesOnly) return resolved
 
   const read = (filename: string) => templates.get(filename) ?? readFileSync(new URL(filename, root), 'utf8')
-  const shared = [...modules, ...[...templates.keys()].filter(file => file.endsWith('.go.ts'))]
+  const pluginSources = new Set(plugins.browser.values())
+  const shared = [
+    ...modules,
+    ...[...templates.keys()].filter(file => file.endsWith('.go.ts') && !pluginSources.has(file)),
+  ]
   runGenerator(() => {
     // Only a changed route table needs Vite to rescan its virtual routes module.
     if (development) process.stdout.write(JSON.stringify(pages.routes))
@@ -57,7 +88,10 @@ export const generate = async (
       packageName: 'vueApp',
       importPath: importPath ?? outputPath(root),
       runtimeModule,
+      root,
+      integrations: resolved.integrations,
       pages,
+      services: plugins.services,
       readComponent: read,
       modules: Object.fromEntries(shared.map(file => [file, read(file)])),
       components: Object.fromEntries(
@@ -67,6 +101,9 @@ export const generate = async (
         ]),
       ),
     })
+    if (files.has('plugins.go')) throw new Error('Reserved generated filename: plugins.go')
+    files.set('plugins.go', nativeRegistrations(resolved, plugins))
     writeGenerated(output ?? new URL(outputDir + '/', root), files, { check })
   })
+  return resolved
 }

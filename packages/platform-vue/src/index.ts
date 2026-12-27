@@ -13,6 +13,12 @@ import {
 } from 'vue-router'
 import { createNavigationGuard, type Middleware } from '@go-ssr/runtime/router'
 import { provideSetup } from '@go-ssr/runtime/setup'
+import { planPlugins, runPlugins, servicesKey, type Plugin } from './plugins.js'
+
+export { definePlugin, usePluginServices, type PluginContext, type Plugin } from './plugins.js'
+
+// oxlint-disable-next-line typescript/consistent-type-definitions -- Extended by generated application types.
+export interface PluginServices {}
 
 declare module 'vue-router' {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- Merge with Vue Router's RouteMeta.
@@ -48,6 +54,7 @@ export type Navigation = {
   router: Router
   create: (ssr: boolean, options?: RenderOptions) => App
   failure?: NavigationFailure | void
+  collectPluginState?: () => Promise<Record<string, unknown>>
 }
 
 type NavigationOptions = {
@@ -66,20 +73,29 @@ type Application = {
   colada?: QueryAdapter
   routes: readonly RouteRecordRaw[]
   middleware: Record<string, Middleware>
+  plugins?: Record<string, Plugin>
   install?: (app: App, ssr: boolean) => void
 }
 
-export const defineApp = ({ root, routes, middleware, install, colada }: Application) => {
-  const globals = Object.keys(middleware)
-    .sort()
-    .map(file => middleware[file])
+export const defineApp = ({ root, routes, middleware, plugins = {}, install, colada }: Application) => {
+  const browserPlan = planPlugins(plugins)
+  const shared = Object.entries(plugins).filter(([file]) => !file.endsWith('.client.ts'))
+  const serverPlan =
+    shared.length === Object.keys(plugins).length ? browserPlan : planPlugins(Object.fromEntries(shared))
+  const guards = new Map<string, Middleware>()
+  for (const [file, guard] of Object.entries(middleware)) {
+    const name = file.split('/').at(-1)!
+    if (guards.has(name)) throw new Error(`Duplicate global middleware ${name}`)
+    guards.set(name, guard)
+  }
+  const globals = [...guards.keys()].sort().map(name => guards.get(name)!)
 
-  // Only the route definitions are shared. Each navigation owns its stores,
-  // guard chain and history, including concurrent Node renders.
-  const createNavigation = (
+  const createNavigation = async (
     history: RouterHistory,
+    ssr: boolean,
     { stores, queries: seed, signal }: NavigationOptions,
-  ): Navigation => {
+    pluginState?: Record<string, unknown>,
+  ): Promise<Navigation> => {
     const pinia = createPinia()
     if (stores) {
       // Pinia installs refs into these records. Keep them local to this navigation.
@@ -87,6 +103,7 @@ export const defineApp = ({ root, routes, middleware, install, colada }: Applica
     }
 
     const queries = colada?.(pinia, seed)
+    const plugins = await runPlugins(ssr ? serverPlan : browserPlan, { ssr, signal, pinia, seed: pluginState })
     const router = createRouter({ routes, history, strict: true, sensitive: true })
     const app = { pinia, router }
     router.beforeEach(
@@ -104,16 +121,17 @@ export const defineApp = ({ root, routes, middleware, install, colada }: Applica
       const instance = build(root, props).use(pinia)
       queries?.install(instance)
       instance.use(router)
+      instance.provide(servicesKey, plugins.services)
       provideSetup(instance, setup)
       install?.(instance, ssr)
       return instance
     }
 
-    return { ...app, queries, create }
+    return { ...app, queries, create, collectPluginState: plugins.collectState }
   }
 
   const navigate = async (target: RouteLocationRaw, options: NavigationOptions = {}) => {
-    const navigation = createNavigation(createMemoryHistory(), options)
+    const navigation = await createNavigation(createMemoryHistory(), true, options)
     const failure = await navigation.router.push(target)
     return { ...navigation, failure }
   }
@@ -123,13 +141,16 @@ export const defineApp = ({ root, routes, middleware, install, colada }: Applica
     const queries = readState<QuerySnapshot[]>('colada-state')
     if (queries && !colada) throw new Error('Register @go-ssr/platform-vue/colada before hydrating queries')
     const { initialRoute, props } = options
-    const navigation = initialRoute
-      ? await navigate(initialRoute, { stores, queries })
-      : createNavigation(createWebHistory(), { stores, queries })
-    if (navigation.failure) throw navigation.failure
+    const pluginState = readState<Record<string, unknown>>('plugin-state')
+    const history = initialRoute ? createMemoryHistory() : createWebHistory()
+    const { router, create } = await createNavigation(history, false, { stores, queries }, pluginState)
+    if (initialRoute) {
+      const failure = await router.push(initialRoute)
+      if (failure) throw failure
+    }
 
-    const { router, create } = navigation
-    const app = create(stores !== undefined, { props, setup: readState('setup-data') })
+    const hydrate = stores !== undefined || pluginState !== undefined
+    const app = create(hydrate, { props, setup: readState('setup-data') })
     await router.isReady()
     if (!initialRoute && router.currentRoute.value.redirectedFrom) {
       // A client-only decision may require different page data.

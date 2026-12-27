@@ -4,7 +4,7 @@
 package vueApp
 
 import (
-	"github.com/madeofsun/go-ssr/go-forks/vuetify"
+	_integration1 "github.com/madeofsun/go-ssr/go-forks/vuetify"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	view2 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/components"
 	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/stores"
@@ -64,7 +64,7 @@ func RenderPageIndexWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scop
 				out.WriteString("></i>")
 				out.Text(vPortfolio.State.Model.Trend.Percent)
 			}
-			vuetify.VChip(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("change positive")}}, ssr.Slots{
+			_integration1.VChip(out, _integration1.VChipProps{Variant: "flat"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("change positive")}}, ssr.Slots{
 				{Name: "default", Render: slot1},
 			})
 			if !(vPortfolio.State.Model.Hidden) {
@@ -161,7 +161,7 @@ func RenderPageIndexWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scop
 			out.WriteString(">Retry chart</button></div>")
 		}
 	}
-	vuetify.VCard(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel balance")}}, ssr.Slots{
+	_integration1.VCard(out, _integration1.VCardProps{Variant: "flat"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel balance")}}, ssr.Slots{
 		{Name: "default", Render: slot0},
 	})
 	var slot2 func(string)
@@ -179,7 +179,7 @@ func RenderPageIndexWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scop
 			out.WriteString(slotScope)
 			out.WriteString("></i>")
 		}
-		vuetify.VBtn(out, "text", ssr.Attrs{
+		_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{
 			{Name: "class", Value: ssr.ClassString("small-icon")},
 			{Name: "aria-label", Value: "Allocation details"},
 		}, ssr.Slots{
@@ -219,7 +219,7 @@ func RenderPageIndexWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scop
 		}
 		out.WriteString("<!--]--></div>")
 	}
-	vuetify.VCard(out, "flat", ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel allocation")}}, ssr.Slots{
+	_integration1.VCard(out, _integration1.VCardProps{Variant: "flat"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel allocation")}}, ssr.Slots{
 		{Name: "default", Render: slot2},
 	})
 	out.WriteString("</section>")

@@ -62,15 +62,22 @@ func parseShell(raw string) (*shell, error) {
 	return s, nil
 }
 
-func (s *shell) write(p *Page) error {
+func (s *shell) write(p *Page, pluginState map[string]json.RawMessage) error {
 	state := Hydration{Stores: p.Out.Pinia.State(), Queries: p.Out.QueryCache().Snapshot()}
 	if p.Dehydrate != nil {
 		p.Dehydrate(&state)
 	}
 
-	stores, err := jsonScript("pinia-state", state.Stores)
-	if err != nil {
-		return errors.New("cannot prepare public state")
+	var stores string
+	var err error
+	if state.Stores != nil {
+		stores, err = jsonScript("pinia-state", state.Stores)
+		if err != nil {
+			return errors.New("cannot prepare public state")
+		}
+	} else if len(pluginState) == 0 {
+		// The browser needs a hydration marker even when both snapshots are empty.
+		pluginState = map[string]json.RawMessage{}
 	}
 
 	var queries string
@@ -89,6 +96,14 @@ func (s *shell) write(p *Page) error {
 		}
 	}
 
+	var plugins string
+	if len(pluginState) > 0 || state.Stores == nil {
+		plugins, err = jsonScript("plugin-state", pluginState)
+		if err != nil {
+			return errors.New("cannot prepare plugin state")
+		}
+	}
+
 	targets := p.Out.Teleports()
 	var destinations strings.Builder
 	for _, slot := range s.targets {
@@ -102,6 +117,6 @@ func (s *shell) write(p *Page) error {
 
 	p.w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	p.w.WriteHeader(p.Status)
-	fmt.Fprint(p.w, s.head, p.State.script, stores, queries, setup, s.mount, p.Out.String(), destinations.String(), s.tail)
+	fmt.Fprint(p.w, s.head, p.State.script, stores, queries, setup, plugins, s.mount, p.Out.String(), destinations.String(), s.tail)
 	return nil
 }

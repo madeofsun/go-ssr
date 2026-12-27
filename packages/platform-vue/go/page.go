@@ -32,6 +32,9 @@ type Page struct {
 	r      *http.Request
 	shell  *shell
 	access *accessLog
+
+	setupPlugins func() (Services, []hydrationValue, error)
+	pluginState  []hydrationValue
 }
 
 func (p *Page) ClientOnly() {
@@ -86,7 +89,23 @@ func (p *Page) Navigate(client *data.Client) bool {
 }
 
 func (p *Page) navigate(client *data.Client, redirect func(string)) bool {
-	ctx := p.Out.SetRequest(p.r.Context(), client)
+	ctx := p.r.Context()
+	if p.setupPlugins != nil {
+		services, state, err := p.setupPlugins()
+		if p.requestEnded() {
+			return false
+		}
+		if err != nil {
+			p.fail(err)
+			return false
+		}
+		p.pluginState = state
+		if len(services) > 0 {
+			ctx = ssr.WithServices(ctx, services)
+		}
+	}
+
+	ctx = p.Out.SetRequest(ctx, client)
 	decision, err := p.Out.Route.Navigate(ctx, p.r.URL.RawQuery)
 	if p.requestEnded() {
 		return false
@@ -124,7 +143,15 @@ func (p *Page) Render(render func(*ssr.Buffer)) {
 		p.fail(err)
 		return
 	}
-	if err := p.shell.write(p); err != nil {
+	state, err := collectPluginState(p.r.Context(), p.pluginState)
+	if p.requestEnded() {
+		return
+	}
+	if err != nil {
+		p.fail(err)
+		return
+	}
+	if err := p.shell.write(p, state); err != nil {
 		http.Error(p.w, err.Error(), http.StatusInternalServerError)
 	}
 }

@@ -267,7 +267,9 @@ export const vueGoDev = (options: DevOptions): Plugin => {
       }
 
       const inputChanged = inputs.some(dir => file === dir || file.startsWith(dir + sep))
-      const generate = inputChanged || path.endsWith('.go.ts') || file === supervisor.generator || file === moduleFile
+      const pluginChanged = /^src\/plugins\/[^/]+\.(go|ts)$/.test(path)
+      const generate =
+        inputChanged || pluginChanged || path.endsWith('.go.ts') || file === supervisor.generator || file === moduleFile
       if (generate || path.endsWith('.go') || extra.some(dir => file === dir || file.startsWith(dir + sep))) {
         supervisor.rebuild({ refresh: true, generate })
         return []

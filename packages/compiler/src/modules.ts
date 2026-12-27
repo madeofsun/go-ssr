@@ -1,6 +1,7 @@
 import type { FunctionBinding, RecordEnvironment } from './functions.js'
 import type { AsyncBinding } from './loaders.js'
 import type { ModuleSymbols } from './symbols.js'
+import { importIntegration, type IntegrationRegistry } from './integrations.js'
 import { goPackages } from './go-imports.js'
 import { diagnose, failure } from './diagnostics.js'
 import { check, script, typeOf, readRecord, pureFunction, importFormats } from './functions.js'
@@ -21,6 +22,7 @@ type QueryContract = {
 type ModuleContext = Omit<RecordEnvironment, 'types'> & {
   functions: Set<string>
   symbols: ModuleSymbols
+  registry?: IntegrationRegistry
   exportHelpers?: boolean
   edits?: { query(call: object, contract: QueryContract): void }
 }
@@ -152,7 +154,10 @@ export const compileModule = (filename: string, source: string, common: ModuleCo
           return
         }
 
-        if (node.type === 'ImportDeclaration') throw failure(node, 'Unsupported shared import: ' + node.source.value)
+        if (node.type === 'ImportDeclaration') {
+          if (importIntegration(node, env, source)) return
+          throw failure(node, 'Unsupported shared import: ' + node.source.value)
+        }
 
         const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node
         check(decl, 'Expected a local declaration')

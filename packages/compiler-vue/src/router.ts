@@ -1,7 +1,6 @@
 import { goPackages, failure } from '@go-ssr/compiler/core'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { posix as path, relative, sep } from 'node:path'
-import type { EditableTreeNode } from 'vue-router/unplugin'
 import { createRouterMatcher } from 'vue-router'
 import { babelParse, parse } from 'vue/compiler-sfc'
 import { properties } from './attributes.js'
@@ -318,19 +317,35 @@ const pageMacro = (filename, setup, modules, blocks) => {
   return { imports, meta }
 }
 
-const scanMiddleware = (root: string) => {
-  const dir = path.join(root, 'src/middleware')
-  const modules: Record<string, string> = {}
-  if (existsSync(dir)) {
-    for (const name of readdirSync(dir).sort()) {
-      if (!name.endsWith('.go.ts')) continue
-      if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\.global)?\.go\.ts$/.test(name)) {
-        throw new Error(`Invalid middleware filename ${name}`)
-      }
-      modules['src/middleware/' + name] = readFileSync(path.join(dir, name), 'utf8')
+export type RouteResources = {
+  pages: ReadonlyMap<string, string>
+  layouts: ReadonlyMap<string, string>
+  middleware: ReadonlyMap<string, string>
+}
+
+const discover = (root: string, dir: string, extension: string, registered?: ReadonlyMap<string, string>) => {
+  const files = new Map(registered)
+  const folder = path.join(root, 'src', dir)
+  if (existsSync(folder)) {
+    for (const name of readdirSync(folder)) {
+      if (!name.endsWith(extension)) continue
+      const source = 'src/' + dir + '/' + name
+      if (files.has(name)) throw new Error(`Conflicting resources ${source} and ${files.get(name)}`)
+      files.set(name, source)
     }
   }
+  return files
+}
 
+const scanMiddleware = (root: string, registered?: ReadonlyMap<string, string>) => {
+  const files = discover(root, 'middleware', '.go.ts', registered)
+  const modules: Record<string, string> = {}
+  for (const name of [...files.keys()].sort()) {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\.global)?\.go\.ts$/.test(name)) {
+      throw new Error(`Invalid middleware filename ${name}`)
+    }
+    modules['src/middleware/' + name] = readFileSync(path.join(root, files.get(name)!), 'utf8')
+  }
   return modules
 }
 
@@ -339,27 +354,39 @@ export const middlewareName = (file: string) => {
   return 'Middleware' + stem.replace(/(^|[-_.]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())
 }
 
-export const fileRoutes = (root: string, tree: EditableTreeNode): Pages => {
-  const modules = scanMiddleware(root)
-  const layouts = path.join(root, 'src/layouts')
-  const layoutNames = new Set(
-    existsSync(layouts)
-      ? readdirSync(layouts)
-          .filter(file => file.endsWith('.go.vue'))
-          .map(file => path.basename(file, '.go.vue'))
-      : [],
-  )
+// Keep the build plugin's optional bundler types out of application declarations.
+type RouteNode = {
+  path: string
+  fullPath: string
+  isPassThrough: boolean
+  component: string | undefined
+  components: ReadonlyMap<string, string>
+  props: Readonly<Record<string, boolean>>
+  name: string | false
+  children: RouteNode[]
+}
+
+export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resources?: RouteResources): Pages => {
+  const modules = scanMiddleware(root, resources?.middleware)
+  const layouts = discover(root, 'layouts', '.go.vue', resources?.layouts)
+  const layoutNames = new Set([...layouts.keys()].map(file => path.basename(file, '.go.vue')))
+  const registeredPages = new Map<string, string>()
+  for (const [name, source] of resources?.pages ?? []) {
+    if (registeredPages.has(source)) throw new Error(`Page source registered twice: ${source}`)
+    registeredPages.set(source, 'src/pages/' + name)
+  }
   const routes: Route[] = []
   const components: Pages['components'] = {}
 
-  const visit = page => {
+  const visit = (page: RouteNode) => {
     // Preserve componentless records for index links and param inheritance.
     const record = { path: page.path, children: page.children.map(visit) }
     if (page.isPassThrough) return record
     if (!page.component || page.components.size !== 1) {
       throw new Error(`Named views are unsupported at ${page.fullPath}`)
     }
-    const filename = relative(root, page.component).split(sep).join('/')
+    const file = relative(root, page.component).split(sep).join('/')
+    const filename = registeredPages.get(file) ?? file
     try {
       if (!filename.startsWith('src/pages/') || !filename.endsWith('.go.vue')) {
         throw new Error('Expected src/pages/**/*.go.vue')
@@ -401,6 +428,7 @@ export const fileRoutes = (root: string, tree: EditableTreeNode): Pages => {
         throw new Error(`Unknown layout ${layout}`)
       }
       components[component] = { filename, source, macro: macro?.imports }
+      if (!page.name) throw new Error('Expected a named page')
       addRoute(routes, {
         name: page.name,
         meta: macro?.meta,

@@ -1,13 +1,18 @@
 import type { Plugin } from 'vite'
+import type { IntegrationOptions } from '@go-ssr/compiler'
+import { integrationRegistry, type IntegrationRegistry } from '@go-ssr/compiler/core'
 import type { Pages } from './router.js'
 import { readFileSync } from 'node:fs'
 import { posix as path } from 'node:path'
+import { sharedPlugin } from './plugins.js'
 import { widgetImport, plainVue } from './client-only.js'
-import { boundaryGraph, checkEdge, checkSource, clean, side } from './boundaries.js'
+import { boundaryGraph, checkEdge, checkSource, clean, nativeModules, side } from './boundaries.js'
 import { transformLoaders, transformSetup } from './setup.js'
 
 type BoundaryAPI = {
   registerPages(pages: Pages): void
+  registerPlugin(file: string): void
+  registerMiddleware(file: string, name: string): void
   componentIdGenerator(
     file: string,
     source: string,
@@ -18,19 +23,26 @@ type BoundaryAPI = {
 
 // Enforce the resolved graph too. This covers extensionless paths, aliases,
 // dynamic chunks, and raw imports even if a transform creates the edge.
-export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } => {
+export const vueGoBoundaries = (options: IntegrationOptions = {}): Plugin<BoundaryAPI> & { api: BoundaryAPI } => {
+  let registry: IntegrationRegistry
   let root: string
   let target: 'client' | 'server'
   let pageRoutes: Pages['routes'] | undefined
+  const plugins = new Set<string>()
+  const middleware = new Map<string, string>()
   const clientImports = new Map()
   const originals = new Map<string, string>()
   const widgets = new Set()
   let graph = boundaryGraph()
 
   const local = (id?: string) => {
-    if (!id || !path.isAbsolute(id) || id.includes('/node_modules/')) return
+    if (!id || !path.isAbsolute(id)) return
+    const source = path.relative(root, clean(id))
+    if (plugins.has(source)) return source
+    if (middleware.has(source)) return middleware.get(source)
+    if (id.includes('/node_modules/')) return
     // Linked workspace packages can be outside the Vite app root.
-    return path.relative(root, clean(id))
+    return source
   }
 
   const checkTarget = (id: string) => {
@@ -49,6 +61,12 @@ export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } =>
     enforce: 'pre',
     // Vue hashes the source for scoped CSS. Use the same input on both builds.
     api: {
+      registerPlugin(file) {
+        plugins.add(file)
+      },
+      registerMiddleware(file, name) {
+        middleware.set(file, 'src/middleware/' + name)
+      },
       registerPages(pages) {
         pageRoutes = pages.routes
       },
@@ -64,6 +82,7 @@ export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } =>
     },
     configResolved(config) {
       root = clean(config.root)
+      registry = integrationRegistry({ ...options, root: options.root ?? root }, nativeModules)
       target = config.build.ssr ? 'server' : 'client'
     },
     watchChange(id, { event }) {
@@ -80,13 +99,17 @@ export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } =>
       const file = local(id)
       if (!file || id.includes('?') || !/\.(?:vue|[cm]?[jt]s)$/.test(file)) return
       checkTarget(id)
+      if ((file.startsWith('src/plugins/') && file.endsWith('.go.ts')) || plugins.has(file)) {
+        sharedPlugin(file, code)
+        return
+      }
       const {
         source,
         clientSource,
         clientImports: browserDeps,
         store,
         routes,
-      } = checkSource(file, code, undefined, graph)
+      } = checkSource(file, code, undefined, graph, registry)
       if (target === 'client') clientImports.set(file, browserDeps)
       const input = target === 'client' ? clientSource : source
 
@@ -112,6 +135,7 @@ export const vueGoBoundaries = (): Plugin<BoundaryAPI> & { api: BoundaryAPI } =>
               return readFileSync(filename, 'utf8')
             },
             pageRoutes,
+            registry,
           ) ?? (input !== code ? { code: input, map: null } : undefined)
         )
       }
