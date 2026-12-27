@@ -73,21 +73,24 @@ export const clientOnlyContent = (program, template) => {
     }
     if (node.tag !== 'ClientOnly') throw failure(node, 'Use the local <ClientOnly> tag')
     for (const prop of node.props) {
+      if (prop.type === NodeTypes.ATTRIBUTE && prop.name === 'when' && prop.value?.content === 'visible') continue
       if (prop.type !== NodeTypes.DIRECTIVE || !['if', 'else', 'else-if', 'for'].includes(prop.name)) {
-        throw failure(prop, 'ClientOnly takes slots only. Pass props to the client component')
+        throw failure(prop, 'ClientOnly takes slots and an optional when="visible". Pass widget props to the component')
       }
     }
 
-    let fallback = false
+    const named = new Set()
     for (const child of node.children) {
       const slot =
         child.tag === 'template' && child.props.find(p => p.type === NodeTypes.DIRECTIVE && p.name === 'slot')
-      if (slot && (!slot.arg?.isStatic || !['default', 'fallback'].includes(slot.arg.content) || slot.exp)) {
-        throw failure(slot, 'Expected #default or #fallback without slot props')
+      if (slot && (!slot.arg?.isStatic || !['default', 'fallback', 'error'].includes(slot.arg.content) || slot.exp)) {
+        throw failure(slot, 'Expected #default, #fallback or #error without slot props')
       }
-      if (slot && slot.arg.content === 'fallback') {
-        if (fallback) throw failure(slot, 'Duplicate ClientOnly fallback')
-        fallback = true
+
+      const name = slot?.arg?.content
+      if (name && name !== 'default') {
+        if (named.has(name)) throw failure(slot, 'Duplicate ClientOnly ' + name)
+        named.add(name)
         inspect(child)
       } else {
         content.add(child)

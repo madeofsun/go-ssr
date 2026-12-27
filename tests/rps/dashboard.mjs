@@ -11,6 +11,16 @@ const template = readFileSync('samples/dashboard/dist/client/index.html', 'utf8'
 const [head, mount, tail] = template
   .replace('<!--teleport:#comparison-status-->', '')
   .split(/<!--app-(?:state|html)-->/)
+
+const routeAssets = JSON.parse(readFileSync('samples/dashboard/dist/client/route-assets.json', 'utf8'))
+const routeHead = name => {
+  const { modules = [], styles = [] } = routeAssets[name] ?? {}
+  const links =
+    modules.map(path => `<link rel="modulepreload" crossorigin href="${path}">`).join('') +
+    styles.map(path => `<link rel="stylesheet" href="${path}">`).join('')
+  return head.replace('</head>', links + '</head>')
+}
+
 const fixture = JSON.parse(readFileSync('samples/portfolio-service/dist/data.json', 'utf8')).state
 const pages = [
   { path: '/', label: 'Overview' },
@@ -51,7 +61,7 @@ try {
     // Match Go's fixed-age benchmark fixture.
     for (const entry of queries) entry.ageMs = 0
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end(head + stateScripts() + mount + html + tail)
+    res.end(routeHead(state.page) + stateScripts() + mount + html + tail)
   })
   node.listen(0, '127.0.0.1')
   await once(node, 'listening')

@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { RouterView } from 'vue-router'
 import { VAvatar, VBtn as DashboardButton } from 'vuetify/components'
 import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
-import DashboardDialog from './components/DashboardDialog.vue'
 import { usePortfolioStore } from './stores/portfolio.go'
 import type { Order } from './core/portfolio.client'
 import { usePortfolio } from './composables/usePortfolio.client'
 import { useNavigation } from './composables/useNavigation.client'
 import { useChartTooltip } from './composables/useChartTooltip.client'
 import { download } from './utils/dashboard.client'
+
+const DashboardDialog = defineAsyncComponent(() => import('./components/DashboardDialog.vue'))
 
 const portfolio = usePortfolioStore()
 const { model } = storeToRefs(portfolio)
@@ -51,7 +52,10 @@ const keys = $clientOnly((event: KeyboardEvent) => {
     open('search')
   }
 
-  if (event.key === 'Escape') portfolio.model.drawer = false
+  if (event.key === 'Escape') {
+    portfolio.model.drawer = false
+    dialog.value = ''
+  }
 })
 
 onMounted(() => {
@@ -175,6 +179,14 @@ onUnmounted(() => {
         @export-holdings="exportHoldings"
         @trade="trade"
       />
+      <template #fallback>
+        <div class="data-status" role="status">Loading dialog…</div>
+      </template>
+      <template #error>
+        <div class="data-status" role="alert">
+          Could not load the dialog. <button type="button" @click="dialog = ''">Dismiss</button>
+        </div>
+      </template>
     </ClientOnly>
   </div>
 </template>

@@ -3,6 +3,7 @@ import { extractIdentifiers, walk, walkIdentifiers } from 'vue/compiler-sfc'
 import { camelize, capitalize } from '@vue/shared'
 import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
 import { checkBinding, clientMacro, widgetImport, misplacedWidget } from './client-only.js'
+import { asyncComponentImport } from './async-component.js'
 
 const navigationHooks = new Set(['onBeforeRouteLeave', 'onBeforeRouteUpdate'])
 const lifecycle = new Set([
@@ -195,6 +196,19 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
   const edits: Edit[] = []
   const clientEdits: Edit[] = []
   const macros = new Set()
+  const widgetSources = new Set()
+  const sharedComponents = new Map<string, string>()
+  const asyncAPIs = new Set()
+  if (setup) {
+    for (const stmt of program.body) {
+      if (stmt.type !== 'ImportDeclaration' || stmt.source.value !== 'vue' || stmt.importKind === 'type') continue
+      for (const spec of stmt.specifiers) {
+        if (spec.imported?.name === 'defineAsyncComponent' && spec.importKind !== 'type') {
+          asyncAPIs.add(spec.local.name)
+        }
+      }
+    }
+  }
 
   const unwrap = call => {
     macros.add(call.callee)
@@ -295,6 +309,19 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
     const id = variable?.id ?? decl?.id
     const init = variable?.init
     const deps = references(stmt, actions)
+    let widget = false
+    if (init?.type === 'CallExpression' && init.callee.type === 'Identifier' && asyncAPIs.has(init.callee.name)) {
+      if (decl.kind !== 'const' || id.type !== 'Identifier') {
+        throw failure(stmt, 'Declare an async component in a separate const binding')
+      }
+      const imported = asyncComponentImport(init)
+      widget = widgetImport(imported.value)
+      if (widget) {
+        widgetSources.add(imported)
+      } else {
+        sharedComponents.set(id.name, imported.value)
+      }
+    }
 
     // Destructuring evaluates one initializer. Keep or remove the entire
     // declaration together even when different consumers read different keys.
@@ -331,6 +358,7 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
       register(id.name, stmt, deps, {
         emit,
         init,
+        widget,
         client: emit || !!macro,
         eager: exported || fn || isContract(init),
       })
@@ -358,7 +386,7 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
       // A browser event or handler cannot authorize a widget. Check
       // every reference, even if a valid tag already reached this import.
       if (binding?.widget && !(client && node?.type === NodeTypes.ELEMENT)) {
-        throw misplacedWidget(node ?? binding.spec, name)
+        throw misplacedWidget(node ?? binding.stmt, name)
       }
 
       if (!binding && !client && browserGlobals.has(name)) {
@@ -395,6 +423,14 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
     sharedRoots.filter(root => root.via !== 'template'),
     false,
   )
+  for (const [name, source] of sharedComponents) {
+    if (!paths.has(name)) continue
+    const { start, end } = bindings.get(name).stmt
+    const replacement = `import ${name} from ${JSON.stringify(source)};`
+    clientEdits.push({ start, end, replacement })
+    if (!forGo) erase(start, end, replacement)
+  }
+
   // Unused declarations still undergo normal native validation.
   trace(
     [...bindings.keys()]
@@ -435,6 +471,7 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
     source: applyEdits(source, edits),
     clientSource: applyEdits(source, clientEdits),
     macros,
+    widgetSources,
     browser,
     paths,
   }

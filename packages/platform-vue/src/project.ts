@@ -1,4 +1,4 @@
-import type { CompilerIntegration } from '@go-ssr/compiler-vue'
+import type { CompilerIntegration, RouteImportMode } from '@go-ssr/compiler-vue'
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,7 +24,8 @@ export type Project = {
   runtimeModule?: string
   modules?: string[]
   components?: Record<string, string>
-  vite?: Omit<Parameters<typeof vueGo>[0], 'root' | 'resources' | 'integrations'>
+  importMode?: RouteImportMode
+  vite?: Omit<Parameters<typeof vueGo>[0], 'root' | 'resources' | 'integrations' | 'importMode'>
   integrations?: readonly CompilerIntegration[]
   extensions?: readonly ModuleRegistration[]
   watch?: string[]

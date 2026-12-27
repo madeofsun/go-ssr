@@ -90,6 +90,9 @@ The form displays a quote and emits the same validated order on save.
 [DashboardDialog.vue](../../samples/dashboard/src/components/DashboardDialog.vue)
 forwards the order to `trade` in the root. The root records the edit and
 navigates to Transactions. The dialog and its children run inside `ClientOnly`.
+The browser downloads the [dialog chunk](../vue/client-only.md#load-a-component-on-demand)
+the first time you open it. A loading message stays visible until the dialog
+is ready. If the download fails, dismiss the error to return to the page.
 Closing the form resets the quantity while the root remembers the ticker.
 
 ## Comparing assets

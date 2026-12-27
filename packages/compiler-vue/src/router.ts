@@ -8,6 +8,8 @@ import { requireDefaultSlot } from './slots.js'
 
 export const routerPackage = goPackages.router
 
+export type RouteImportMode = 'async' | 'sync'
+
 export type ComponentSource = {
   filename: string
   outputFilename?: string

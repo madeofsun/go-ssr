@@ -347,7 +347,10 @@ const inspectSource = (filename, source, requiredExtension, graph, integrations,
     if (specifier?.type === 'StringLiteral') {
       if (specifier.value === 'pinia') checkPiniaImport(filename, node, native && !browser)
       const widget =
-        browser && node.type === 'ImportDeclaration' && filename.endsWith('.go.vue') && widgetImport(specifier.value)
+        browser &&
+        filename.endsWith('.go.vue') &&
+        ((node.type === 'ImportDeclaration' && widgetImport(specifier.value)) ||
+          projection.widgetSources?.has(specifier))
       checkEdge(filename, specifier.value, location, { browser, widget, integrations })
       if (browser) clientImports.add(specifier.value)
     } else if (native && specifier) {

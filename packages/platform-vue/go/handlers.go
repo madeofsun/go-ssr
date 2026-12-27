@@ -61,7 +61,14 @@ func (c Client) load() (clientBuild, error) {
 	}
 
 	shell, err := parseShell(string(html))
-	return clientBuild{shell: shell, assets: bundles}, err
+	if err != nil {
+		return clientBuild{}, err
+	}
+	if err := shell.loadRouteAssets(client); err != nil {
+		return clientBuild{}, err
+	}
+
+	return clientBuild{shell: shell, assets: bundles}, nil
 }
 
 // Handlers are mounted by the host. Assets is nil when Vite serves the client.

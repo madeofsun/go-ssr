@@ -221,15 +221,13 @@ test('page history restores the selected view and refreshes once per navigation'
   const { page, button, requests, errors, settled } = await openPortfolio(t, '/?range=1M&filter=Stocks&hidden=1')
   const rail = await page.locator('.rail').elementHandle()
   await button('Watchlist').click()
-  await page.getByRole('heading', { level: 1, name: 'Watchlist' }).waitFor()
-  await settled()
+  await settled('Watchlist')
 
   assert.equal(page.url(), origin + '/watchlist?range=1M&hidden=1')
   assert.deepEqual(requests, ['/api/portfolio/summary?page=Watchlist'])
 
   await page.goBack()
-  await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor()
-  await settled()
+  await settled('Overview')
 
   assert.equal(await button('1M').getAttribute('aria-pressed'), 'true')
   assert.equal(await button('Overview').getAttribute('aria-current'), 'page')
@@ -238,8 +236,7 @@ test('page history restores the selected view and refreshes once per navigation'
   assert.deepEqual(requests.slice(1).sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=1M'])
 
   await page.goForward()
-  await page.getByRole('heading', { level: 1, name: 'Watchlist' }).waitFor()
-  await settled()
+  await settled('Watchlist')
 
   assert.deepEqual(requests.slice(3), ['/api/portfolio/summary?page=Watchlist'])
   assert.ok(await rail.evaluate(node => node === document.querySelector('.rail')))
@@ -481,14 +478,17 @@ const openPortfolio = async (t, path, options = {}, site = origin) => {
   }
 
   const button = name => page.getByRole('button', { name, exact: true })
-  const settled = () => page.locator('.data-status').waitFor({ state: 'detached' })
+  const settled = async title => {
+    await page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor()
+    await page.locator('.data-status').waitFor({ state: 'detached' })
+  }
   return { page, button, errors, requests, settled }
 }
 
 for (const path of ['/client', '/']) {
   test('dashboard interactions ' + path, async t => {
     const site = await isolatedDashboard()
-    const { page, button, requests, errors } = await openPortfolio(
+    const { page, button, requests, errors, settled } = await openPortfolio(
       t,
       path,
       {
@@ -541,7 +541,7 @@ for (const path of ['/client', '/']) {
     await button('Add to watchlist').waitFor()
     await close()
     await button('Watchlist').click()
-    await page.locator('.data-status').waitFor({ state: 'detached' })
+    await settled('Watchlist')
 
     assert.equal(requests.at(-1), '/api/portfolio/summary?page=Watchlist')
     assert.doesNotMatch(await page.locator('tbody').innerText(), /NVDA/)
@@ -551,7 +551,7 @@ for (const path of ['/client', '/']) {
     await page.getByRole('alert').waitFor()
     await page.getByLabel('Quantity').fill('1')
     await button('Save transaction').click()
-    await page.locator('.data-status').waitFor({ state: 'detached' })
+    await settled('Transactions')
     assert.equal(await page.locator('tbody tr').count(), 4)
 
     await page.setViewportSize({ width: 390, height: 844 })
@@ -564,6 +564,69 @@ for (const path of ['/client', '/']) {
   })
 }
 
+const manifest = JSON.parse(readFileSync(new URL('../dist/client/.vite/manifest.json', import.meta.url), 'utf8'))
+const dialog = manifest['src/components/DashboardDialog.vue']
+const dialogAssets = new Set([dialog.file, ...dialog.css].map(path => '/' + path))
+const dialogChunk = '**/' + dialog.file
+
+test('keyboard search loads the dialog once and preserves the loading fallback', async t => {
+  const { page, errors } = await openPortfolio(t, '/')
+  const document = await page.request.get(origin + '/')
+  const html = await document.text()
+  assert.doesNotMatch(html, /Loading dialog|Could not load the dialog/)
+  for (const asset of dialogAssets) assert.ok(!html.includes(asset))
+  const initiallyLoaded = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name))
+  assert.ok(initiallyLoaded.every(url => !dialogAssets.has(new URL(url).pathname)))
+
+  const release = Promise.withResolvers()
+  t.after(() => release.resolve())
+  let requests = 0
+  await page.route(dialogChunk, async route => {
+    requests++
+    await release.promise
+    await route.continue()
+  })
+
+  const pending = page.getByText('Loading dialog…')
+  await page.keyboard.press('Control+k')
+  await pending.waitFor({ state: 'visible' })
+  await page.keyboard.press('Escape')
+  await pending.waitFor({ state: 'detached' })
+
+  await page.keyboard.press('Control+k')
+  await pending.waitFor({ state: 'visible' })
+  release.resolve()
+  const search = page.getByRole('textbox', { name: 'Asset search' })
+  await search.waitFor({ state: 'visible' })
+  await pending.waitFor({ state: 'detached' })
+  await page.keyboard.press('Escape')
+  await search.waitFor({ state: 'detached' })
+
+  await page.keyboard.press('Control+k')
+  await search.waitFor({ state: 'visible' })
+  assert.equal(requests, 1)
+  assert.deepEqual(errors, [])
+})
+
+test('a failed dialog chunk shows a dismissible error without breaking the dashboard', async t => {
+  const { page, button, errors, settled } = await openPortfolio(t, '/')
+  await page.route(dialogChunk, route => route.fulfill({ status: 404 }))
+
+  await page.keyboard.press('Control+k')
+  const failure = page.getByRole('alert').filter({ hasText: 'Could not load the dialog.' })
+  await failure.waitFor({ state: 'visible' })
+  assert.equal(await page.getByRole('dialog').count(), 0)
+
+  await failure.getByRole('button', { name: 'Dismiss' }).click()
+  await failure.waitFor({ state: 'detached' })
+  await button('Holdings').click()
+  await settled('Holdings')
+  assert.deepEqual(
+    errors.filter(error => !/404/.test(error)),
+    [],
+  )
+})
+
 test('the plain Vue dialog shares the selected ticker and resets its own form on remount', async t => {
   const { page, button, errors, settled } = await openPortfolio(t, '/')
   const asset = page.getByRole('combobox', { name: 'Asset', exact: true })
@@ -572,7 +635,7 @@ test('the plain Vue dialog shares the selected ticker and resets its own form on
   await asset.selectOption('NVDA')
   await quantity.fill('2')
   await button('Save transaction').click()
-  await settled()
+  await settled('Transactions')
   const row = page.locator('tbody tr').first()
 
   assert.equal(await row.locator('.asset b').innerText(), 'NVDA')
@@ -596,7 +659,7 @@ test('refreshes apply simulated trades once to the latest watchlist and quotes',
   await page.locator('.popup').getByText('Add transaction').click()
   await page.getByLabel('Quantity').fill('2')
   await button('Save transaction').click()
-  await settled()
+  await settled('Transactions')
 
   await page.route('**/api/portfolio/summary?*', async route => {
     const response = await route.fetch()
@@ -605,11 +668,11 @@ test('refreshes apply simulated trades once to the latest watchlist and quotes',
     await route.fulfill({ response, json })
   })
   await button('Watchlist').click()
-  await settled()
+  await settled('Watchlist')
   assert.equal(await nvidia.count(), 0)
 
   await button('Holdings').click()
-  await settled()
+  await settled('Holdings')
   await nvidia.locator('.asset').click()
   const details = page.locator('.popup')
   await details.getByText('122', { exact: true }).waitFor()
@@ -620,7 +683,7 @@ test('refreshes apply simulated trades once to the latest watchlist and quotes',
   await details.getByText('Available cash · $9,029.77').waitFor()
   await button('Close').click()
   await button('Transactions').click()
-  await settled()
+  await settled('Transactions')
 
   assert.equal(await page.locator('tbody tr').count(), 4)
   assert.match(await nvidia.first().innerText(), /Buy\s+2\s+\$157\.99\s+\$315\.98/)
@@ -653,7 +716,7 @@ test('a watchlist action saves once after failure and preserves a simulated trad
   await button('Add transaction').click()
   await page.getByLabel('Quantity').fill('1')
   await button('Save transaction').click()
-  await settled()
+  await settled('Transactions')
   const trade = page.locator('tbody tr').first()
   const localTrade = await trade.innerText()
   await trade.locator('.asset').click()
@@ -698,7 +761,7 @@ test('allocation and notifications navigate to filtered and complete holdings re
   await page.locator('.popup').getByText('Asset allocation').waitFor()
   await button('Close').click()
   await page.locator('.legend button').filter({ hasText: 'Crypto' }).click()
-  await settled()
+  await settled('Holdings')
 
   assert.equal(new URL(page.url()).pathname, '/holdings')
   assert.equal(new URL(page.url()).searchParams.get('filter'), 'Crypto')
@@ -709,7 +772,7 @@ test('allocation and notifications navigate to filtered and complete holdings re
 
   assert.match(csv, /Apple/)
   assert.match(csv, /Bitcoin/)
-  await settled()
+  await settled('Holdings')
 
   assert.equal(new URL(page.url()).search, '')
   assert.equal(await page.locator('.bell b').count(), 0)
@@ -836,16 +899,16 @@ test('comparison reuses current positions after a sale, navigation and reload', 
 
   await page.getByLabel('Quantity').fill('128')
   await button('Save transaction').click()
-  await settled()
+  await settled('Transactions')
   assert.match(await page.locator('tbody tr').first().innerText(), /Sell\s+128\s+\$205\.17\s+\$26,261\.76/)
 
   await button('Holdings').click()
-  await settled()
+  await settled('Holdings')
 
   assert.ok(await button('Compare AAPL').isHidden())
   assert.match(await page.locator('.projections').innerText(), /No position/)
   await button('Watchlist').click()
-  await settled()
+  await settled('Watchlist')
   assert.equal(await button('Compare AAPL').getAttribute('aria-pressed'), 'true')
 
   await page.reload()
@@ -994,7 +1057,7 @@ test('a late summary drops retired comparisons and stale trade symbols stay safe
     await route.fulfill({ response, json })
   })
   await button('Transactions').click()
-  await settled()
+  await settled('Transactions')
   assert.equal(new URL(page.url()).searchParams.get('compare'), 'NVDA')
 
   await page.locator('tbody .asset').filter({ hasText: 'BTC' }).click()

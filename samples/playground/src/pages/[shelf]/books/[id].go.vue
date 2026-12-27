@@ -30,3 +30,9 @@ const selection = computed(() => props.books.filter(book => book.id === props.id
     <Counter />
   </main>
 </template>
+
+<style scoped>
+article h1 {
+  text-wrap: balance;
+}
+</style>

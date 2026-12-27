@@ -75,7 +75,7 @@ on descendant pages. Only an exact match gets `aria-current="page"`.
   history for each request. The [browser](../../samples/playground/platform/entry-client.ts)
   waits for the initial route before hydrating with web history.
 - Use one default outlet per layout depth and whole path segments. Named views,
-  custom regular expressions, lazy pages, query-driven rendering, custom
+  custom regular expressions, query-driven rendering, custom
   link slots and dynamic registration are outside the current native subset.
 
 The [dashboard](../samples/dashboard.md) uses the same scanner and middleware with four flat pages.
@@ -140,6 +140,19 @@ options through `RouteMeta`. `meta.middleware` accepts middleware imports.
 The platform puts pages under Suspense automatically. The server renders the
 resolved page. During browser navigation, Vue keeps the current page visible
 until it has resolved the next page's async setup.
+
+## Route delivery
+
+The client build uses `importMode: 'async'` by default. Go reads
+`dist/client/route-assets.json` and adds module preloads and stylesheet links
+for the matched page and its parent layouts to the document head.
+The browser discovers these assets before Vue Router runs and hydrates the
+server-rendered page once the initial navigation is ready.
+
+Set `importMode: 'sync'` in `defineProject` to bundle pages with the client
+entry. If you call `vueGo` directly, pass the same option there.
+Choose the mode for the whole application. The
+[dashboard measurements](../performance/route-assets.md) compare both modes.
 
 ## Navigation middleware
 

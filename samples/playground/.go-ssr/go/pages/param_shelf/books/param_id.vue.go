@@ -63,14 +63,14 @@ func RenderPageParamShelfBooksParamIdWith(out *ssr.Buffer, props *PageParamShelf
 	})
 	out.WriteString("<main")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.ClassString("card")}}, attrs), scopeIDs)
-	out.WriteString("><!--[-->")
+	out.WriteString(" data-v-afd279f7><!--[-->")
 	items0 := vSelection()
 	for i0 := range items0 {
-		out.WriteString("<article><h1>")
+		out.WriteString("<article data-v-afd279f7><h1 data-v-afd279f7>")
 		out.Text(items0[i0].Title)
-		out.WriteString("</h1><p>")
+		out.WriteString("</h1><p data-v-afd279f7>")
 		out.Text(ssr.Coalesce(items0[i0].Author, func() string { return "Anonymous" }))
-		out.WriteString("</p><div class=\"summary\"><strong>")
+		out.WriteString("</p><div class=\"summary\" data-v-afd279f7><strong data-v-afd279f7>")
 		out.Text(func() string {
 			if items0[i0].Read {
 				return "Finished"
@@ -79,7 +79,7 @@ func RenderPageParamShelfBooksParamIdWith(out *ssr.Buffer, props *PageParamShelf
 		}())
 		out.WriteString("</strong>")
 		if items0[i0].Rating != nil {
-			out.WriteString("<span> · ")
+			out.WriteString("<span data-v-afd279f7> · ")
 			out.Text(view2.SharedFormatRating(*items0[i0].Rating))
 			out.WriteString(" / 5</span>")
 		} else {
@@ -89,11 +89,11 @@ func RenderPageParamShelfBooksParamIdWith(out *ssr.Buffer, props *PageParamShelf
 	}
 	out.WriteString("<!--]-->")
 	if len(vSelection()) == 0 {
-		out.WriteString("<h1>Book not found</h1>")
+		out.WriteString("<h1 data-v-afd279f7>Book not found</h1>")
 	} else {
 		out.WriteString("<!---->")
 	}
-	out.WriteString("<h2>Reading sprints</h2>")
-	view3.RenderCounterWith(out, nil, nil, ssr.Scope{})
+	out.WriteString("<h2 data-v-afd279f7>Reading sprints</h2>")
+	view3.RenderCounterWith(out, nil, nil, ssr.Scope{Owner: "data-v-afd279f7"})
 	out.WriteString("</main>")
 }

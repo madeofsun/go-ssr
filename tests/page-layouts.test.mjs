@@ -160,6 +160,12 @@ func main() {
   const { render } = await import(new URL('dist/server/entry-server.js', root))
   for (const [path, { html }] of rendered) assert.equal(html, await render(path), path)
   const shell = readFileSync(new URL('dist/client/index.html', root), 'utf8')
+  const assets = JSON.parse(readFileSync(new URL('dist/client/route-assets.json', root), 'utf8'))
+  const layoutStyle = assets.item.styles.find(file => assets.saved.styles.includes(file))
+  assert.ok(layoutStyle, 'the matched layout stylesheet belongs to the page')
+  assert.ok(!shell.includes(layoutStyle))
+  assert.ok(!assets.outside.styles.includes(layoutStyle))
+
   const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
   t.after(() => browser.close())
   const page = await browser.newPage()

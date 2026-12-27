@@ -105,6 +105,45 @@ defineProps<{ listTitle: string }>()
   output first, then mounts the default slot. A static import still loads
   eagerly in the browser.
 
+## Load a component on demand
+
+In the shared script, pass a relative Vue file to
+`defineAsyncComponent(() => import('./Component.vue'))`. Use a `*.go.vue`
+file for shared markup. Go calls its native renderer. The reference build
+and browser import the component with its parent so its code is available
+when Vue starts hydrating. Use a plain `*.vue` file for a browser-only widget
+and render its tag inside `ClientOnly`.
+
+```vue
+<script setup lang="ts">
+import { defineAsyncComponent, ref } from 'vue'
+import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
+
+const open = ref(false)
+const Editor = defineAsyncComponent(() => import('./Editor.vue'))
+</script>
+
+<template>
+  <button type="button" @click="open = !open">Toggle editor</button>
+  <ClientOnly v-if="open">
+    <Editor />
+    <template #fallback><p role="status">Loading editor…</p></template>
+    <template #error><p role="alert">Could not load the editor.</p></template>
+  </ClientOnly>
+</template>
+```
+
+- Put the condition on `ClientOnly` to request the chunk the first time
+  the condition becomes true. Vue reuses the loaded component on later mounts.
+- Set `when="visible"` on `ClientOnly` to load once the placeholder enters
+  the viewport. Give the fallback visible content to size the wrapper
+  `div`.
+- `#fallback` renders on the server and during loading. If the chunk fails,
+  `#error` replaces it when supplied. The fallback stays visible otherwise.
+  The widget mounts in the browser once it is ready.
+- Use the inline import form in shared scripts. Vue's delayed hydration
+  options are outside the shared compiler's supported syntax.
+
 Use the [Vite configuration](../../samples/playground/vite.config.ts) to pass
 `boundaries.api.componentIdGenerator` to Vue. This keeps scoped CSS IDs based
 on the original file across all three builds.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io/fs"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,6 +31,8 @@ func jsonScript(id string, value any) (string, error) {
 type shell struct {
 	raw, head, mount, tail string
 	targets                []target
+	routeLinks             map[string]string
+	assetPosition          int
 }
 
 type target struct{ selector, before string }
@@ -62,6 +65,54 @@ func parseShell(raw string) (*shell, error) {
 
 	s.tail = tail
 	return s, nil
+}
+
+type routeAssets struct {
+	Modules []string `json:"modules"`
+	Styles  []string `json:"styles"`
+}
+
+var headEnd = regexp.MustCompile(`(?i)</head\s*>`)
+
+func (s *shell) loadRouteAssets(client fs.FS) error {
+	raw, err := fs.ReadFile(client, "route-assets.json")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read route assets: %w", err)
+	}
+
+	var routes map[string]routeAssets
+	if err := json.Unmarshal(raw, &routes); err != nil {
+		return fmt.Errorf("decode route assets: %w", err)
+	}
+
+	for name, assets := range routes {
+		var tags strings.Builder
+		for _, path := range assets.Modules {
+			fmt.Fprintf(&tags, `<link rel="modulepreload" crossorigin href="%s">`, html.EscapeString(path))
+		}
+		for _, path := range assets.Styles {
+			fmt.Fprintf(&tags, `<link rel="stylesheet" href="%s">`, html.EscapeString(path))
+		}
+		if tags.Len() > 0 {
+			if s.routeLinks == nil {
+				s.routeLinks = make(map[string]string, len(routes))
+			}
+			s.routeLinks[name] = tags.String()
+		}
+	}
+
+	if len(s.routeLinks) > 0 {
+		end := headEnd.FindStringIndex(s.head)
+		if end == nil {
+			return errors.New("expected </head> before <!--app-state--> in Vite shell")
+		}
+		s.assetPosition = end[0]
+	}
+
+	return nil
 }
 
 func (s *shell) write(p *Page, pluginState map[string]json.RawMessage) error {
@@ -134,11 +185,17 @@ func (s *shell) write(p *Page, pluginState map[string]json.RawMessage) error {
 var titleTag = regexp.MustCompile(`(?is)<title(?:\s[^>]*)?>(.*?)</title\s*>`)
 
 func (s *shell) withHead(p *Page) string {
+	head := s.head
+	if route := p.Out.Route; route != nil {
+		if links := s.routeLinks[route.Name]; links != "" {
+			head = head[:s.assetPosition] + links + head[s.assetPosition:]
+		}
+	}
+
 	title, tags := p.Out.HeadHTML()
 	if title == nil && tags == "" {
-		return s.head
+		return head
 	}
-	head := s.head
 	if title != nil {
 		original := ""
 		if match := titleTag.FindStringSubmatch(head); match != nil {
@@ -147,5 +204,8 @@ func (s *shell) withHead(p *Page) string {
 		}
 		tags = `<title data-go-ssr-default="` + html.EscapeString(original) + `">` + html.EscapeString(*title) + `</title>` + tags
 	}
-	return strings.Replace(head, "</head>", tags+"</head>", 1)
+	if end := headEnd.FindStringIndex(head); end != nil {
+		return head[:end[0]] + tags + head[end[0]:]
+	}
+	return head
 }

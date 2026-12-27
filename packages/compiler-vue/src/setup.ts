@@ -55,6 +55,7 @@ import { queryModule, setupQuery, suspenseQueryModule } from './colada.js'
 import { compileRouteHook } from './middleware.js'
 import { loaderEdits, type TransformResult } from './transforms.js'
 import { watchParts } from './safety.js'
+import { asyncComponentImport } from './async-component.js'
 
 const sharedModule = (filename, source, common, importer = filename) => {
   const hook = routeHook(filename)
@@ -294,7 +295,10 @@ const readImport = (node, env, original: string) => {
     }
 
     if (source === 'vue') {
-      check(!typeOnly && ['computed', 'ref', 'watch'].includes(symbol), `Unsupported Vue API: ${symbol}`)
+      check(
+        !typeOnly && ['computed', 'ref', 'watch', 'defineAsyncComponent'].includes(symbol),
+        `Unsupported Vue API: ${symbol}`,
+      )
       env.apis.set(name, symbol)
       continue
     }
@@ -571,6 +575,12 @@ const setupDeclaration = (node, env) => {
     }
   }
   if (api === 'storeToRefs') return storeRefs(id, init, env)
+  if (api === 'defineAsyncComponent') {
+    const imported = asyncComponentImport(init)
+    const file = path.join(path.dirname(env.filename), imported.value)
+    env.children.set(name, env.resolveComponent(file, name))
+    return
+  }
   if (factory?.type === 'storeFactory') return bindStore(factory, id, init, env)
   check(!id || id.type === 'Identifier', 'Destructuring is unsupported')
 

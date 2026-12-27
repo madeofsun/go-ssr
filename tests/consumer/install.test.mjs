@@ -138,6 +138,8 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   assert.equal(response.status, 200)
   const html = await response.text()
   assert.ok(html.includes('<button>Hello 0</button>'))
+  assert.match(html, /Loading editor/)
+  assert.doesNotMatch(html, /<textarea/)
   await checkAssets(origin, html)
 
   const navigation = await fetch(origin + '/navigation/?item=a%2Fb&item=2', { headers: auth })
@@ -173,6 +175,7 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
 
   const initial = '/?item=a%2Fb&item=2#details'
   await page.goto(origin + initial)
+  await page.getByRole('textbox', { name: 'Message' }).waitFor({ timeout: 5000 })
   await page.getByRole('button', { name: 'Hello 0' }).click()
   await page.getByRole('button', { name: 'Hello 1' }).waitFor()
 

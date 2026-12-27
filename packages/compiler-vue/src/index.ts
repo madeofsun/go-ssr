@@ -32,7 +32,7 @@ import { ssrBody } from './template.js'
 import { nativeModules } from './boundaries.js'
 import type { IntegrationOptions } from '@go-ssr/compiler'
 
-export { fileRoutes } from './router.js'
+export { fileRoutes, type RouteImportMode } from './router.js'
 export {
   CompilerDiagnostic,
   formatDiagnostic,
@@ -721,11 +721,23 @@ const component = (name, spec, components, models, imports, resolve, development
     }
 
     if (!integrated && target === 'ClientOnly' && setup?.clientOnly) {
-      // Its browser content has already been removed. Emit the fallback here
-      // so unrelated Go packages never depend on an artificial component.
       const provided = slotTable(slots, scope, slotContract(target, models))
       const fallback = provided === 'nil' ? 'nil' : `${provided}.Get("fallback")`
-      return emit(`out.Slot(${fallback}, "", nil)`)
+      const groups = calls(props, '_mergeProps') ? props.arguments : [props]
+      const visible = groups.some(
+        group =>
+          group.type === 'ObjectExpression' &&
+          group.properties.some(prop => prop.key?.name === 'when' && prop.value?.value === 'visible'),
+      )
+      if (visible) {
+        emit('out.WriteString("<div")')
+        emit(`out.RootAttrs(nil, ssr.Scope{${ids.join(', ')}})`)
+        emit(`out.WriteByte('>')`)
+      }
+
+      emit(`out.Slot(${fallback}, "", nil)`)
+      if (visible) emit('out.WriteString("</div>")')
+      return
     }
 
     if (!integrated && target === 'ErrorBoundary' && setup?.children.get('ErrorBoundary') === target) {

@@ -332,6 +332,74 @@ for (const [extra, template] of [
   })
 }
 
+const lazyWidget = widget.replace(
+  "import Editor from './Editor.vue'",
+  "import { defineAsyncComponent as lazy } from 'vue'\nconst Editor = lazy(() => import('./Editor.vue'))",
+)
+
+test('a browser-only async component keeps its import out of both server renderers', () => {
+  const source = page(lazyWidget, '<ClientOnly><Editor/><template #fallback>Offline</template></ClientOnly>')
+  const { source: reference, clientSource, clientImports } = project(source)
+
+  assert.match(clientSource, /import\('\.\/Editor\.vue'\)/)
+  assert.ok(clientImports.has('./Editor.vue'))
+  assert.doesNotMatch(reference, /Editor|defineAsyncComponent/)
+  assert.match(generate(source), /Offline/)
+  assert.doesNotMatch(generate(source), /Editor/)
+})
+
+test('an async shared component uses the native renderer with its props and slots', () => {
+  const source = page(
+    "import { defineAsyncComponent } from 'vue'\nconst Panel = defineAsyncComponent(() => import('./Details.go.vue'))",
+    '<Panel label="Ready"><i>Content</i></Panel>',
+  )
+  const go = compile({
+    packageName: 'demo',
+    components: {
+      Page: { filename: 'Page.go.vue', source },
+      Details: {
+        filename: 'Details.go.vue',
+        source: page('defineProps<{label:string}>()', '<h2>{{ label }}</h2><slot/>'),
+      },
+    },
+  })
+
+  assert.match(go, /renderDetailsWith\(out, &DetailsProps\{Label:/)
+  assert.match(go, /"Ready"/)
+  assert.match(go, /Content/)
+  const { source: reference, clientSource } = project(source)
+  for (const output of [reference, clientSource]) {
+    assert.match(output, /import Panel from "\.\/Details\.go\.vue"/)
+    assert.doesNotMatch(output, /defineAsyncComponent\(/)
+  }
+})
+
+test('a shared file used only inside ClientOnly still loads on demand', () => {
+  const script = lazyWidget.replace('./Editor.vue', './Editor.go.vue')
+  const { source: reference, clientSource } = project(page(script, '<ClientOnly><Editor/></ClientOnly>'))
+
+  assert.match(clientSource, /lazy\(\(\) => import\('\.\/Editor\.go\.vue'\)\)/)
+  assert.doesNotMatch(reference, /Editor|defineAsyncComponent/)
+})
+
+test('browser-only async components require a ClientOnly default slot', () => {
+  assert.throws(() => project(page(lazyWidget, '<Editor/>')), /ClientOnly default slot/)
+  assert.throws(
+    () => project(page(lazyWidget, '<ClientOnly><template #fallback><Editor/></template></ClientOnly>')),
+    /ClientOnly default slot/,
+  )
+})
+
+test('async components require a literal loader without delayed hydration', () => {
+  const imports = "import { defineAsyncComponent as lazy, hydrateOnVisible } from 'vue'\n"
+  for (const call of [
+    "lazy({ loader: () => import('./Details.go.vue'), hydrate: hydrateOnVisible() })",
+    'lazy(() => import(path))',
+  ]) {
+    assert.throws(() => project(page(imports + 'const Panel = ' + call, '<Panel/>')), /relative Vue file/)
+  }
+})
+
 test('a same-named local wrapper cannot authorize plain Vue components', () => {
   const fake = widget.replace('@go-ssr/runtime/ClientOnly.go.vue', './ClientOnly.go.vue')
   assert.throws(() => generate(page(fake, '<ClientOnly><Editor/></ClientOnly>')), /ClientOnly default slot/)

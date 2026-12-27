@@ -13,10 +13,11 @@ import {
 import vue from '@vitejs/plugin-vue'
 import VueRouter from 'vue-router/vite'
 import { babelParse, MagicString, parse } from 'vue/compiler-sfc'
-import { vueGoBoundaries, vueGoDev, type CompilerIntegration } from '@go-ssr/compiler-vue'
-import { routing } from '@go-ssr/compiler-vue/routing'
+import { vueGoBoundaries, vueGoDev, type CompilerIntegration, type RouteImportMode } from '@go-ssr/compiler-vue'
+import { routing, type Pages } from '@go-ssr/compiler-vue/routing'
 import { licenseNotices } from './notices.js'
 import { embeddedAssets } from './assets.js'
+import { routeAssets } from './route-assets.js'
 import type { ProjectResources, ResolvedProject } from './project.js'
 
 export type { CompilerIntegration, ComponentIntegration } from '@go-ssr/compiler-vue'
@@ -33,6 +34,7 @@ type Options = {
   clientEntry?: string
   notices?: Record<string, URL>
   precompress?: boolean
+  importMode?: RouteImportMode
 }
 
 // Walk the client imports in evaluation order so the first paint has the same
@@ -71,22 +73,26 @@ const devStyles = async (client: DevEnvironment, entry: string) => {
 
 const viewModule = 'virtual:go-ssr/router-view'
 
-const pageViews = (root: URL, layouts: () => ReadonlyMap<string, string>): Plugin => ({
+const layoutModule = 'virtual:go-ssr/layout/'
+
+const pageViews = (root: URL, pages: () => Pages): Plugin => ({
   name: 'go-ssr-page-views',
   enforce: 'pre',
   resolveId(id) {
-    if (id === viewModule) return '\0' + id
+    if (id === viewModule || id.startsWith(layoutModule)) return '\0' + id
   },
   load(id) {
-    if (id !== '\0' + viewModule) return
-    const imports = [...layouts()].map(([name, file], index) => {
-      const source = normalizePath(resolve(realpathSync(root), file))
-      return { declaration: `import layout${index} from ${JSON.stringify(source)}`, name, index }
-    })
-    const registry = imports.map(({ name, index }) => `${JSON.stringify(name)}: layout${index}`).join(', ')
-    return `import { createPageView } from '@go-ssr/platform-vue'
-${imports.map(({ declaration }) => declaration).join('\n')}
-export const RouterView = createPageView({ ${registry} }, import.meta.env.SSR)`
+    if (id === '\0' + viewModule) {
+      return `import { createPageView } from '@go-ssr/platform-vue'
+export const layouts = Object.create(null)
+export const RouterView = createPageView(layouts, import.meta.env.SSR)`
+    }
+    if (!id.startsWith('\0' + layoutModule)) return
+    const name = id.slice(layoutModule.length + 1)
+    const source = normalizePath(resolve(realpathSync(root), pages().layouts.get(name)!))
+    return `import Layout from ${JSON.stringify(source)}
+import { layouts } from ${JSON.stringify(viewModule)}
+layouts[${JSON.stringify(name)}] = Layout`
   },
   transform(code, id) {
     if (!id.endsWith('.go.vue') || !code.includes('RouterView')) return
@@ -130,11 +136,13 @@ export const vueGo = ({
   watch = [],
   notices = {},
   precompress = true,
+  importMode = 'async',
   platformDir = 'platform',
   clientEntry = `/${platformDir}/entry-client.ts`,
 }: Options): UserConfig => {
   const boundaries = vueGoBoundaries({ root, integrations })
   const layouts = new Map<string, string>()
+  let pages: Pages
   for (const [name, file] of resources?.plugins ?? []) {
     if (name.endsWith('.go.ts')) boundaries.api.registerPlugin(file)
   }
@@ -145,18 +153,35 @@ export const vueGo = ({
     plugins: [
       // Capture original sources for scoped CSS before the router injects props.
       boundaries,
-      pageViews(root, () => layouts),
+      pageViews(root, () => pages),
+      {
+        name: 'go-ssr-page-layout',
+        enforce: 'post',
+        transform(code, id) {
+          const layout = layouts.get(id)
+          if (!layout) return
+          // The page imports its layout before Vue Router renders it, so the
+          // route manifest includes its chunks and styles without a second fetch.
+          const output = new MagicString(code)
+          output.prepend(`import ${JSON.stringify(layoutModule + layout)}\n`)
+          return { code: output.toString(), map: output.generateMap({ hires: true }) }
+        },
+      },
       VueRouter(
         routing(
           root,
-          pages => {
+          scanned => {
+            pages = scanned
             boundaries.api.registerPages(pages)
             layouts.clear()
-            for (const { meta } of pages.routes) {
-              if (typeof meta?.layout === 'string') layouts.set(meta.layout, pages.layouts.get(meta.layout)!)
+            for (const { meta, component } of pages.routes) {
+              if (typeof meta?.layout !== 'string') continue
+              const file = pages.components[component].filename
+              layouts.set(normalizePath(resolve(realpathSync(root), file)), meta.layout)
             }
           },
           resources,
+          importMode,
         ),
       ),
       vue({
@@ -172,6 +197,7 @@ export const vueGo = ({
       },
       licenseNotices(notices),
       embeddedAssets(precompress),
+      routeAssets(() => pages, importMode, resources?.pages),
       vueGoDev({ tags, watch, platformDir, generator, inputs }),
     ],
     optimizeDeps: { include: ['vue', 'pinia', 'vue-router', 'vue-router/experimental'] },
@@ -199,6 +225,7 @@ export const projectVite = (project: ResolvedProject): UserConfig => {
     clientEntry,
     watch,
     inputs: [...(vite?.inputs ?? []), ...[...plugins.values()].filter(file => !file.startsWith('.go-ssr/'))],
+    importMode: project.importMode,
     integrations: project.integrations,
     resources: { pages, layouts, middleware, plugins },
   })

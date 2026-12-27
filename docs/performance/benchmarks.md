@@ -3,6 +3,7 @@
 [go-ssr](../../README.md) / [Documentation](../README.md) / [Performance](../README.md#performance)
 
 Compare [Go and Node on the dashboard](dashboard.md#dashboard-results) or run the smaller benchmarks below.
+The [route delivery benchmark](route-assets.md) measures initial transfer and hydration in Chromium.
 The [playground HTTP benchmark](#http-requests-per-second)
 measures a complete page response with in-memory data. The [loader benchmark](#sequential-and-parallel-data-loading)
 includes calls to the sample service. The [render benchmark](#rendering-only)

@@ -2,10 +2,17 @@ import { existsSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRoutesContext, resolveOptions, type Options } from 'vue-router/unplugin'
-import { fileRoutes, type Pages, type RouteResources } from './router.js'
+import { fileRoutes, type Pages, type RouteImportMode, type RouteResources } from './router.js'
+
+export type { Pages } from './router.js'
 
 // Vite and the standalone Go generator use the same Vue Router scanner.
-export const routing = (root: URL | string, collect?: (pages: Pages) => void, resources?: RouteResources): Options => {
+export const routing = (
+  root: URL | string,
+  collect?: (pages: Pages) => void,
+  resources?: RouteResources,
+  importMode: RouteImportMode = 'async',
+): Options => {
   const directory = root instanceof URL ? fileURLToPath(root) : root
   const folders = Array.from(resources?.pages ?? [], ([name, source]) => {
     const local = 'src/pages/' + name
@@ -23,7 +30,7 @@ export const routing = (root: URL | string, collect?: (pages: Pages) => void, re
     routesFolder: ['src/pages', ...folders],
     caseSensitive: true,
     extensions: ['.go.vue'],
-    importMode: 'sync',
+    importMode,
     dts: '.go-ssr/typed-router.d.ts',
     watch: false,
     beforeWriteFiles(tree) {

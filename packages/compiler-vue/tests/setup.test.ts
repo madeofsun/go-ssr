@@ -696,7 +696,7 @@ for (const [html, failure] of [
     '<ClientOnly><Editor/><template #fallback><Editor/></template></ClientOnly>',
     /Expected a registered component import/,
   ],
-  ['<ClientOnly><Editor/><template #other/></ClientOnly>', /#default or #fallback/],
+  ['<ClientOnly><Editor/><template #other/></ClientOnly>', /#default, #fallback or #error/],
   ['<ClientOnly><Editor/><template #fallback>{{ missing }}</template></ClientOnly>', /Unknown template binding/],
   ['<ClientOnly><i/></ClientOnly>', /Expected a registered component import/],
 ]) {
@@ -765,7 +765,7 @@ test('native generation rejects side-only registration and indirect imports with
         "import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'; const widget='example'",
         '<ClientOnly :name="widget"/>',
       ),
-    /ClientOnly takes slots only/,
+    /ClientOnly takes slots and an optional when="visible"/,
   )
 })
 

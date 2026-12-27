@@ -160,7 +160,26 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 		out.WriteString("<!---->")
 	}
 	if vDialog != "" {
-		out.Slot(nil, "", nil)
+		var slot5 func(*ssr.Buffer, string)
+		var slot6 func(*ssr.Buffer, string)
+		slot5 = func(out *ssr.Buffer, slotScope string) {
+			out.SlotContent()
+			out.WriteString("<div class=\"data-status\" role=\"status\"")
+			out.WriteString(slotScope)
+			out.WriteString(">Loading dialog…</div>")
+		}
+		slot6 = func(out *ssr.Buffer, slotScope string) {
+			out.SlotContent()
+			out.WriteString("<div class=\"data-status\" role=\"alert\"")
+			out.WriteString(slotScope)
+			out.WriteString("> Could not load the dialog. <button type=\"button\"")
+			out.WriteString(slotScope)
+			out.WriteString(">Dismiss</button></div>")
+		}
+		out.Slot(ssr.Slots{
+			{Name: "fallback", Render: slot5},
+			{Name: "error", Render: slot6},
+		}.Get("fallback"), "", nil)
 	} else {
 		out.WriteString("<!---->")
 	}
