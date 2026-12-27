@@ -303,6 +303,11 @@ type TrendQuery struct {
 	Range string `json:"range"`
 }
 
+type WatchlistUpdate struct {
+	Symbol  string `json:"symbol"`
+	Watched bool   `json:"watched"`
+}
+
 type PortfolioSummary struct {
 	Positions []Position `json:"positions"`
 	Cash      float64    `json:"cash"`
@@ -398,6 +403,8 @@ const LoadPortfolioPath = "/api/portfolio"
 func LoadPortfolio(ctx context.Context, client *data.Client, params PortfolioQuery) (*Portfolio, error) {
 	return data.Get[Portfolio](ctx, client, LoadPortfolioPath, url.Values{"page": {params.Page}, "range": {params.Range}})
 }
+
+const UpdateWatchlistPath = "/api/portfolio/watchlist"
 
 func sharedRequiredSummary(ctx context.Context, client *data.Client, argPage string) (*PortfolioSummary, error) {
 	if err := routine.Err(ctx); err != nil {
@@ -508,7 +515,7 @@ func sharedSnapshot(ctx context.Context, client *data.Client, argSummary *Portfo
 	}())
 }
 
-type _spread11 struct {
+type _spread12 struct {
 	Summary *PortfolioSummary
 	Chart   *routine.Result[*Trend]
 }
@@ -533,7 +540,7 @@ func LoadDashboard(ctx context.Context, client *data.Client, argParams *Portfoli
 		if err := routine.Err(ctx); err != nil {
 			return err
 		}
-		group3 := &_spread11{}
+		group3 := &_spread12{}
 		if err := routine.Parallel(ctx,
 			func(ctx context.Context) error {
 				if err := routine.Err(ctx); err != nil {

@@ -20,6 +20,7 @@ import {
 } from './client-only.js'
 import { checkPiniaImport, inspectStore, registerStore } from './pinia.js'
 import { readRoutes } from './router.js'
+import { suspenseQueryModule } from './colada.js'
 import { projectBrowser } from './browser.js'
 import { setupEffects } from './safety.js'
 
@@ -30,6 +31,7 @@ export const nativeModules = [
   'vue',
   'pinia',
   '@pinia/colada',
+  suspenseQueryModule,
   'vue-router',
   formatModule,
   dataModule,

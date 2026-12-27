@@ -9,16 +9,9 @@ See [parallel loaders](loaders.md#parallel-loaders) for coordinating independent
 
 ## Shared Pinia Colada queries
 
-Install `@pinia/colada@2.0.4` in the app if you want to share a query
-between Go, route middleware and Vue. Import the optional adapter in the
-[app entry](../../samples/dashboard/platform/app.ts).
-
-```ts
-import { defineApp } from '@go-ssr/platform-vue'
-import { colada } from '@go-ssr/platform-vue/colada'
-
-export const app = defineApp({ root: App, routes, middleware, colada })
-```
+Install `@pinia/colada@2.0.4` alongside Pinia in the application.
+`defineApp` installs Colada and creates a cache for each server request or
+browser application. The same cache is available to route middleware and Vue.
 
 In a registered `.go.ts` module, declare the loader before the query.
 The same definition supplies the key, fetch operation and freshness window
@@ -53,11 +46,10 @@ export default defineRouteMiddleware(async to => {
 })
 ```
 
-A shared `.go.vue` component can read the same key. When inputs can change,
-pass a getter to `useQuery` so Vue follows the new key even when the router
-reuses the component. Go evaluates the getter once per render and waits for
-a successful result. For a fixed key, a direct call such as
-`useQuery(settingsQueryOptions())` also works.
+A shared `.go.vue` component can read the same key. Pass a getter to `useQuery`
+when the key depends on a prop or another reactive value. Vue follows the key
+when the router reuses the component. Go evaluates the options once per render.
+For a fixed key, you can pass the options directly.
 
 ```vue
 <script setup lang="ts">
@@ -68,30 +60,49 @@ const props = defineProps<{
   page: string
   range: string
 }>()
-const { data } = useQuery(() => portfolioQueryOptions({ page: props.page, range: props.range }))
+const { data, status, isLoading } = useQuery(() => portfolioQueryOptions({ page: props.page, range: props.range }))
 </script>
 
 <template>
   <span v-if="data">{{ data.balance }}</span>
+  <p v-else-if="status === 'error'">Portfolio unavailable.</p>
+  <p v-else-if="isLoading">Loading portfolio…</p>
 </template>
+```
+
+To wait in setup, import `useSuspenseQuery` from `@go-ssr/platform-vue/colada`
+and await it at the top level. Place a `<Suspense>` ancestor around the
+component. The query keeps its reactive refs after the first result settles.
+
+```ts
+import { useSuspenseQuery } from '@go-ssr/platform-vue/colada'
+
+const { data, status } = await useSuspenseQuery(() => portfolioQueryOptions({ page: props.page, range: props.range }))
 ```
 
 - A factory accepts zero arguments or one required typed parameter. Use a
   nonempty array of strings for the key and a direct call to a shared loader
   for `query`. The optional literal `staleTime` is in milliseconds and defaults
-  to 5000. A value of zero makes the next refresh eligible immediately.
-- `refresh` reuses fresh data and joins pending work for the same key.
-  `fetch` forces a new request. Both return a state whose `data` field is
-  available in shared guards. Only successful results enter `colada-state`.
-  Empty arrays, `false` and nullable results are valid data. Throw a loader
-  error when a response is invalid.
+  to 5000.
+- Both composables expose `data`, `status`, `error`, `isPending`, `isLoading`,
+  and `asyncStatus` in shared setup. Go renders after the query settles. An
+  error sets `status` to `'error'` and exposes the public message `Query failed`.
+  The query keeps previous data when a refresh fails.
+- A query refresh joins pending work for the same key. During SSR, a request
+  reuses settled results across middleware and components. The browser
+  restores those results before the first guard and reuses them during
+  hydration, even with `staleTime: 0`. After hydration, `refresh` follows
+  Colada's freshness rules. `fetch` forces a new request during SSR or after
+  hydration. Both methods return a state with `data` on success and reject on
+  failure when called directly on the cache.
 - The [adapter](../../packages/platform-vue/src/colada.ts) uses Colada's
   `toCacheKey` and `hydrateQueryCache` before the first guard. Each entry
   carries its relative age, so server and browser clocks can differ.
+  Failed entries carry an error flag and any previous data.
   Treat keys and results as public. Query data is separate from `setup-data`
   and `pinia-state`.
-- Use the full Colada API for browser-only behavior such as mutations,
-  optimistic updates, polling and cache invalidation. The
+- Use [typed mutations](#browser-mutations) for writes and the Colada API for
+  polling and cache invalidation. The
   [dashboard](../samples/dashboard.md) prefetches on initial navigation and
   lets the mounted view manage later refreshes and retries.
 
@@ -178,19 +189,77 @@ browser query and forward only that query to the service. Vite preview proxies
 the same paths to the service. The combined `/api/portfolio?page=Overview&range=6M`
 endpoint remains available to callers that need the full snapshot.
 The [sample data](../../samples/portfolio-service/src/fixture.mjs) is
-fictional and read-only. Each browser session applies its own simulated edits.
+fictional. The watchlist is saved in the service. Simulated trades are local to
+the mounted browser view.
 
-Use GET queries with a literal local `/api/...` path, required
-string parameters and a named record response. Both clients require HTTP 200,
-`application/json` and a JSON record of at most 2 MiB. The Vite transform
-carries the declared keys and response fields into JavaScript. Extra request
-and response properties are ignored. Both clients turn missing required
-arrays into empty lists and reject null array elements, malformed nested
-records and missing required objects. Use the exact field spelling in JSON.
-Go also accepts case-insensitive matches through `encoding/json`.
+`defineQuery` declares a read. Use it for endpoints that the host allows during
+rendering and prefetch, including read-only endpoints that accept POST. GET is
+the default and takes a named record of required strings. To send a structured
+JSON body, pass a literal `{ method: 'POST' }` beside the local `/api/...` path.
 
-Calling `defineQuery` directly outside the transform has no TypeScript
-metadata. It sends all supplied keys and checks only the outer record.
-Data loading stays outside template expressions
-and shared synchronous functions. Use `npm run test:dashboard` to run the two
-servers on ephemeral ports and exercise the complete flow.
+```ts
+export type Search = { limit: number }
+export type Matches = { names: string[] }
+export const search = defineQuery<Search, Matches>('/api/search', { method: 'POST' })
+```
+
+Both clients require HTTP 200, `application/json` and a JSON response record of
+at most 2 MiB. The Vite transform carries the declared input and response
+fields into JavaScript. Extra request and response fields are ignored. Both
+clients turn missing required arrays into empty lists and reject null array
+elements, malformed nested records and missing required objects. Use the exact
+JSON field spelling. Go also accepts case-insensitive matches through
+`encoding/json`.
+
+Calling `defineQuery` outside the transform uses the supplied input record and
+checks the response's outer record. Data loading stays outside template
+expressions and shared synchronous functions.
+
+## Browser mutations
+
+Declare a write with `defineMutation` in a registered shared module. The
+compiler generates the path and record types for the Go host. In browser
+code, bind the declaration to the current Colada cache. Mutations can run
+after an asynchronous confirmation, during autosave or more than once in
+an interaction. Node SSR and Go SSR cannot execute mutations.
+
+```ts
+// watchlist.go.ts
+import { defineMutation } from '@go-ssr/runtime/data'
+
+export type WatchlistUpdate = {
+  symbol: string
+  watched: boolean
+}
+
+export const updateWatchlist = defineMutation<WatchlistUpdate, WatchlistUpdate>('/api/watchlist')
+```
+
+```ts
+// Browser component setup
+const cache = useQueryCache()
+const { mutateAsync, isLoading, error } = updateWatchlist.useMutation()
+
+const save = async () => {
+  await mutateAsync({ symbol: 'AAPL', watched: true })
+  await cache.invalidateQueries({ key: ['portfolio'] })
+}
+```
+
+Colada tracks pending and error state. The [dashboard action](../../samples/dashboard/src/components/dialogs/AssetDetails.vue)
+shows pending, retry and active query invalidation.
+
+### Host and credential handling
+
+The Go client constructs a fresh request to the configured origin. The
+incoming cookie, authorization, `Sec-Fetch-*` headers and raw URL stay on the
+host. Browser transport uses `credentials: 'omit'`, same-origin mode and a
+redirect error policy. Browsers can add their own Fetch Metadata headers.
+Applications that need credentials must add them in an application-owned
+helper after deciding which origin and endpoints should receive them.
+
+The host owns endpoint validation, authentication, authorization and any
+policy for cross-site requests. The sample accepts anonymous updates to demo data. Choosing and testing a CSRF
+policy remains open before adding authenticated mutations.
+
+Run `npm run test:dashboard` to exercise the two servers and the browser flow.

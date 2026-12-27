@@ -45,20 +45,44 @@ func NewClient(origin string, timeout time.Duration) (*Client, error) {
 	return &Client{origin: *u, http: client}, nil
 }
 
-// Get is called by generated clients. Only the declared query parameters are
-// sent upstream. Cookies, authorization headers and raw URLs are never copied.
+// Get sends the declared URL parameters to the configured origin.
 func Get[T any](ctx context.Context, client *Client, path string, params url.Values) (*T, error) {
+	return request[T](ctx, client, http.MethodGet, path, params, nil)
+}
+
+// Post sends a typed JSON record to the configured origin. Native callers
+// decide whether the endpoint may run during rendering.
+func Post[T any](ctx context.Context, client *Client, path string, params any) (*T, error) {
+	if err := routine.Err(ctx); err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(params)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.HasPrefix(body, []byte("{")) {
+		return nil, errors.New("expected JSON request record")
+	}
+	return request[T](ctx, client, http.MethodPost, path, nil, bytes.NewReader(body))
+}
+
+func request[T any](ctx context.Context, client *Client, method, path string, params url.Values, body io.Reader) (*T, error) {
 	if client == nil {
 		return nil, errors.New("query requires a data client")
 	}
 
 	u := client.origin
 	u.Path, u.RawQuery = path, params.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	// Start with an empty header map. The context carries the deadline and
+	// trace across the boundary, while incoming headers stay on the host.
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	if err := routine.Err(ctx); err != nil {
 		return nil, err

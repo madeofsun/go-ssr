@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sync"
 
 	core "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
 	assets "github.com/madeofsun/go-ssr/samples/portfolio-service"
@@ -21,26 +22,46 @@ type queries interface {
 	Trend(core.TrendQuery) (*core.Trend, error)
 }
 
-// Handler serves the read-only sample data for development and loader benchmarks.
+// Handler serves an isolated, in-memory sample portfolio.
 func Handler() (http.Handler, error) {
 	var demo portfolio.Dataset
 	if err := json.Unmarshal(assets.Dataset, &demo); err != nil {
 		return nil, err
 	}
-	return routes(&demo), nil
+	var mu sync.RWMutex
+	write := func(input core.WatchlistUpdate) error {
+		mu.Lock()
+		defer mu.Unlock()
+
+		state, err := portfolio.SetWatched(demo.State, input)
+		if err != nil {
+			return err
+		}
+		demo.State = state
+		return nil
+	}
+
+	snapshot := func() queries {
+		mu.RLock()
+		defer mu.RUnlock()
+		current := demo
+		return &current
+	}
+	return routes(snapshot, write), nil
 }
 
-func routes(demo queries) http.Handler {
+func routes(snapshot func() queries, write func(core.WatchlistUpdate) error) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc(core.LoadSummaryPath, queryHandler(func(q url.Values) (*core.PortfolioSummary, error) {
-		return demo.Summary(core.SummaryQuery{Page: q.Get("page")})
+		return snapshot().Summary(core.SummaryQuery{Page: q.Get("page")})
 	}))
 	mux.HandleFunc(core.LoadTrendPath, queryHandler(func(q url.Values) (*core.Trend, error) {
-		return demo.Trend(core.TrendQuery{Range: q.Get("range")})
+		return snapshot().Trend(core.TrendQuery{Range: q.Get("range")})
 	}))
 	mux.HandleFunc(core.LoadPortfolioPath, queryHandler(func(q url.Values) (*core.Portfolio, error) {
-		return demo.Load(core.PortfolioQuery{Page: q.Get("page"), Range: q.Get("range")})
+		return snapshot().Load(core.PortfolioQuery{Page: q.Get("page"), Range: q.Get("range")})
 	}))
+	mux.HandleFunc(core.UpdateWatchlistPath, watchlistHandler(write))
 	return mux
 }
 
@@ -66,6 +87,31 @@ func queryHandler[T any](load func(url.Values) (*T, error)) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		if err := json.NewEncoder(w).Encode(state); err != nil {
+			log.Print(err)
+		}
+	}
+}
+
+func watchlistHandler(write func(core.WatchlistUpdate) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		input, ok := portfolio.ReadWatchlistUpdate(w, r)
+		if !ok {
+			return
+		}
+
+		if err := write(input); err != nil {
+			if errors.Is(err, errStore) {
+				log.Print(err)
+				http.Error(w, errStore.Error(), http.StatusInternalServerError)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(input); err != nil {
 			log.Print(err)
 		}
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 	core "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
+	portfolio "github.com/madeofsun/go-ssr/samples/portfolio-service/src"
 )
 
 const portfolioAddr = "127.0.0.1:4182"
@@ -27,6 +28,7 @@ func liveDashboard(client *data.Client) (http.Handler, error) {
 	mux.HandleFunc(core.LoadSummaryPath, api)
 	mux.HandleFunc(core.LoadTrendPath, api)
 	mux.HandleFunc(core.LoadPortfolioPath, api)
+	mux.HandleFunc(core.UpdateWatchlistPath, watchlistAPI(client))
 	return mux, nil
 }
 
@@ -133,5 +135,24 @@ func queryAPI(client *data.Client) http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(payload)
+	}
+}
+
+func watchlistAPI(client *data.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		input, ok := portfolio.ReadWatchlistUpdate(w, r)
+		if !ok {
+			return
+		}
+
+		updated, err := data.Post[core.WatchlistUpdate](r.Context(), client, core.UpdateWatchlistPath, input)
+		if err != nil || *updated != input {
+			unavailable(w, err)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(updated)
 	}
 }

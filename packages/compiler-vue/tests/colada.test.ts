@@ -87,7 +87,10 @@ for (const [before, after, reason] of [
   })
 }
 test('reject unsupported query result bindings', () => {
-  assert.throws(() => generate(queries, setup.replace('data: text', 'status: text')), /const \{ data \}/)
+  assert.throws(
+    () => generate(queries, setup.replace('data: text', 'refetch: text')),
+    /Destructure data, status, error/,
+  )
 })
 test('cold setup can guard a pending record before dereferencing data', () => {
   const source = queries.replace('Promise<string>', 'Promise<Params>').replace('return input.name', 'return input')
@@ -104,4 +107,12 @@ test('cold setup can guard a pending record before dereferencing data', () => {
   })
   assert.match(code, /vText != nil/)
   assert.match(code, /vText.Name/)
+})
+
+const suspenseSetup = `${queryImports.replace("useQuery as read } from '@pinia/colada'", "useSuspenseQuery as read } from '@go-ssr/platform-vue/colada'")}
+const { data: text, status, error, asyncStatus, isLoading, isPending } = await read(() => message({ name:'world' }))`
+
+test('an awaited shared query requires Suspense', () => {
+  assert.throws(() => generate(queries, suspenseSetup), /Wrap async setup in a <Suspense> ancestor/)
+  assert.throws(() => generate(queries, suspenseSetup.replace('await read', 'read')), /Await useSuspenseQuery/)
 })

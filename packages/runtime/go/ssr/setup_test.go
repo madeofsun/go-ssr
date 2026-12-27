@@ -192,7 +192,7 @@ func TestQueryCacheAcrossSetupBoundary(t *testing.T) {
 	ctx := out.SetRequest(t.Context(), nil)
 	options := colada.Options[string]{Key: []string{"public"}, StaleTimeMs: 60000}
 	colada.Ensure(router.AppFrom(ctx).Queries, options).Seed("ready")
-	if value := UseQuery(&out, options); value != "ready" || out.SetupData() != nil {
+	if value := UseQuery(&out, options); value.Data != "ready" || out.SetupData() != nil {
 		t.Fatal(value, out.SetupData())
 	}
 
@@ -201,9 +201,15 @@ func TestQueryCacheAcrossSetupBoundary(t *testing.T) {
 			return
 		}
 		colada.Ensure(out.QueryCache(), colada.Options[string]{Key: []string{"private"}}).Seed("discard")
-		UseQuery(&out, colada.Options[string]{Key: []string{"failure"}, Query: func(context.Context, *data.Client) (string, error) {
-			return "", errors.New("failed")
+		state := UseQuery(&out, colada.Options[string]{Key: []string{"failure"}, Query: func(context.Context, *data.Client) (string, error) {
+			return "", errors.New("failed query")
 		}})
+		if state.Status != "error" || state.HasData || out.Err() != nil {
+			t.Fatal(state, out.Err())
+		}
+		Await(&out, "failure", func(context.Context, *data.Client) (string, error) {
+			return "", errors.New("failed setup")
+		})
 	})
 	items := out.QueryCache().Snapshot()
 	if out.Err() != nil || router.AppFrom(ctx).Queries != out.QueryCache() || len(items) != 1 || items[0].Data != "ready" {

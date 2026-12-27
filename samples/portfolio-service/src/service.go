@@ -1,4 +1,4 @@
-// Package portfolio selects a public snapshot from the read-only sample dataset.
+// Package portfolio selects a public snapshot from the sample dataset.
 package portfolio
 
 import (

@@ -173,7 +173,6 @@ onUnmounted(() => {
         @filter="nav.filterBy"
         @privacy="nav.togglePrivacy"
         @export-holdings="exportHoldings"
-        @toggle-watch="account.toggle"
         @trade="trade"
       />
     </ClientOnly>

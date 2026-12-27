@@ -1,3 +1,4 @@
+import { useMutation } from '@pinia/colada'
 import { bindQuery } from './async.js'
 
 export type Query<Input, Output> = {
@@ -5,16 +6,17 @@ export type Query<Input, Output> = {
   readonly path: string
 }
 
-type QueryContract = {
+type EndpointContract = {
   params: string[]
+  input?: string
   output: string
   records: Record<string, Record<string, string>>
 }
 
 const maxBodyBytes = 2 * 1024 * 1024
 
-const readRecord = async (response: Response) => {
-  if (response.status !== 200) throw new Error(`Query failed with HTTP ${response.status}`)
+const readRecord = async (response: Response, intent: 'Query' | 'Mutation') => {
+  if (response.status !== 200) throw new Error(`${intent} failed with HTTP ${response.status}`)
   if (response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new Error('Expected JSON response')
   }
@@ -47,7 +49,7 @@ const readRecord = async (response: Response) => {
 
 // Mirror the generated Go structs. Missing scalars get their zero value,
 // missing required arrays become [], and required objects must be present.
-const decode = (value: unknown, type: string, records: QueryContract['records']): unknown => {
+const decode = (value: unknown, type: string, records: EndpointContract['records']): unknown => {
   const [base, absence] = type.split('|')
   if (value == null && absence === 'undefined' && !base.startsWith('[]')) return undefined
   if (value === undefined && absence === 'undefined') return undefined
@@ -82,16 +84,76 @@ const decode = (value: unknown, type: string, records: QueryContract['records'])
   throw new Error('Unexpected JSON field type')
 }
 
-// The Vite transform supplies the contract before TypeScript erases the types.
-export const defineQuery = <Input extends { [K in keyof Input]-?: string }, Output extends object>(
-  path: `/api/${string}`,
-  contract?: QueryContract,
-): Query<Input, Output> => {
+type QueryOptions = { method: 'GET' | 'POST' }
+
+type RequestOptions = {
+  signal?: AbortSignal
+  body?: string
+}
+
+const checkPath = (path: string) => {
   if (!/^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path)) {
     throw new Error('Expected a local /api/ path')
   }
+}
+
+const request = async <Output extends object>(
+  url: string,
+  options: RequestOptions,
+  intent: 'Query' | 'Mutation',
+  contract?: EndpointContract,
+): Promise<Output> => {
+  const { signal, body } = options
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+
+  const response = await fetch(url, {
+    method: body === undefined ? 'GET' : 'POST',
+    body,
+    signal,
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    mode: 'same-origin',
+    headers,
+  })
+  const record = await readRecord(response, intent)
+  if (!contract) return record
+  return decode(record, contract.output, contract.records) as Output
+}
+
+const jsonBody = (params: object, contract?: EndpointContract) => {
+  const record = contract?.input ? decode(params, contract.input, contract.records) : params
+  const body = JSON.stringify(record)
+  if (!body?.startsWith('{')) throw new Error('Expected a JSON request record')
+  return body
+}
+
+export function defineQuery<Input extends { [K in keyof Input]-?: string }, Output extends object>(
+  path: `/api/${string}`,
+  options?: { method: 'GET' },
+): Query<Input, Output>
+export function defineQuery<Input extends object, Output extends object>(
+  path: `/api/${string}`,
+  options: { method: 'POST' },
+): Query<Input, Output>
+// The Vite transform supplies the contract before TypeScript erases the types.
+export function defineQuery<Input extends object, Output extends object>(
+  path: `/api/${string}`,
+  options?: QueryOptions,
+  contract?: EndpointContract,
+): Query<Input, Output> {
+  checkPath(path)
+  const method = options?.method ?? 'GET'
+  if (method !== 'GET' && method !== 'POST') throw new Error('Expected query method GET or POST')
 
   const load = async (params: Input, signal?: AbortSignal, checkCancelled?: () => void): Promise<Output> => {
+    if (method === 'POST') {
+      const body = jsonBody(params, contract)
+      checkCancelled?.()
+      return request(path, { body, signal }, 'Query', contract)
+    }
+
     const query = new URLSearchParams()
     for (const key of contract?.params ?? Object.keys(params)) {
       const value = params[key as keyof Input]
@@ -103,17 +165,33 @@ export const defineQuery = <Input extends { [K in keyof Input]-?: string }, Outp
     const url = query.size ? path + '?' + query : path
     // URL encoding can exhaust the deadline before the timer callback runs.
     checkCancelled?.()
-    const response = await fetch(url, {
-      signal,
-      cache: 'no-store',
-      redirect: 'error',
-      mode: 'same-origin',
-      headers: { Accept: 'application/json' },
-    })
-    const record = await readRecord(response)
-    if (!contract) return record
-    return decode(record, contract.output, contract.records) as Output
+    return request(url, { signal }, 'Query', contract)
   }
 
   return Object.assign(bindQuery(load), { path })
+}
+
+export const defineMutation = <Input extends object, Output extends object>(
+  path: `/api/${string}`,
+  contract?: EndpointContract,
+) => {
+  checkPath(path)
+  return {
+    path,
+    useMutation() {
+      const mutation = useMutation({
+        mutation: async (params: Input, { signal }) => {
+          if (typeof window === 'undefined') throw new Error('Mutations require a browser')
+          return request<Output>(path, { signal, body: jsonBody(params, contract) }, 'Mutation', contract)
+        },
+      })
+      return {
+        data: mutation.data,
+        error: mutation.error,
+        isLoading: mutation.isLoading,
+        reset: mutation.reset,
+        mutateAsync: mutation.mutateAsync,
+      }
+    },
+  }
 }

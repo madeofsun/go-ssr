@@ -1,7 +1,7 @@
-import { onScopeDispose, shallowRef, type Ref } from 'vue'
+import { onScopeDispose, shallowRef, watch, type Ref } from 'vue'
 import { useQuery, useQueryCache, type UseQueryEntry } from '@pinia/colada'
 import { useRouter } from 'vue-router'
-import { portfolioQueryOptions, trendQueryOptions, type PortfolioQuery, type Position } from '../core/portfolio.go'
+import { portfolioQueryOptions, trendQueryOptions, type PortfolioQuery } from '../core/portfolio.go'
 import { selectedRange } from './useNavigation.client'
 import { usePortfolioStore } from '../stores/portfolio.go'
 import { createPortfolioEdits, type Order } from '../core/portfolio.client'
@@ -12,7 +12,7 @@ export const usePortfolio = (status: Ref<string>) => {
   const cache = useQueryCache()
   const route = useRouter().currentRoute.value
   const displayed = shallowRef({ page: String(route.name), range: selectedRange(route.query) })
-  const { data } = useQuery(() => ({ ...portfolioQueryOptions(displayed.value), enabled: false }))
+  const { data } = useQuery(() => portfolioQueryOptions(displayed.value))
   if (!data.value) throw new Error('Missing prefetched portfolio')
 
   // Only view choices travel through Pinia. Rebuild the editable copy once.
@@ -22,13 +22,10 @@ export const usePortfolio = (status: Ref<string>) => {
     if (data.value) portfolio.applySnapshot(edits.apply({ ...portfolio.model, ...data.value }))
   }
 
+  watch(data, applyEdits, { flush: 'sync' })
+
   const record = (order: Order) => {
     edits.record(order)
-    applyEdits()
-  }
-
-  const toggle = (position: Position) => {
-    edits.toggle(position)
     applyEdits()
   }
 
@@ -55,7 +52,6 @@ export const usePortfolio = (status: Ref<string>) => {
 
     status.value = ''
     apply(result.data)
-    applyEdits()
   }
 
   const reload = (query: PortfolioQuery) => {
@@ -74,5 +70,5 @@ export const usePortfolio = (status: Ref<string>) => {
     })
   }
 
-  return { reload, retryChart, record, toggle }
+  return { reload, retryChart, record }
 }

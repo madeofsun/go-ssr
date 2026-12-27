@@ -17,15 +17,19 @@ export const loaderEdits = (source, filename) => {
   const bind = prefix + 'Bind'
   const routine = prefix + 'Routine'
   const operation = prefix + 'CacheOperation'
+  const queryLoader = prefix + 'QueryLoader'
   let cacheOperation = false
+  let sharedQuery = false
 
   return {
-    query(call, contract) {
+    endpoint(call, contract, method) {
       const [path] = call.arguments
       js.overwrite(
         path.extra?.parenStart ?? path.start,
         call.end - 1,
-        JSON.stringify(path.value) + ', ' + JSON.stringify(contract),
+        [JSON.stringify(path.value), ...(method ? [JSON.stringify({ method })] : []), JSON.stringify(contract)].join(
+          ', ',
+        ),
       )
     },
     loader(decl, fn, name) {
@@ -43,12 +47,14 @@ export const loaderEdits = (source, filename) => {
       const args = [ctx, ...fn.params.map(p => p.name)].join(', ')
       js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async (${args}) => `)
     },
-    queryLoader(fn, call) {
+    queryLoader(fn, call, options) {
+      sharedQuery = true
+      js.appendRight(options.start + 1, 'ssrCatchError: true, ')
       const arg = call.arguments[0]
       js.overwrite(
         fn.start,
         arg?.extra?.parenStart ?? arg?.start ?? call.end - 1,
-        `({ signal: ${prefix}Signal }) => ${routine}.run(${routine}.createContext({ signal: ${prefix}Signal }), ${call.callee.name}${arg ? ', ' : ''}`,
+        `({ signal: ${prefix}Signal }) => ${queryLoader}(${prefix}Signal, ${call.callee.name}${arg ? ', ' : ''}`,
       )
     },
     cacheOperation(call) {
@@ -98,6 +104,7 @@ export const loaderEdits = (source, filename) => {
     result(): TransformResult | undefined {
       if (!js.hasChanged()) return
       if (cacheOperation) js.prepend(`import { runCacheOperation as ${operation} } from '${asyncModule}'\n`)
+      if (sharedQuery) js.prepend(`import { runQueryLoader as ${queryLoader} } from '${asyncModule}'\n`)
       js.prepend(`import { bindLoader as ${bind}, Routine as ${routine} } from '${asyncModule}'\n`)
       return { code: js.toString(), map: js.generateMap({ source: filename, hires: true, includeContent: true }) }
     },

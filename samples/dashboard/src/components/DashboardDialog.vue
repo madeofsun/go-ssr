@@ -3,7 +3,6 @@ import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
 import { usePortfolioStore } from '../stores/portfolio.go'
-import type { Position } from '../core/portfolio.go'
 import type { Order } from '../core/portfolio.client'
 import AssetDetails from './dialogs/AssetDetails.vue'
 import AssetSearch from './dialogs/AssetSearch.vue'
@@ -15,7 +14,6 @@ const ticker = defineModel<string>('ticker', { required: true })
 const emit = defineEmits<{
   asset: [symbol: string]
   trade: [order: Order]
-  toggleWatch: [position: Position]
   filter: [group: string]
   privacy: []
   exportHoldings: []
@@ -76,7 +74,6 @@ const togglePrivacy = () => {
         v-else-if="dialog === 'asset' && position"
         :position="position"
         :hidden="portfolio.hidden"
-        @toggle="emit('toggleWatch', position)"
         @trade="dialog = 'trade'"
       />
       <p v-else-if="dialog === 'unavailable'">This asset is no longer available.</p>

@@ -47,3 +47,26 @@ for (const [from, to, failure] of [
 test('queries cannot perform hidden I/O during template setup', () => {
   assert.throws(() => generate(source, "import { load } from './view.go'"), /Unsupported import: load/)
 })
+
+test('a POST query generates a typed JSON request without URL encoding', () => {
+  const post = source.replace('page: string', 'page: number').replace("'/api/view'", "'/api/view', { method: 'POST' }")
+  const go = generate(post)
+
+  assert.match(go, /data.Post\[Response\]\(ctx, client, LoadPath, params\)/)
+  assert.doesNotMatch(go, /"net\/url"/)
+  assert.throws(() => generate(post.replace("'POST'", "'PUT'")), /GET.*POST/)
+})
+
+const mutation = source.replaceAll('defineQuery', 'defineMutation').replace('page: string', 'page: number')
+
+test('a mutation generates a typed path without a native execution binding', () => {
+  const go = generate(mutation)
+
+  assert.match(go, /const LoadPath = "\/api\/view"/)
+  assert.doesNotMatch(go, /func Load\(|data\.Post/)
+  assert.throws(() => generate(mutation, "import { load } from './view.go'; load.useMutation()"), /Unsupported import/)
+  assert.throws(
+    () => generate(mutation + '\nexport const attempt = async () => await load({ page: 1, range: "6M" })'),
+    /loader|routine/i,
+  )
+})

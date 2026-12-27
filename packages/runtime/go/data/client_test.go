@@ -173,3 +173,61 @@ func TestTraceParallelQueries(t *testing.T) {
 		t.Errorf("unexpected paths or statuses: %v", status)
 	}
 }
+
+func TestOutboundQueriesOnlySendDeclaredData(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, key := range []string{"Cookie", "Authorization", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest", "Sec-Fetch-User"} {
+			if r.Header.Get(key) != "" {
+				t.Errorf("forwarded incoming %s header", key)
+			}
+		}
+
+		if r.URL.Path != "/api/lookup" || r.Header.Get("Accept") != "application/json" {
+			t.Errorf("unexpected outbound request %s %s", r.Method, r.URL)
+		}
+
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.RawQuery != "label=a+b" || r.ContentLength != 0 {
+				t.Errorf("unexpected GET request %s", r.URL)
+			}
+		case http.MethodPost:
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != `{"label":"a b"}` || r.URL.RawQuery != "" ||
+				r.Header.Get("Content-Type") != "application/json" {
+				t.Errorf("unexpected POST request %s: %s (%v)", r.URL, body, err)
+			}
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"label":"ok"}`)
+	}))
+	defer upstream.Close()
+
+	client, err := NewClient(upstream.URL, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	incoming := httptest.NewRequest(http.MethodGet, "/dashboard?private=1", nil)
+	incoming.AddCookie(&http.Cookie{Name: "session", Value: "private"})
+	incoming.Header.Set("Authorization", "Bearer private")
+	incoming.Header.Set("Sec-Fetch-Site", "cross-site")
+	incoming.Header.Set("Sec-Fetch-Mode", "navigate")
+	incoming.Header.Set("Sec-Fetch-Dest", "document")
+	incoming.Header.Set("Sec-Fetch-User", "?1")
+
+	host := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		get, err := Get[result](r.Context(), client, "/api/lookup", url.Values{"label": {"a b"}})
+		if err != nil || get.Label != "ok" {
+			t.Fatalf("GET response: %v, %v", get, err)
+		}
+
+		post, err := Post[result](r.Context(), client, "/api/lookup", result{Label: "a b"})
+		if err != nil || post.Label != "ok" {
+			t.Fatalf("POST response: %v, %v", post, err)
+		}
+	})
+	host.ServeHTTP(httptest.NewRecorder(), incoming)
+}

@@ -1,12 +1,18 @@
 import { defineQueryOptions } from '@pinia/colada'
+import { defineQuery } from '@go-ssr/runtime/data'
+
+type GreetingInput = { target: string }
+type Greeting = { label: string }
+export const loadGreeting = defineQuery<GreetingInput, Greeting>('/api/greeting')
 
 const load = async (target: string): Promise<string> => {
-  if (!import.meta.env.SSR && target === 'Go') throw Error('Hydration fetched a fresh query')
-  return 'from ' + target
+  const result = await loadGreeting({ target })
+  if (result.label === 'private loader error') throw Error('private loader error')
+  return result.label
 }
 
 export const greeting = defineQueryOptions((target: string) => ({
   key: ['hello', '</script>&', target],
   query: () => load(target),
-  staleTime: 60000,
+  staleTime: 0,
 }))

@@ -12,6 +12,7 @@ import {
   type RouterHistory,
 } from 'vue-router'
 import { createNavigationGuard, type Middleware } from '@go-ssr/runtime/router'
+import { colada } from './colada.js'
 import { provideSetup } from '@go-ssr/runtime/setup'
 import { planPlugins, runPlugins, servicesKey, type Plugin } from './plugins.js'
 
@@ -36,20 +37,22 @@ export type RenderOptions = {
 
 export type QuerySnapshot = {
   key: readonly string[]
-  data: unknown
+  data?: unknown
   ageMs: number
+  error?: true
 }
 
 type QueryCache = {
   install(app: App): void
   storeIds: readonly string[]
   snapshot(): QuerySnapshot[]
+  finishInitialNavigation(): void
 }
 
 export type QueryAdapter = (pinia: Pinia, seed?: readonly QuerySnapshot[]) => QueryCache
 
 export type Navigation = {
-  queries?: QueryCache
+  queries: QueryCache
   pinia: Pinia
   router: Router
   create: (ssr: boolean, options?: RenderOptions) => App
@@ -70,14 +73,13 @@ type MountOptions = {
 
 type Application = {
   root: Component
-  colada?: QueryAdapter
   routes: readonly RouteRecordRaw[]
   middleware: Record<string, Middleware>
   plugins?: Record<string, Plugin>
   install?: (app: App, ssr: boolean) => void
 }
 
-export const defineApp = ({ root, routes, middleware, plugins = {}, install, colada }: Application) => {
+export const defineApp = ({ root, routes, middleware, plugins = {}, install }: Application) => {
   const browserPlan = planPlugins(plugins)
   const shared = Object.entries(plugins).filter(([file]) => !file.endsWith('.client.ts'))
   const serverPlan =
@@ -102,7 +104,7 @@ export const defineApp = ({ root, routes, middleware, plugins = {}, install, col
       pinia.state.value = Object.fromEntries(Object.entries(stores).map(([id, state]) => [id, { ...state }]))
     }
 
-    const queries = colada?.(pinia, seed)
+    const queries = colada(pinia, seed)
     const plugins = await runPlugins(ssr ? serverPlan : browserPlan, { ssr, signal, pinia, seed: pluginState })
     const router = createRouter({ routes, history, strict: true, sensitive: true })
     const app = { pinia, router }
@@ -119,7 +121,7 @@ export const defineApp = ({ root, routes, middleware, plugins = {}, install, col
     const create = (ssr: boolean, { props, setup }: RenderOptions = {}) => {
       const build = ssr ? createSSRApp : createApp
       const instance = build(root, props).use(pinia)
-      queries?.install(instance)
+      queries.install(instance)
       instance.use(router)
       instance.provide(servicesKey, plugins.services)
       provideSetup(instance, setup)
@@ -139,11 +141,10 @@ export const defineApp = ({ root, routes, middleware, plugins = {}, install, col
   const mount = async (options: MountOptions = {}) => {
     const stores = readState<Stores>('pinia-state')
     const queries = readState<QuerySnapshot[]>('colada-state')
-    if (queries && !colada) throw new Error('Register @go-ssr/platform-vue/colada before hydrating queries')
     const { initialRoute, props } = options
     const pluginState = readState<Record<string, unknown>>('plugin-state')
     const history = initialRoute ? createMemoryHistory() : createWebHistory()
-    const { router, create } = await createNavigation(history, false, { stores, queries }, pluginState)
+    const { router, create, queries: cache } = await createNavigation(history, false, { stores, queries }, pluginState)
     if (initialRoute) {
       const failure = await router.push(initialRoute)
       if (failure) throw failure
@@ -152,6 +153,7 @@ export const defineApp = ({ root, routes, middleware, plugins = {}, install, col
     const hydrate = stores !== undefined || pluginState !== undefined
     const app = create(hydrate, { props, setup: readState('setup-data') })
     await router.isReady()
+    cache.finishInitialNavigation()
     if (!initialRoute && router.currentRoute.value.redirectedFrom) {
       // A client-only decision may require different page data.
       window.location.replace(router.currentRoute.value.fullPath)

@@ -1,5 +1,5 @@
 // Package colada implements the server side of Pinia Colada queries.
-// A Cache belongs to one request. Only successful public data is hydrated.
+// A request cache shares settled reads across middleware and rendering.
 package colada
 
 import (
@@ -20,13 +20,36 @@ type Options[T any] struct {
 	Query       func(context.Context, *data.Client) (T, error)
 }
 
-type State[T any] struct{ Data T }
+type State[T any] struct {
+	Data    T
+	Status  string
+	Error   *QueryError
+	HasData bool
+}
+
+type QueryError struct{ Message string }
+
+func (s State[T]) OptionalData() *T {
+	if !s.HasData {
+		return nil
+	}
+	return &s.Data
+}
+
+func success[T any](value T) State[T] {
+	return State[T]{Data: value, Status: "success", HasData: true}
+}
 
 type Cache struct {
 	mu      sync.Mutex
 	entries map[string]result
 	pending map[string]*flight
 	now     func() time.Time
+	initial bool
+}
+
+func NewRequestCache() *Cache {
+	return &Cache{initial: true}
 }
 
 type queryState interface{ data() any }
@@ -35,6 +58,7 @@ type result struct {
 	key   []string
 	state queryState
 	when  time.Time
+	err   error
 }
 
 type flight struct {
@@ -67,15 +91,15 @@ func (e Entry[T]) Seed(value T) {
 	c := e.cache
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e.publish(State[T]{Data: value})
+	e.publish(success(value), nil)
 }
 
-func (e Entry[T]) publish(state State[T]) {
+func (e Entry[T]) publish(state State[T], err error) {
 	c := e.cache
 	if c.entries == nil {
 		c.entries = make(map[string]result)
 	}
-	c.entries[e.hash] = result{e.options.Key, state, c.clock()}
+	c.entries[e.hash] = result{key: e.options.Key, state: state, when: c.clock(), err: err}
 }
 
 func (e Entry[T]) Get() (T, bool) {
@@ -83,7 +107,7 @@ func (e Entry[T]) Get() (T, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	state, ok := c.entries[e.hash].state.(State[T])
-	return state.Data, ok
+	return state.Data, ok && state.HasData
 }
 
 func (e Entry[T]) Refresh(ctx context.Context, client *data.Client) (*State[T], error) {
@@ -97,14 +121,14 @@ func (e Entry[T]) Fetch(ctx context.Context, client *data.Client) (*State[T], er
 var ErrKeyType = errors.New("colada: query key reused for a different result type")
 
 func read[T any](state queryState, err error) (*State[T], error) {
-	if err != nil {
+	if state == nil {
 		return nil, err
 	}
 	value, ok := state.(State[T])
 	if !ok {
 		return nil, ErrKeyType
 	}
-	return &value, nil
+	return &value, err
 }
 
 func (e Entry[T]) load(ctx context.Context, client *data.Client, force bool) (*State[T], error) {
@@ -113,15 +137,11 @@ func (e Entry[T]) load(ctx context.Context, client *data.Client, force bool) (*S
 	}
 	c := e.cache
 	c.mu.Lock()
-	if cached, ok := c.entries[e.hash]; ok {
+	cached := c.entries[e.hash]
+	if cached.state != nil {
 		if _, ok := cached.state.(State[T]); !ok {
 			c.mu.Unlock()
 			return nil, ErrKeyType
-		}
-		fresh := !cached.when.IsZero() && c.clock().Sub(cached.when).Milliseconds() < e.options.StaleTimeMs
-		if !force && fresh {
-			c.mu.Unlock()
-			return read[T](cached.state, nil)
 		}
 	}
 
@@ -136,6 +156,14 @@ func (e Entry[T]) load(ctx context.Context, client *data.Client, force bool) (*S
 			}
 		}
 		previous.cancel()
+	}
+
+	if !force && cached.state != nil {
+		fresh := cached.err == nil && c.clock().Sub(cached.when).Milliseconds() < e.options.StaleTimeMs
+		if c.initial || fresh {
+			c.mu.Unlock()
+			return read[T](cached.state, cached.err)
+		}
 	}
 
 	if c.pending == nil {
@@ -157,22 +185,20 @@ func (e Entry[T]) load(ctx context.Context, client *data.Client, force bool) (*S
 	}
 	// A superseded loader may have ignored cancellation and returned success.
 	if cancelled := child.Err(); cancelled != nil {
-		err = cancelled
+		pending.err = cancelled
+		return nil, cancelled
 	}
+
+	state := success(value)
 	if err != nil {
-		// Like Colada, keep the last data readable after an error, but
-		// retry on refresh and omit the failed entry from hydration.
-		if previous, ok := c.entries[e.hash]; ok && child.Err() == nil {
-			previous.when = time.Time{}
-			c.entries[e.hash] = previous
-		}
-		pending.err = err
-		return nil, err
+		// A failed refresh can still display the previous successful data.
+		state, _ = c.entries[e.hash].state.(State[T])
+		state.Status = "error"
+		state.Error = &QueryError{Message: "Query failed"}
 	}
-	state := State[T]{Data: value}
-	pending.state = state
-	e.publish(state)
-	return &state, nil
+	pending.state, pending.err = state, err
+	e.publish(state, err)
+	return &state, err
 }
 
 // Fork creates a savepoint at a sequential component boundary. Published
@@ -180,16 +206,22 @@ func (e Entry[T]) load(ctx context.Context, client *data.Client, force bool) (*S
 func (c *Cache) Fork() *Cache {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return &Cache{entries: maps.Clone(c.entries), now: c.now}
+	return &Cache{entries: maps.Clone(c.entries), now: c.now, initial: c.initial}
 }
 
 type Snapshot struct {
 	Key   []string `json:"key"`
-	Data  any      `json:"data"`
+	Data  any      `json:"data,omitempty"`
 	AgeMs int64    `json:"ageMs"`
+	Error bool     `json:"error,omitempty"`
 }
 
-func (s State[T]) data() any { return s.Data }
+func (s State[T]) data() any {
+	if !s.HasData {
+		return nil
+	}
+	return s.Data
+}
 
 // Snapshot uses relative ages so browser and server clocks can differ.
 // The JS adapter hashes the original keys with Colada's own toCacheKey.
@@ -200,13 +232,11 @@ func (c *Cache) Snapshot() []Snapshot {
 	var items []Snapshot
 	for _, hash := range slices.Sorted(maps.Keys(c.entries)) {
 		entry := c.entries[hash]
-		if entry.when.IsZero() {
-			continue
-		}
 		items = append(items, Snapshot{
 			Key:   slices.Clone(entry.key),
 			Data:  entry.state.data(),
 			AgeMs: max(0, now.Sub(entry.when).Milliseconds()),
+			Error: entry.err != nil,
 		})
 	}
 	return items

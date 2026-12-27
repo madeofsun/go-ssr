@@ -3,6 +3,7 @@ import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
@@ -97,22 +98,23 @@ const pinColada = async app => {
   writeFileSync(manifest, JSON.stringify(pkg))
 }
 
-const buildApp = async (t, withColada = false) => {
+const buildApp = async (t, serviceOrigin) => {
+  const withQueries = serviceOrigin !== undefined
   const app = mkdtempSync(join(tmpdir(), 'go-ssr-consumer-'))
   t.after(() => rmSync(app, { recursive: true, force: true }))
   cpSync(new URL('./testdata/', import.meta.url), app, { recursive: true })
-  if (withColada) {
+  if (withQueries) {
     cpSync(new URL('./colada/', import.meta.url), app, { recursive: true })
-    await pinColada(app)
   }
+  await pinColada(app)
   await install(app)
-  assert.equal(existsSync(join(app, 'node_modules/@pinia/colada')), withColada)
+  assert.ok(existsSync(join(app, 'node_modules/@pinia/colada')))
 
   const options = { cwd: app, env: { ...process.env, GOWORK: 'off' } }
   await run('go', ['mod', 'edit', '-replace=github.com/madeofsun/go-ssr=' + root], options)
   await run('npm', ['run', 'build'], options)
   await run(process.execPath, ['platform/generate.mjs', '--check'], options)
-  return start(t, app)
+  return start(t, app, './dist/hello', withQueries ? [serviceOrigin] : [])
 }
 
 const navigate = (page, path) =>
@@ -168,8 +170,19 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   assert.deepEqual(errors, [])
 })
 
-test('an external Colada app hydrates before guards and follows route props without remounting', async t => {
-  const origin = await buildApp(t, true)
+test('an external Colada app hydrates settled queries once and follows reactive keys', async t => {
+  const nativeRequests = []
+  const service = createServer((request, response) => {
+    const target = new URL(request.url, 'http://localhost').searchParams.get('target')
+    nativeRequests.push(target)
+    response.setHeader('content-type', 'application/json')
+    response.end(JSON.stringify({ label: target === 'Error' ? 'private loader error' : 'from ' + target }))
+  })
+  service.listen(0, '127.0.0.1')
+  await once(service, 'listening')
+  t.after(() => new Promise(resolve => service.close(resolve)))
+
+  const origin = await buildApp(t, 'http://127.0.0.1:' + service.address().port)
   const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
   t.after(() => browser.close())
   const page = await browser.newPage({ extraHTTPHeaders: auth })
@@ -178,24 +191,57 @@ test('an external Colada app hydrates before guards and follows route props with
   page.on('console', message => {
     if (['warning', 'error'].includes(message.type())) errors.push(message.text())
   })
+  const browserRequests = []
+  await page.route('**/api/greeting?*', route => {
+    const target = new URL(route.request().url()).searchParams.get('target')
+    browserRequests.push(target)
+    return route.fulfill({ json: { label: 'from browser ' + target } })
+  })
 
+  const getEntries = html => JSON.parse(html.match(/id="colada-state">(.+?)<\/script>/)[1])
   const response = await page.goto(origin + '/Go')
   const html = await response.text()
   assert.equal(response.status(), 200)
   assert.match(html, /<button>from Go 0<\/button>/)
-  const entries = JSON.parse(html.match(/id="colada-state">(.+?)<\/script>/)[1])
+  assert.match(html, /<p>from Go is idle<\/p>/)
+  const entries = getEntries(html)
   assert.equal(entries.length, 1)
   assert.deepEqual(entries[0].key, ['hello', '</script>&', 'Go'])
   assert.equal(entries[0].data, 'from Go')
   assert.doesNotMatch(html, /pinia-initialized|setup-data|_pc_query/)
+  await page.locator('body[data-query-ready="Go"]').waitFor()
   await page.getByRole('button', { name: 'from Go 0' }).click()
   await page.getByRole('button', { name: 'from Go 1' }).waitFor()
+  assert.deepEqual(nativeRequests, ['Go'])
+  assert.deepEqual(browserRequests, [])
 
-  // The label follows the prefetched key while the button keeps its local count.
+  // Later zero-freshness reads refetch while the reused button keeps its local count.
   assert.deepEqual(await navigate(page, '/Vue'), [false, '/Vue'])
-  await page.getByRole('button', { name: 'from Vue 1' }).waitFor()
+  await page.getByRole('button', { name: 'from browser Vue 1' }).waitFor()
   assert.deepEqual(await navigate(page, '/Go'), [false, '/Go'])
-  await page.getByRole('button', { name: 'from Go 1' }).waitFor()
+  await page.getByRole('button', { name: 'from browser Go 1' }).waitFor()
+  assert.ok(browserRequests.includes('Vue'))
+  assert.ok(browserRequests.includes('Go'))
+
+  const failed = await page.goto(origin + '/Error')
+  const failedHTML = await failed.text()
+  assert.equal(failed.status(), 200)
+  assert.match(failedHTML, /<p>Greeting unavailable<\/p>/)
+  assert.match(failedHTML, /<p>Query failed<\/p>/)
+  assert.doesNotMatch(failedHTML, /private loader error|setup-data|_pc_query/)
+  const failure = getEntries(failedHTML)
+  assert.equal(failure.length, 1)
+  assert.equal(failure[0].error, true)
+  assert.equal('data' in failure[0], false)
+  await page.locator('body[data-query-ready="Error"]').waitFor()
+  await page.getByText('Query status error').waitFor()
+  assert.deepEqual(nativeRequests, ['Go', 'Error'])
+  assert.equal(browserRequests.includes('Error'), false)
+
+  assert.deepEqual(await navigate(page, '/Vue'), [false, '/Vue'])
+  assert.deepEqual(await navigate(page, '/Error'), [false, '/Error'])
+  await page.getByRole('button', { name: 'from browser Error 0' }).waitFor()
+  assert.ok(browserRequests.includes('Error'))
   assert.deepEqual(errors, [])
 })
 

@@ -450,12 +450,57 @@ func main() {
   assert.deepEqual(JSON.parse(output), [{ selected, rows: [] }, { selected, rows: [selected] }, null, null, null])
 })
 
+test('a compiled browser POST query sends only the declared JSON data', async t => {
+  const post = viewQuery
+    .replace('page: string', 'page: number')
+    .replace("'/api/view',", "'/api/view', { method: 'POST' }")
+  const { load } = await buildLoaders(t, 'client', post)
+  const controller = new AbortController()
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/view')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.credentials, 'omit')
+    assert.equal(options.headers['Content-Type'], 'application/json')
+    assert.deepEqual(JSON.parse(options.body), { page: 2 })
+    assert.equal(options.signal, controller.signal)
+    return Response.json({ selected, debug: true })
+  })
+
+  assert.deepEqual(await load({ page: 2, extra: true }, controller.signal), { selected, rows: [] })
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('SSR setup, navigation and prefetch cannot send a mutation', async t => {
+  const source = `
+    import { PiniaColada } from '@pinia/colada'
+    import { createPinia } from 'pinia'
+    import { createSSRApp } from 'vue'
+    import { defineMutation } from '@go-ssr/runtime/data'
+    export function initialize() {
+      const app = createSSRApp({}).use(createPinia()).use(PiniaColada)
+      return app.runWithContext(() => defineMutation('/api/write').useMutation())
+    }
+  `
+  const code = await bundle(t, 'server', { 'entry-server.ts': source })
+  const dir = mkdtempSync(join(import.meta.dirname, '.mutation-'))
+  t.after(() => rmSync(dir, { force: true, recursive: true }))
+  const entry = join(dir, 'index.mjs')
+  writeFileSync(entry, code)
+  const { initialize } = await import(pathToFileURL(entry))
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({}))
+  const mutation = initialize()
+
+  await assert.rejects(mutation.mutateAsync({}), /Mutations require a browser/)
+  assert.equal(fetch.mock.callCount(), 0)
+})
+
 for (const side of ['client', 'server']) {
   test(`Vite ${side} uses the declared query parameters and response records`, async t => {
     const { load } = await buildLoaders(t, side, viewQuery)
     const responses = [...viewResponses]
-    t.mock.method(globalThis, 'fetch', async url => {
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
       assert.equal(url, '/api/view?page=A+B')
+      assert.equal(options.credentials, 'omit')
       return Response.json(responses.shift())
     })
     const options = { page: 'A B', debug: 'yes' }

@@ -46,7 +46,7 @@ import { bindStore, compileStore, storeRefs } from './pinia.js'
 import { serviceBinding, sourceFile } from './bindings.js'
 import type { ServiceType } from './plugins.js'
 import { boundaryGraph, checkSource, clientOnly, routerModule } from './boundaries.js'
-import { queryModule, setupQuery } from './colada.js'
+import { queryModule, setupQuery, suspenseQueryModule } from './colada.js'
 import { compileMiddleware } from './middleware.js'
 import { loaderEdits, type TransformResult } from './transforms.js'
 import { setupEffects, watchParts } from './safety.js'
@@ -241,6 +241,12 @@ const readImport = (node, env, original: string) => {
       continue
     }
 
+    if (source === suspenseQueryModule) {
+      check(!typeOnly && symbol === 'useSuspenseQuery', 'Import useSuspenseQuery in shared setup', spec)
+      env.apis.set(name, symbol)
+      continue
+    }
+
     if (source === 'pinia') {
       check(!typeOnly && symbol === 'storeToRefs', 'Import storeToRefs from pinia in shared setup', spec)
       env.apis.set(name, symbol)
@@ -331,17 +337,39 @@ export const transformSetup = (filename: string, source: string, output = source
     js.appendRight(capture.callback.end, ')')
   }
 
+  const suspenseQueries = new Set(
+    statements.flatMap(statement =>
+      statement.type === 'ImportDeclaration' && statement.source.value === suspenseQueryModule
+        ? statement.specifiers.flatMap(spec =>
+            spec.type === 'ImportSpecifier' &&
+            spec.imported.type === 'Identifier' &&
+            spec.imported.name === 'useSuspenseQuery'
+              ? [spec.local.name]
+              : [],
+          )
+        : [],
+    ),
+  )
+  let usesSetup = false
   for (const statement of statements) {
     if (statement.type !== 'VariableDeclaration') continue
     for (const { id, init } of statement.declarations) {
       if (init?.type !== 'AwaitExpression') continue
       const call = init.argument
+      if (
+        call.type === 'CallExpression' &&
+        call.callee.type === 'Identifier' &&
+        suspenseQueries.has(call.callee.name)
+      ) {
+        continue
+      }
       check(
         id.type === 'Identifier' && call.type === 'CallExpression' && call.callee.type === 'Identifier',
         'Use const value = await loader(...) in async setup',
         init,
       )
-      if (!js.hasChanged()) {
+      if (!usesSetup) {
+        usesSetup = true
         js.appendLeft(block.loc.start.offset, `import { useSetup as ${prefix}Use } from '@go-ssr/runtime/setup'\n`)
         js.appendLeft(statement.start!, `const ${prefix} = ${prefix}Use(${JSON.stringify(filename)})\n`)
       }
@@ -377,8 +405,9 @@ const awaitSetup = (init, id, code, env) => {
   check(params.length === call.arguments.length, `Expected ${params.length} loader arguments`, call)
   const args = params.map((type, i) => expect(initializer(call.arguments[i], type, env, env.scope), type))
 
-  if (!env.async) {
-    env.async = true
+  env.async = true
+  if (!env.setupFrame) {
+    env.setupFrame = true
     env.locals.push({ statement: `defer out.EnterSetup(${JSON.stringify(env.filename)})()` })
   }
 
@@ -466,6 +495,17 @@ const setupDeclaration = (node, env) => {
   const factory = env.scope.get(callee)
 
   if (api === 'useQuery') return setupQuery(id, init, env)
+  check(api !== 'useSuspenseQuery', 'Await useSuspenseQuery directly in shared setup', init)
+  if (init.type === 'AwaitExpression') {
+    const call = init.argument
+    if (
+      call.type === 'CallExpression' &&
+      call.callee.type === 'Identifier' &&
+      env.apis.get(call.callee.name) === 'useSuspenseQuery'
+    ) {
+      return setupQuery(id, call, env, true)
+    }
+  }
   if (api === 'storeToRefs') return storeRefs(id, init, env)
   if (factory?.type === 'storeFactory') return bindStore(factory, id, init, env)
   check(!id || id.type === 'Identifier', 'Destructuring is unsupported')
@@ -687,6 +727,7 @@ export const prepareScripts = (
       clientOnly: false,
       capture: setupEffects(statements).capture,
       async: false,
+      setupFrame: false,
       ...common,
       ...unit,
       name,

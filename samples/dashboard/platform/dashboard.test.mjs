@@ -419,7 +419,13 @@ test('browser deadlines and required failures stop the pending chart at the serv
 
 // Capture the actual nodes before Vue starts. Matching innerHTML alone would
 // also pass if Vue discarded the native tree and mounted a replacement.
-const openPortfolio = async (t, path, options = {}) => {
+const isolatedDashboard = async () => {
+  const dir = mkdtempSync(join(databaseDir, 'watchlist-'))
+  const service = await start('portfolio-service', ['-db', join(dir, 'portfolio.db')])
+  return start('dashboard', ['-service', service])
+}
+
+const openPortfolio = async (t, path, options = {}, site = origin) => {
   const page = await browser.newPage(options)
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
@@ -441,7 +447,7 @@ const openPortfolio = async (t, path, options = {}) => {
       if (root) window.initialRootChildren = [...root.childNodes]
     }),
   )
-  const response = await page.goto(origin + path)
+  const response = await page.goto(site + path)
   assert.equal(response.status(), 200)
 
   await page.locator('.dashboard').waitFor()
@@ -481,11 +487,17 @@ const openPortfolio = async (t, path, options = {}) => {
 
 for (const path of ['/client', '/']) {
   test('dashboard interactions ' + path, async t => {
-    const { page, button, requests, errors } = await openPortfolio(t, path, {
-      viewport: { width: 1366, height: 900 },
-    })
+    const site = await isolatedDashboard()
+    const { page, button, requests, errors } = await openPortfolio(
+      t,
+      path,
+      {
+        viewport: { width: 1366, height: 900 },
+      },
+      site,
+    )
     const close = () => button('Close').click()
-    const changed = page.waitForResponse(origin + '/api/portfolio/trend?range=1M')
+    const changed = page.waitForResponse(site + '/api/portfolio/trend?range=1M')
     await button('1M').click()
     assert.equal((await changed).status(), 200)
 
@@ -526,6 +538,7 @@ for (const path of ['/client', '/']) {
     await page.getByLabel('Asset search').fill('NVIDIA')
     await page.locator('button.choice').first().click()
     await button('Remove from watchlist').click()
+    await button('Add to watchlist').waitFor()
     await close()
     await button('Watchlist').click()
     await page.locator('.data-status').waitFor({ state: 'detached' })
@@ -573,11 +586,13 @@ test('the plain Vue dialog shares the selected ticker and resets its own form on
   assert.deepEqual(errors, [])
 })
 
-test('refreshes apply trades and watchlist edits once to the latest quotes', async t => {
-  const { page, button, errors, settled } = await openPortfolio(t, '/')
+test('refreshes apply simulated trades once to the latest watchlist and quotes', async t => {
+  const site = await isolatedDashboard()
+  const { page, button, errors, settled } = await openPortfolio(t, '/', {}, site)
   const nvidia = page.locator('tbody tr').filter({ hasText: 'NVDA' })
   await nvidia.locator('.asset').click()
   await button('Remove from watchlist').click()
+  await button('Add to watchlist').waitFor()
   await page.locator('.popup').getByText('Add transaction').click()
   await page.getByLabel('Quantity').fill('2')
   await button('Save transaction').click()
@@ -600,6 +615,7 @@ test('refreshes apply trades and watchlist edits once to the latest quotes', asy
   await details.getByText('122', { exact: true }).waitFor()
   await details.getByText('$19,520.00', { exact: true }).waitFor()
   await button('Add to watchlist').click()
+  await button('Remove from watchlist').waitFor()
   await details.getByText('Add transaction').click()
   await details.getByText('Available cash · $9,029.77').waitFor()
   await button('Close').click()
@@ -609,6 +625,71 @@ test('refreshes apply trades and watchlist edits once to the latest quotes', asy
   assert.equal(await page.locator('tbody tr').count(), 4)
   assert.match(await nvidia.first().innerText(), /Buy\s+2\s+\$157\.99\s+\$315\.98/)
   assert.deepEqual(errors, [])
+})
+
+test('a watchlist action saves once after failure and preserves a simulated trade', async t => {
+  const site = await isolatedDashboard()
+  const { page, button, errors, requests, settled } = await openPortfolio(t, '/', {}, site)
+  const endpoint = site + '/api/portfolio/watchlist'
+  await page.context().addCookies([{ name: 'fixture', value: 'private', url: site }])
+  const writes = []
+  let release
+  const held = new Promise(resolve => {
+    release = resolve
+  })
+  t.after(() => release())
+  await page.route(endpoint, async route => {
+    const request = route.request()
+    writes.push(request.postDataJSON())
+    assert.equal(request.method(), 'POST')
+    assert.equal((await request.allHeaders()).cookie, undefined)
+    if (writes.length === 1) {
+      await held
+      return route.fulfill({ status: 503 })
+    }
+    await route.continue()
+  })
+
+  await button('Add transaction').click()
+  await page.getByLabel('Quantity').fill('1')
+  await button('Save transaction').click()
+  await settled()
+  const trade = page.locator('tbody tr').first()
+  const localTrade = await trade.innerText()
+  await trade.locator('.asset').click()
+  const remove = button('Remove from watchlist')
+  await remove.dispatchEvent('click')
+  assert.deepEqual(writes, [])
+
+  await remove.click()
+  const pending = button('Saving watchlist…')
+  await pending.waitFor()
+  assert.ok(await pending.isDisabled())
+  release()
+  await page.getByRole('alert').getByText('Could not save the watchlist. Try again.').waitFor()
+  assert.equal(await trade.innerText(), localTrade)
+
+  const refreshed = page.waitForResponse(site + '/api/portfolio/summary?page=Transactions')
+  await remove.click()
+  assert.equal((await refreshed).status(), 200)
+  await button('Add to watchlist').waitFor()
+  assert.equal(await trade.innerText(), localTrade)
+  assert.equal(await page.getByRole('alert').count(), 0)
+
+  const symbol = await trade.locator('.asset b').innerText()
+  assert.deepEqual(writes, [
+    { symbol, watched: false },
+    { symbol, watched: false },
+  ])
+  const next = await fetch(site + '/api/portfolio/summary?page=Watchlist')
+  const state = await next.json()
+  assert.equal(state.positions.find(item => item.symbol === symbol).watched, false)
+  assert.equal(state.assets.find(item => item.symbol === symbol).watched, false)
+  assert.equal(requests.filter(path => path === '/api/portfolio/watchlist').length, 2)
+  assert.deepEqual(
+    errors.filter(error => !error.includes('status of 503')),
+    [],
+  )
 })
 
 test('allocation and notifications navigate to filtered and complete holdings respectively', async t => {
@@ -877,7 +958,8 @@ test('balance masking covers the chart, trade form, comparison and account contr
 })
 
 test('an empty watchlist filter can be populated from keyboard search and exported', async t => {
-  const { page, button, errors, requests } = await openPortfolio(t, '/watchlist?filter=ETFs')
+  const site = await isolatedDashboard()
+  const { page, button, errors, requests } = await openPortfolio(t, '/watchlist?filter=ETFs', {}, site)
   await page.locator('.empty').waitFor()
   await page.keyboard.press('Control+k')
   const query = page.getByLabel('Asset search')
@@ -886,6 +968,7 @@ test('an empty watchlist filter can be populated from keyboard search and export
   await query.fill('  s&p 500  ')
   await page.locator('button.choice').click()
   await button('Add to watchlist').click()
+  await button('Remove from watchlist').waitFor()
   await page.keyboard.press('Escape')
   await page.locator('.popup').waitFor({ state: 'detached' })
   assert.equal(await page.locator('tbody .asset b').innerText(), 'VOO')
@@ -897,7 +980,7 @@ test('an empty watchlist filter can be populated from keyboard search and export
 
   assert.equal(csv.split('\r\n').length, 2)
   assert.match(csv, /"VOO","Vanguard S&P 500"/)
-  assert.deepEqual(requests, [])
+  assert.deepEqual(requests, ['/api/portfolio/watchlist', '/api/portfolio/summary?page=Watchlist'])
   assert.deepEqual(errors, [])
 })
 

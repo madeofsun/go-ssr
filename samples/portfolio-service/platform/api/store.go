@@ -42,8 +42,11 @@ func Open(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-func (s *Store) Close() error          { return s.db.Close() }
-func (s *Store) Handler() http.Handler { return routes(s) }
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) Handler() http.Handler {
+	return routes(func() queries { return s }, s.setWatched)
+}
 
 // The bucket and all seed documents commit together. Never silently replace
 // existing data on a restart, even if a document is damaged.
@@ -141,4 +144,38 @@ func (s *Store) Load(q core.PortfolioQuery) (*core.Portfolio, error) {
 		return nil, err
 	}
 	return d.Load(q)
+}
+
+func (s *Store) setWatched(input core.WatchlistUpdate) error {
+	var invalid error
+	err := s.db.Update(func(tx *bolt.Tx) error {
+		bucket := tx.Bucket([]byte(bucketName))
+		if bucket == nil {
+			return errors.New("missing portfolio bucket")
+		}
+
+		key := []byte("state")
+		var state core.Portfolio
+		if err := json.Unmarshal(bucket.Get(key), &state); err != nil {
+			return err
+		}
+
+		state, invalid = portfolio.SetWatched(state, input)
+		if invalid != nil {
+			return invalid
+		}
+
+		encoded, err := json.Marshal(state)
+		if err != nil {
+			return err
+		}
+		return bucket.Put(key, encoded)
+	})
+	if invalid != nil {
+		return invalid
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %v", errStore, err)
+	}
+	return nil
 }

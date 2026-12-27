@@ -34,14 +34,15 @@ func (b *Buffer) SetRequest(ctx context.Context, client *data.Client) context.Co
 
 func (b *Buffer) QueryCache() *colada.Cache {
 	if b.queries == nil {
-		b.queries = &colada.Cache{}
+		b.queries = colada.NewRequestCache()
 	}
 	return b.queries
 }
 
-// UseQuery publishes through Colada only. Do not duplicate the value in setup-data.
-func UseQuery[T any](b *Buffer, options colada.Options[T]) T {
-	var zero T
+// UseQuery reads the request cache. Loader failures are query state; an
+// expired request or an invalid shared key still stops rendering.
+func UseQuery[T any](b *Buffer, options colada.Options[T]) colada.State[T] {
+	var zero colada.State[T]
 	if b.request == nil {
 		b.request = &setupState{err: errors.New("useQuery requires SetRequest")}
 	}
@@ -49,12 +50,16 @@ func UseQuery[T any](b *Buffer, options colada.Options[T]) T {
 	if s.err != nil {
 		return zero
 	}
+
 	state, err := colada.Ensure(b.QueryCache(), options).Refresh(s.ctx, s.client)
-	if err != nil {
+	if s.err = s.ctx.Err(); s.err != nil {
+		return zero
+	}
+	if state == nil {
 		s.err = err
 		return zero
 	}
-	return state.Data
+	return *state
 }
 
 // EnterSetup assigns each async parent its own child sequence. Browser

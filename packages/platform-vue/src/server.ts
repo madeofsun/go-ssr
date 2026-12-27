@@ -18,9 +18,9 @@ export const renderPage = async (navigation: Navigation, options?: ServerRenderO
   const plugins = await navigation.collectPluginState?.()
   const state: Hydration = {
     stores: { ...navigation.pinia.state.value },
-    queries: navigation.queries?.snapshot() ?? [],
+    queries: navigation.queries.snapshot(),
   }
-  for (const id of navigation.queries?.storeIds ?? []) delete state.stores[id]
+  for (const id of navigation.queries.storeIds) delete state.stores[id]
   options?.dehydrate?.(state)
   const { stores, queries } = state
 

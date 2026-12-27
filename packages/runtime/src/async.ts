@@ -281,6 +281,20 @@ export const runCacheOperation = async <T>(
   }).finally(() => ctx.throwIfCancelled())
 }
 
+export const runQueryLoader = async <Args extends unknown[], T>(
+  signal: AbortSignal,
+  loader: Loader<Args, T>,
+  ...args: Args
+) => {
+  const ctx = createContext({ signal })
+  try {
+    return await run(ctx, loader, ...args)
+  } catch (error) {
+    signal.throwIfAborted()
+    throw new Error('Query failed', { cause: error })
+  }
+}
+
 // Direct browser calls can supply a signal. Compiled calls inherit the routine's signal.
 export const bindQuery = <Input, Output>(
   load: (params: Input, signal?: AbortSignal, checkCancelled?: () => void) => Promise<Output>,

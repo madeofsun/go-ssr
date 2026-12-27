@@ -5,17 +5,30 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"time"
 
 	"example.com/hello/.go-ssr/go"
 	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
 //go:embed dist/client
 var files embed.FS
 
 func main() {
+	var client *data.Client
+	if len(os.Args) > 1 {
+		var err error
+		client, err = data.NewClient(os.Args[1], time.Second)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+
 	handlers, err := platform.NewHandlers(platform.Embedded(files), platform.HandlerOptions{
-		Match: vueApp.MatchRoute,
+		Match:      vueApp.MatchRoute,
+		DataClient: client,
 		Document: func(w http.ResponseWriter, r *http.Request, page *platform.Page) {
 			page.Render(vueApp.RenderApp)
 		},

@@ -97,8 +97,11 @@ func TestRetryAfterFailureAndCancellation(t *testing.T) {
 		return nil, nil
 	}})
 	for range 2 {
-		if _, err := entry.Refresh(ctx, nil); err == nil || len(cache.Snapshot()) != 0 {
-			t.Fatal(err, cache.Snapshot())
+		if _, err := entry.Refresh(ctx, nil); err == nil {
+			t.Fatal("expected an error")
+		}
+		if items := cache.Snapshot(); len(items) != 1 || !items[0].Error || items[0].Data != nil {
+			t.Fatal(items)
 		}
 	}
 	if _, err := entry.Refresh(t.Context(), nil); err != nil {
@@ -130,12 +133,40 @@ func TestFailedForcedFetchKeepsPreviousDataButRequiresRefresh(t *testing.T) {
 	if data, ok := entry.Get(); !ok || data != "old" {
 		t.Fatal(data, ok)
 	}
-	if entries := cache.Snapshot(); len(entries) != 0 {
+	if entries := cache.Snapshot(); len(entries) != 1 || entries[0].Data != "old" || !entries[0].Error {
 		t.Fatal(entries)
 	}
 
 	state, err := entry.Refresh(t.Context(), nil)
 	if err != nil || state.Data != "new" || calls != 2 {
 		t.Fatal(state, err, calls)
+	}
+}
+
+func TestRequestCacheReusesSettledReadsWithZeroStaleTime(t *testing.T) {
+	cache := NewRequestCache()
+	privateError := errors.New("private loader error")
+	for _, key := range []string{"success", "error"} {
+		calls := 0
+		options := Options[bool]{Key: []string{key}, Query: func(context.Context, *data.Client) (bool, error) {
+			calls++
+			if key == "error" {
+				return false, privateError
+			}
+			return false, nil
+		}}
+		for range 2 {
+			state, err := Ensure(cache, options).Refresh(t.Context(), nil)
+			if key == "error" {
+				if !errors.Is(err, privateError) || state.Error == nil || state.Error.Message != "Query failed" || state.HasData {
+					t.Fatal(state, err)
+				}
+			} else if err != nil || state.Data || !state.HasData {
+				t.Fatal(state, err)
+			}
+		}
+		if calls != 1 {
+			t.Fatalf("%s runs = %d", key, calls)
+		}
 	}
 }

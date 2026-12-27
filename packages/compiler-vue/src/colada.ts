@@ -13,6 +13,8 @@ import {
   union,
 } from '@go-ssr/compiler/core'
 
+export const suspenseQueryModule = '@go-ssr/platform-vue/colada'
+
 type Expression = Extract<ReturnType<typeof script>[number], { type: 'ExpressionStatement' }>['expression']
 
 type QueryFactory = {
@@ -130,7 +132,7 @@ const compileFactory = (item, env): QueryFactory => {
     call,
   )
   const values = inputs(call, loader, scope, env)
-  env.edits?.queryLoader(query, call)
+  env.edits?.queryLoader(query, call, fn.body)
   const code = env.symbols.declare(env.filename, field(id.name), id, true)
   check(!env.functions.has(code) && !env.models.has('*' + code), 'Duplicate query factory ' + id.name, id)
   env.functions.add(code)
@@ -273,33 +275,67 @@ const setupOptions = (node: Expression, env) => {
   return queryOptions(node.body, env.scope, env)
 }
 
-export const setupQuery = (id, call, env) => {
-  const prop = id?.properties?.[0]
+export const setupQuery = (id, call, env, suspense = false) => {
+  const api = suspense ? 'await useSuspenseQuery' : 'useQuery'
   check(
     !call.typeParameters &&
       call.arguments.length === 1 &&
       id?.type === 'ObjectPattern' &&
       !id.typeAnnotation &&
-      id.properties.length === 1 &&
-      prop.type === 'ObjectProperty' &&
-      !prop.computed &&
-      prop.key.name === 'data' &&
-      prop.value.type === 'Identifier',
-    'Use const { data } = useQuery(optionsFactory(...)) in shared setup',
+      id.properties.length,
+    `Use const { data } = ${api}(optionsFactory(...)) in shared setup`,
     call,
   )
   const options = setupOptions(call.arguments[0], env)
-  const name = prop.value.name
-  const code = 'v' + env.declareLocalName(name, prop.value)
-  // A cold browser mount exposes undefined until the first request settles.
-  // Nullable records already use a pointer for absence on the Go side.
   const result = options.result
-  const type = result.endsWith('|null') ? result : union([result, 'undefined'])
-  const binding = constant(type, code)
-  const read = expect({ type: result, code: `ssr.UseQuery(out, ${options.code})` }, type)
-  env.locals.push({
-    statement: `${code} := ${read}\nif out.Err() != nil { return }\n_ = ${code}`,
-  })
-  env.scope.set(name, { ref: binding })
-  env.members.set(name, binding)
+  const data = result.endsWith('|null') ? result : union([result, 'undefined'])
+  const fields = new Map([
+    [
+      'data',
+      { type: data, value: (state: string) => (result.startsWith('*') ? `${state}.Data` : `${state}.OptionalData()`) },
+    ],
+    ['status', { type: 'string', value: (state: string) => `${state}.Status` }],
+    ['error', { type: '*colada.QueryError|null', value: (state: string) => `${state}.Error` }],
+    ['isPending', { type: 'bool', value: () => 'false' }],
+    ['isLoading', { type: 'bool', value: () => 'false' }],
+    ['asyncStatus', { type: 'string', value: () => '"idle"' }],
+  ])
+  const selected = new Set<string>()
+  let state: string | undefined
+  for (const prop of id.properties) {
+    const field = fields.get(prop.key?.name)
+    check(
+      prop.type === 'ObjectProperty' &&
+        !prop.computed &&
+        prop.value.type === 'Identifier' &&
+        field &&
+        !selected.has(prop.key.name),
+      'Destructure data, status, error, isPending, isLoading or asyncStatus from the query',
+      prop,
+    )
+    selected.add(prop.key.name)
+    const { name } = prop.value
+    const code = 'v' + env.declareLocalName(name, prop.value)
+    if (!state) {
+      state = 'query' + code.slice(1)
+      env.locals.push({
+        statement: `${state} := ssr.UseQuery(out, ${options.code})
+if out.Err() != nil { return }
+_ = ${state}`,
+      })
+    }
+
+    if (prop.key.name === 'error') {
+      env.imports.add(goPackages.colada)
+      env.models.set('*colada.QueryError', { message: 'string' })
+    }
+    env.locals.push({
+      statement: `${code} := ${field.value(state)}
+_ = ${code}`,
+    })
+    const binding = constant(field.type, code)
+    env.scope.set(name, { ref: binding })
+    env.members.set(name, binding)
+  }
+  if (suspense) env.async = true
 }

@@ -27,17 +27,11 @@ export const quote = (position: Position, side: Side, units: number, cash: numbe
   return { amount, error, order }
 }
 
-// The sample service is read-only. Keep edits for this mount and apply them
-// to the original service data exactly once, even after repeated refreshes.
+// Keep simulated trades for this mount and apply them to each fresh snapshot.
 export const createPortfolioEdits = () => {
-  const watched = new Map<string, boolean>()
   const quantities = new Map<string, number>()
   const trades: Trade[] = []
   let cashDeltaCents = 0
-
-  const toggle = (position: Position) => {
-    watched.set(position.symbol, !position.watched)
-  }
 
   const record = ({ symbol, side, units, price, amount }: Order) => {
     const sign = side === 'Buy' ? 1 : -1
@@ -55,18 +49,12 @@ export const createPortfolioEdits = () => {
   }
 
   const apply = (snapshot: Portfolio): Portfolio => {
-    if (!watched.size && !trades.length) return snapshot
+    if (!trades.length) return snapshot
 
     const positions = snapshot.positions.map(p => ({
       ...p,
       units: Number((p.units + (quantities.get(p.symbol) ?? 0)).toFixed(6)),
-      watched: watched.get(p.symbol) ?? p.watched,
     }))
-
-    if (!trades.length) {
-      const assets = snapshot.assets.map(a => ({ ...a, watched: watched.get(a.symbol) ?? a.watched }))
-      return { ...snapshot, positions, assets }
-    }
 
     const cash = (Math.round(snapshot.cash * 100) + cashDeltaCents) / 100
     const result = portfolio(positions, cash, [...trades, ...snapshot.trades], snapshot.selectedRange)
@@ -74,5 +62,5 @@ export const createPortfolioEdits = () => {
     return result
   }
 
-  return { toggle, record, apply }
+  return { record, apply }
 }

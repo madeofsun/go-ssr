@@ -1,5 +1,5 @@
 import { defineQueryOptions } from '@pinia/colada'
-import { defineQuery } from '@go-ssr/runtime/data'
+import { defineMutation, defineQuery } from '@go-ssr/runtime/data'
 import { Routine } from '@go-ssr/runtime/async'
 
 export type Position = {
@@ -102,6 +102,11 @@ export type TrendQuery = {
   range: string
 }
 
+export type WatchlistUpdate = {
+  symbol: string
+  watched: boolean
+}
+
 export type PortfolioSummary = {
   positions: Position[]
   cash: number
@@ -118,6 +123,7 @@ export type PortfolioSummary = {
 export const loadSummary = defineQuery<SummaryQuery, PortfolioSummary>('/api/portfolio/summary')
 export const loadTrend = defineQuery<TrendQuery, Trend>('/api/portfolio/trend')
 export const loadPortfolio = defineQuery<PortfolioQuery, Portfolio>('/api/portfolio')
+export const updateWatchlist = defineMutation<WatchlistUpdate, WatchlistUpdate>('/api/portfolio/watchlist')
 
 const requiredSummary = async (page: string) => {
   return await Routine.withTimeout(2000, async () => await loadSummary({ page }))

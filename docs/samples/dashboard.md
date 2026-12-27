@@ -30,7 +30,7 @@ from the built fixture in a single transaction. Restarting or rebuilding
 preserves the database. For a fresh dataset, supply a new path with
 `npm run preview:portfolio -- -db /tmp/another-portfolio.db`. Only the sample
 service opens the file. Browser tests use an isolated temporary database.
-The HTTP API is read-only and browser edits are still simulated.
+Watchlist updates to the shared demo portfolio persist in this database.
 
 In a second terminal run `npm run preview:dashboard`. The SSR server listens on
 port 4181 and fetches the [summary](http://127.0.0.1:4182/api/portfolio/summary?page=Overview)
@@ -45,7 +45,7 @@ with JavaScript disabled. Try a [filtered chart and table](http://127.0.0.1:4181
 [holdings](http://127.0.0.1:4181/holdings), [transactions](http://127.0.0.1:4181/transactions)
 or [watchlist](http://127.0.0.1:4181/watchlist). With JavaScript enabled, Vue
 hydrates the page. Search, CSV export, watchlist edits and simulated trades
-run in the browser. Edits reset on reload. Hiding balances only masks the UI.
+run in the browser. Simulated trades reset on reload. Hiding balances only masks the UI.
 
 [App.go.vue](../../samples/dashboard/src/App.go.vue) keeps the navigation rail and dialogs
 mounted while `RouterView` switches among the [four pages](../../samples/dashboard/src/pages).
@@ -60,7 +60,7 @@ It holds the current view, including simulated edits, the selected page,
 filter, privacy setting and selected symbols. The table and CSV export share its `visible` getter. See
 [Pinia stores](../vue/pinia.md) for how Go supplies the initial data.
 
-The dashboard registers the optional [Pinia Colada adapter](../data/queries.md#shared-pinia-colada-queries).
+The dashboard uses the shared [Pinia Colada cache](../data/queries.md#shared-pinia-colada-queries).
 [Middleware](../../samples/dashboard/src/middleware/portfolio.global.go.ts)
 prefetches `['portfolio', page, range]` for the first view. Go serializes the
 result once. The browser runs the guard again and reuses the query while
@@ -73,10 +73,16 @@ snapshot stays visible. A chart retry uses `['trend', range]` and updates
 only the chart. The query signal cancels the shared loader when a newer
 navigation replaces a pending request.
 
-The cache holds service data before local trades and watchlist edits.
-Filters, privacy settings, drawer state and selected symbols stay out of
-the cache. The Node reference renderer seeds the same key with the fixture.
-Other apps can use the platform without installing Pinia Colada.
+The cache holds service data. Filters, privacy settings, drawer state and
+selected symbols stay in the view. The Node reference renderer seeds the same
+key with the fixture.
+
+[AssetDetails.vue](../../samples/dashboard/src/components/dialogs/AssetDetails.vue)
+saves a watchlist change through a [typed mutation](../data/queries.md#browser-mutations).
+While the save is pending the action is disabled. A failure leaves the prior
+membership visible and allows another attempt. A successful save invalidates
+the portfolio keys and refreshes the active view. Simulated trades are reapplied
+to the new snapshot.
 
 To follow a simulated purchase, start in
 [TradeForm.vue](../../samples/dashboard/src/components/dialogs/TradeForm.vue).
@@ -101,7 +107,7 @@ hydration, use the **Price change** slider to model a move between −20% and
   targets start at +5%. The slider stays local to the mounted component.
 - [useNavigation](../../samples/dashboard/src/composables/useNavigation.client.ts) pushes
   named routes and applies the committed route to Pinia on navigation, Back and Forward. [Portfolio edits](../../samples/dashboard/src/core/portfolio.client.ts)
-  reapply simulated trades and watchlist changes to each new service snapshot.
+  reapply simulated trades to each new service snapshot.
   On Holdings, opening the comparison also loads the
   weekly portfolio change. Filters, masking and moving the slider stay local.
   The SSR route stores up to three distinct symbols in

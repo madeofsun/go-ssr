@@ -13,8 +13,9 @@ export const formatModule = '@go-ssr/runtime/format'
 export const asyncModule = '@go-ssr/runtime/async'
 export const dataModule = '@go-ssr/runtime/data'
 
-type QueryContract = {
+type EndpointContract = {
   params: string[]
+  input?: string
   output: string
   records: Record<string, Record<string, string>>
 }
@@ -24,7 +25,7 @@ type ModuleContext = Omit<RecordEnvironment, 'types'> & {
   symbols: ModuleSymbols
   registry?: IntegrationRegistry
   exportHelpers?: boolean
-  edits?: { query(call: object, contract: QueryContract): void }
+  edits?: { endpoint(call: object, contract: EndpointContract, method?: 'GET' | 'POST'): void }
 }
 
 type ModuleEnvironment = ModuleContext & {
@@ -33,12 +34,12 @@ type ModuleEnvironment = ModuleContext & {
   types: Map<string, string>
   routine?: string
   resultType?: string
-  query?: string
+  endpoints: Map<string, 'defineQuery' | 'defineMutation'>
 }
 
-// Only ship the records reachable from this query's output. Array element
+// Only ship the records reachable from the endpoint. Array element
 // types use Go value names while individual records use pointer names.
-const queryRecords = (output: string, models: { get(name: string): Record<string, string> | undefined }) => {
+const endpointRecords = (roots: string[], models: { get(name: string): Record<string, string> | undefined }) => {
   const records: Record<string, Record<string, string>> = {}
   const visit = (name: string) => {
     const fields = models.get(name)
@@ -50,12 +51,30 @@ const queryRecords = (output: string, models: { get(name: string): Record<string
     }
   }
 
-  visit(output)
+  for (const root of roots) visit(root)
   return records
 }
 
-// Only an awaited call in a loader can consume an async binding.
-const declareQuery = (variable, env: ModuleEnvironment) => {
+const queryMethod = (options): 'GET' | 'POST' => {
+  if (!options) return 'GET'
+
+  const property = options.properties?.[0]
+  check(
+    options.type === 'ObjectExpression' &&
+      options.properties.length === 1 &&
+      property.type === 'ObjectProperty' &&
+      !property.computed &&
+      property.key.type === 'Identifier' &&
+      property.key.name === 'method' &&
+      property.value.type === 'StringLiteral' &&
+      (property.value.value === 'GET' || property.value.value === 'POST'),
+    'Use a literal { method: "GET" } or { method: "POST" } for a query',
+    options,
+  )
+  return property.value.value
+}
+
+const declareEndpoint = (variable, env: ModuleEnvironment, api: 'defineQuery' | 'defineMutation') => {
   const { id, init } = variable
   const types = init.typeParameters?.params ?? []
   check(
@@ -63,48 +82,68 @@ const declareQuery = (variable, env: ModuleEnvironment) => {
       !id.typeAnnotation &&
       types.length === 2 &&
       types.every(t => t.type === 'TSTypeReference'),
-    'Expected defineQuery<Input, Output> with two named records',
+    `Expected ${api}<Input, Output> with two named records`,
   )
   const [input, output] = types.map(t => typeOf(t, env.types))
   const fields = env.models.get(input)
-  check(fields && env.models.has(output), 'Expected named query records', id)
-  const params = Object.entries(fields)
+  check(fields && env.models.has(output), 'Expected named endpoint records', id)
+
+  const isQuery = api === 'defineQuery'
+  const [route, options] = init.arguments
+  check(
+    init.arguments.length <= (isQuery ? 2 : 1) &&
+      route?.type === 'StringLiteral' &&
+      /^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(route.value),
+    'Expected a literal local /api/ path',
+  )
+  const method = isQuery ? queryMethod(options) : undefined
+  const params = method === 'GET' ? Object.entries(fields) : []
   check(
     params.every(([, type]) => type === 'string'),
     'Query parameters must be required strings',
   )
-  const [route] = init.arguments
-  check(
-    init.arguments.length === 1 &&
-      route.type === 'StringLiteral' &&
-      /^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(route.value),
-    'Expected a literal local /api/ path',
+
+  env.edits?.endpoint(
+    init,
+    {
+      params: params.map(([key]) => key),
+      ...(method === 'GET' ? {} : { input }),
+      output,
+      records: endpointRecords(method === 'GET' ? [output] : [input, output], env.models),
+    },
+    method,
   )
-  env.edits?.query(init, {
-    params: params.map(([key]) => key),
-    output,
-    records: queryRecords(output, env.models),
-  })
-  const name = env.symbols.declare(env.filename, field(id.name), id, true)
+
   const pathName = env.symbols.declare(env.filename, field(id.name) + 'Path', id, true)
+  check(!env.functions.has(pathName) && !env.models.has('*' + pathName), `Duplicate endpoint symbol ${pathName}`)
+  env.functions.add(pathName)
+  env.declarations.push(`const ${pathName} = ${JSON.stringify(route.value)}`)
+
+  // Mutations expose the path to the host without creating a Go callable.
+  if (!isQuery) return
+
+  const name = env.symbols.declare(env.filename, field(id.name), id, true)
+  check(!env.functions.has(name) && !env.models.has('*' + name), `Duplicate query symbol ${name}`)
+  env.functions.add(name)
   env.scope.set(id.name, { type: 'async', query: true, code: name, params: [input], result: output })
-  for (const symbol of [name, pathName]) {
-    check(!env.functions.has(symbol) && !env.models.has('*' + symbol), `Duplicate query symbol ${symbol}`)
-    env.functions.add(symbol)
+  env.imports.add('context')
+  env.imports.add(goPackages.data)
+
+  let run = `data.Post[${output.slice(1)}](ctx, client, ${pathName}, params)`
+  if (method === 'GET') {
+    env.imports.add('net/url')
+    const pairs = params.map(([key]) => `"${key}": {params.${field(key)}}`)
+    run = `data.Get[${output.slice(1)}](ctx, client, ${pathName}, url.Values{${pairs.join(', ')}})`
   }
-
-  for (const pkg of ['context', 'net/url', goPackages.data]) env.imports.add(pkg)
-  const pairs = params.map(([key]) => `"${key}": {params.${field(key)}}`)
-  env.declarations.push(`const ${pathName} = ${JSON.stringify(route.value)}
-
-func ${name}(ctx context.Context, client *data.Client, params ${input.slice(1)}) (${output}, error) {
-  return data.Get[${output.slice(1)}](ctx, client, ${pathName}, url.Values{${pairs.join(', ')}})
+  env.declarations
+    .push(`func ${name}(ctx context.Context, client *data.Client, params ${input.slice(1)}) (${output}, error) {
+  return ${run}
 }`)
 }
 
 // Modules are explicitly provided by the project. Compilation never runs application code.
 export const compileModule = (filename: string, source: string, common: ModuleContext, visit?) => {
-  const env: ModuleEnvironment = { ...common, filename, types: new Map(), scope: new Map() }
+  const env: ModuleEnvironment = { ...common, filename, types: new Map(), scope: new Map(), endpoints: new Map() }
   const exports = new Map()
   const nodes = diagnose(filename, source, () => script(source))
 
@@ -140,17 +179,19 @@ export const compileModule = (filename: string, source: string, common: ModuleCo
 
         if (node.type === 'ImportDeclaration' && node.source.value === formatModule) return importFormats(node, env)
         if (node.type === 'ImportDeclaration' && node.source.value === dataModule) {
-          const [spec] = node.specifiers
-          check(
-            node.specifiers.length === 1 &&
+          check(node.specifiers.length, 'Expected a named defineQuery or defineMutation import')
+          for (const spec of node.specifiers) {
+            check(
               spec.type === 'ImportSpecifier' &&
-              spec.imported.type === 'Identifier' &&
-              spec.imported.name === 'defineQuery' &&
-              spec.importKind !== 'type' &&
-              node.importKind !== 'type',
-            'Expected a named defineQuery import',
-          )
-          env.query = spec.local.name
+                spec.imported.type === 'Identifier' &&
+                (spec.imported.name === 'defineQuery' || spec.imported.name === 'defineMutation') &&
+                spec.importKind !== 'type' &&
+                node.importKind !== 'type',
+              'Expected a named defineQuery or defineMutation import',
+              spec,
+            )
+            env.endpoints.set(spec.local.name, spec.imported.name)
+          }
           return
         }
 
@@ -174,14 +215,13 @@ export const compileModule = (filename: string, source: string, common: ModuleCo
               ? decl.declarations[0]
               : undefined
 
-          if (
-            env.query &&
+          const endpoint =
             variable?.init?.type === 'CallExpression' &&
             variable.init.callee.type === 'Identifier' &&
-            variable.init.callee.name === env.query
-          ) {
-            check(node !== decl, 'Queries must be exported constants')
-            return declareQuery(variable, env)
+            env.endpoints.get(variable.init.callee.name)
+          if (endpoint) {
+            check(node !== decl, 'Queries and mutations must be exported constants')
+            return declareEndpoint(variable, env, endpoint)
           }
 
           let fn

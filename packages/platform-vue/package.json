@@ -43,11 +43,6 @@
     "vue-router": "5.7.6",
     "vite": "8.4.5"
   },
-  "peerDependenciesMeta": {
-    "@pinia/colada": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@pinia/colada": "2.0.4",
     "@types/node": "^26.6.12",
