@@ -35,11 +35,11 @@ test('Vue Router discovers Go pages and derives page paths, types and native out
     <template><h1>{{ id }}</h1></template>`,
   )
 
-  const types = join(root, 'dist/typed-router.d.ts')
-  const output = join(root, 'dist-go')
+  const types = join(root, '.go-ssr/typed-router.d.ts')
+  const output = join(root, '.go-ssr/go')
   const options = {
     packageName: 'vueApp',
-    importPath: 'example/dist-go',
+    importPath: 'example/.go-ssr/go',
     components: {
       App: {
         filename: 'src/App.go.vue',
@@ -185,7 +185,7 @@ test('compiled outlets, params and links agree with Vue SSR across the page tree
       GuideFrame: { filename: 'src/components/GuideFrame.go.vue', source: sfc('<article><RouterView/></article>') },
     },
   }
-  const output = compileFiles({ ...options, packageName: 'vueApp', importPath: 'example/dist-go' })
+  const output = compileFiles({ ...options, packageName: 'vueApp', importPath: 'example/.go-ssr/go' })
 
   for (const file of [
     'docs/guide.vue.go',
@@ -254,5 +254,28 @@ test('compiled outlets, params and links agree with Vue SSR across the page tree
     await router.push(path)
     await router.isReady()
     assert.equal(JSON.parse(html[i]), await renderToString(app), path)
+  }
+})
+
+test('page metadata accepts static values and checks layouts during discovery', async t => {
+  const { root, page } = project(t)
+  const writeMeta = meta =>
+    page(
+      'index.go.vue',
+      `<script setup lang="ts">
+    definePage({ meta: ${meta} })
+  </script><template><h1>Books</h1></template>`,
+    )
+
+  writeMeta("{ layout: 'library', access: { roles: ['reader'], public: false }, order: -1 }")
+  await assert.rejects(scanPages({ root }), /index.go.vue:.*Unknown layout library/)
+
+  page('../layouts/library.go.vue', '<template><main><slot /></main></template>')
+  const pages = await scanPages({ root })
+  assert.deepEqual(pages.routes[0].meta, { layout: 'library', access: { roles: ['reader'], public: false }, order: -1 })
+
+  for (const invalid of ['location.hash', '() => true', 'undefined', 'Infinity', '[,]', '{ ...extra }']) {
+    writeMeta(`{ access: ${invalid} }`)
+    await assert.rejects(scanPages({ root }), /serializable|dynamic prop/)
   }
 })

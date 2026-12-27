@@ -147,9 +147,9 @@ export const loadDashboard = async (params: PortfolioQuery): Promise<PortfolioSn
 The `snapshot` helper checks the page, positions and assets, then combines
 the summary, `selectedRange` and nullable chart into a `PortfolioSnapshot`.
 The [compiler](../../packages/compiler/src/modules.ts) generates a typed Go query,
-a path constant and a [native loader](../../samples/dashboard/dist-go/core/portfolio.ts.go).
+a path constant and a [native loader](../../samples/dashboard/.go-ssr/go/core/portfolio.ts.go).
 The [HTTP handler](../../samples/dashboard/platform/http.go) validates the URL and runs the
-[compiled middleware](../../samples/dashboard/dist-go/middleware/portfolio.global.ts.go)
+[compiled middleware](../../samples/dashboard/.go-ssr/go/middleware/portfolio.global.ts.go)
 with the incoming request context before rendering. Only the page name and
 chart range go to the loader.
 

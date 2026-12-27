@@ -11,7 +11,7 @@ import (
 	"slices"
 
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
-	core "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
+	core "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
 )
 
 const portfolioAddr = "127.0.0.1:4182"

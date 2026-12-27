@@ -14,7 +14,7 @@ writes Go source. At request time, the Go handler loads data, renders the matche
 page and serializes its public state. Vue restores that state during hydration.
 
 In the playground example, follow a component from [BookRow.go.vue](../../samples/playground/src/components/BookRow.go.vue)
-to [BookRow.vue.go](../../samples/playground/dist-go/components/BookRow.vue.go) or trace the
+to [BookRow.vue.go](../../samples/playground/.go-ssr/go/components/BookRow.vue.go) or trace the
 [HTTP handler](../../samples/playground/platform/main.go) through the [renderer](../../samples/playground/platform/render/render.go).
 
 ## Project layout
@@ -101,19 +101,20 @@ and plain `.vue` for [browser-only components](../vue/client-only.md#client-only
 Both samples discover `src/pages/**/*.go.vue` and `src/middleware/*.go.ts` automatically.
 The generator follows static `.go.vue` imports from `src/App.go.vue` and each page.
 List other shared TypeScript modules in each project's `platform/generate.mjs`. The
-[dashboard](../../samples/dashboard/dist-go) and [playground](../../samples/playground/dist-go)
-mirror shared sources in `dist-go/`. For example, `src/pages/holdings.go.vue`
-produces [dist-go/pages/holdings.vue.go](../../samples/dashboard/dist-go/pages/holdings.vue.go).
+[dashboard](../../samples/dashboard/.go-ssr/go) and [playground](../../samples/playground/.go-ssr/go)
+mirror shared sources in `.go-ssr/go/`. For example, `src/pages/holdings.go.vue`
+produces [.go-ssr/go/pages/holdings.vue.go](../../samples/dashboard/.go-ssr/go/pages/holdings.vue.go).
 Browser-only declarations, ordinary TypeScript, CSS and assets stay out of Go.
+The route scanner writes TypeScript declarations to `.go-ssr/typed-router.d.ts`.
 
-Both platform renderers call `vueApp.RenderApp` from `dist-go/App.vue.go`.
-Go treats each subdirectory as a separate package. Import `dist-go/core`
+Both platform renderers call `vueApp.RenderApp` from `.go-ssr/go/App.vue.go`.
+Go treats each subdirectory as a separate package. Import `.go-ssr/go/core`
 as `core` for models and loaders. Keep dependencies acyclic by placing types
 used by both pages and components in `src/core/`. Commit generated files with
 their sources and keep handwritten Go in `platform/`.
 
 Vite writes browser and reference SSR bundles to `dist/client/` and
-`dist/server/` beside `dist-go/`. The portfolio service writes `dist/data.json`.
+`dist/server/`. The portfolio service writes `dist/data.json`.
 Each project's `embed.go` declares which files to include in its Go binary.
 The workspace `dist/` holds executables. Each npm package exports compiled
 ESM and TypeScript declarations from its own `dist/`. The packages omit

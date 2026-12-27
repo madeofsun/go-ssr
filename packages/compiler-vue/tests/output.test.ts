@@ -10,13 +10,13 @@ const project = t => {
   // Use the workspace module so the fixture can import the real SSR runtime.
   const dir = mkdtempSync(fileURLToPath(new URL('../../../.vue-go-', import.meta.url)))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  return { dir, output: join(dir, 'dist-go'), importPath: `github.com/madeofsun/go-ssr/${basename(dir)}/dist-go` }
+  return { dir, output: join(dir, '.go-ssr/go'), importPath: `github.com/madeofsun/go-ssr/${basename(dir)}/.go-ssr/go` }
 }
 
 test('Vue runtime imports, router aliases and local generated packages resolve independently', () => {
   const files = compileFiles({
     packageName: 'vueApp',
-    importPath: 'example.org/shop/dist-go',
+    importPath: 'example.org/shop/.go-ssr/go',
     runtimeModule: 'example.org/team/ssr',
     modules: {
       'src/router.go.ts': `import type { RouteRecordRaw } from 'vue-router'
@@ -34,7 +34,7 @@ test('Vue runtime imports, router aliases and local generated packages resolve i
 
   assert.ok(files.get('router.ts.go').includes('"example.org/team/ssr/go-forks/vue-router"'))
   assert.ok(files.get('App.vue.go').includes('"example.org/team/ssr/packages/runtime/go/ssr"'))
-  assert.ok(files.get('App.vue.go').includes('"example.org/shop/dist-go/pages"'))
+  assert.ok(files.get('App.vue.go').includes('"example.org/shop/.go-ssr/go/pages"'))
 })
 
 test('nested sources render through Go packages with typed props, functions and scoped slots', t => {
@@ -186,7 +186,7 @@ test('explain Go import cycles before writing a source tree', () => {
     () =>
       compileFiles({
         packageName: 'vueApp',
-        importPath: 'example/dist-go',
+        importPath: 'example/.go-ssr/go',
         modules: { 'src/items.go.ts': 'export type Item = { readonly title: string }' },
         components: {
           App: {

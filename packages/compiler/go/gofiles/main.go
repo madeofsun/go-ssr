@@ -119,7 +119,7 @@ func link(req request) (map[string]string, error) {
 		}
 	}
 
-	if err := checkCycles(edges); err != nil {
+	if err := checkCycles(req.ImportPath, edges); err != nil {
 		return nil, err
 	}
 
@@ -209,12 +209,12 @@ func link(req request) (map[string]string, error) {
 	return req.Sources, nil
 }
 
-func checkCycles(edges map[string]map[string]bool) error {
+func checkCycles(importPath string, edges map[string]map[string]bool) error {
 	active := make(map[string]bool)
 	var visit func(string) error
 	visit = func(dir string) error {
 		if active[dir] {
-			return fmt.Errorf("Go import cycle at %s: move shared sources into a separate directory", path.Join("dist-go", dir))
+			return fmt.Errorf("Go import cycle at %s: move shared sources into a separate directory", path.Join(importPath, dir))
 		}
 
 		active[dir] = true

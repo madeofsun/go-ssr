@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"net/url"
 
-	core "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
+	core "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
 	assets "github.com/madeofsun/go-ssr/samples/portfolio-service"
 	portfolio "github.com/madeofsun/go-ssr/samples/portfolio-service/src"
 )

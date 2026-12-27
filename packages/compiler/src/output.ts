@@ -189,7 +189,7 @@ const writeGenerated = (
   const scan = dir => {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const file = dir + entry.name
-      if (entry.isSymbolicLink()) throw new Error(`Unexpected symlink in dist-go: ${file}`)
+      if (entry.isSymbolicLink()) throw new Error(`Unexpected symlink in Go output: ${file}`)
       if (entry.isDirectory()) {
         scan(file + '/')
       } else if (entry.name.endsWith('.go')) {
@@ -204,7 +204,7 @@ const writeGenerated = (
   }
 
   if (existsSync(root)) {
-    if (!lstatSync(root).isDirectory()) throw new Error('Expected dist-go to be a directory')
+    if (!lstatSync(root).isDirectory()) throw new Error(`Expected Go output directory: ${root}`)
     scan('')
   }
 

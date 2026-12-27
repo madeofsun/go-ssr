@@ -114,7 +114,7 @@ build failures appear in the terminal and browser overlay. Fix the source and
 save to recover. Stop both processes with Ctrl+C.
 
 Development uses temporary Go files and a build overlay. The checked-in
-`dist-go/` stays unchanged. Before committing shared source changes, run
+`.go-ssr/go/` stays unchanged. Before committing shared source changes, run
 `npm run generate:playground` for the playground or `npm run generate:dashboard`
 for the dashboard. Run `npm run test:dev` to exercise live edits in isolated
 copies of both samples.

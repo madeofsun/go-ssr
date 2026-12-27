@@ -79,6 +79,13 @@ func (p *Page) requestEnded() bool {
 // Navigate returns true only when the handler should continue to render.
 // OnError can translate navigation and setup failures to application statuses.
 func (p *Page) Navigate(client *data.Client) bool {
+	return p.navigate(client, func(path string) {
+		p.w.Header().Set("Location", path)
+		p.w.WriteHeader(http.StatusFound)
+	})
+}
+
+func (p *Page) navigate(client *data.Client, redirect func(string)) bool {
 	ctx := p.Out.SetRequest(p.r.Context(), client)
 	decision, err := p.Out.Route.Navigate(ctx, p.r.URL.RawQuery)
 	if p.requestEnded() {
@@ -95,8 +102,7 @@ func (p *Page) Navigate(client *data.Client) bool {
 	if decision.Blocked {
 		p.fail(ErrBlocked)
 	} else {
-		p.w.Header().Set("Location", decision.Path)
-		p.w.WriteHeader(http.StatusFound)
+		redirect(decision.Path)
 	}
 	return false
 }

@@ -61,10 +61,10 @@ on descendant pages. Only an exact match gets `aria-current="page"`.
 
 - [Routing configuration](../../packages/compiler-vue/src/routing.ts) drives both
   Vite's `vue-router/auto-routes` and the standalone Go generator. Builds and
-  `npm run typecheck:playground` generate route types in `dist/typed-router.d.ts`.
+  `npm run typecheck:playground` generate route types in `.go-ssr/typed-router.d.ts`.
   `npm run check:playground:generated` checks for stale Go files without writing output.
 - The [compiler](../../packages/compiler-vue/src/router.ts) uses Vue Router's matcher
-  at build time for route ranking and path expressions. The [generated Go table](../../samples/playground/dist-go/router.go)
+  at build time for route ranking and path expressions. The [generated Go table](../../samples/playground/.go-ssr/go/router.go)
   compiles these expressions once at startup. Requests run entirely in Go.
   Matching is case-sensitive and strict about trailing slashes.
 - The playground HTTP handlers choose a fixture by shelf. Unknown shelves and
@@ -108,7 +108,7 @@ export default defineRouteMiddleware(async (to) => {
 
 Import named middleware in the page or layout that uses it. Vue Router
 extracts the macro at build time. The compiler resolves each import and
-emits the ordered Go functions in [router.go](../../samples/playground/dist-go/router.go).
+emits the ordered Go functions in [router.go](../../samples/playground/.go-ssr/go/router.go).
 
 ```vue
 <script setup lang="ts">

@@ -96,7 +96,7 @@ sources in memory.
    `npm run generate:dashboard` for the dashboard. Generation updates
    changed files and removes obsolete compiler output. Use `npm run check:playground:generated`
    or `npm run check:dashboard:generated` to report missing, changed and obsolete
-   files without writing to `dist-go/`. Go tests can use the generated packages without Vite or Node.
+   files without writing to `.go-ssr/go/`. Go tests can use the generated packages without Vite or Node.
 
 ## What must match
 

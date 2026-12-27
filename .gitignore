@@ -1,5 +1,7 @@
 node_modules/
 dist/
+**/.go-ssr/typed-router.d.ts
 .pnpm-store/
 .DS_Store
 samples/portfolio-service/var/
+**/.go-ssr/application.d.ts

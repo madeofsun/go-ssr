@@ -4,7 +4,7 @@ package portfolio
 import (
 	"errors"
 
-	core "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
+	core "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
 )
 
 type Dataset struct {

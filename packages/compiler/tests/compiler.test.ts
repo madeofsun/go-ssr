@@ -35,7 +35,7 @@ test('standalone compilation emits records, queries, helpers and loaders without
 
 test('a custom runtime module applies to both Go output modes without leaking into later builds', () => {
   const options = { ...input, runtimeModule: 'example.org/team/ssr' }
-  const files = compileFiles({ ...options, importPath: 'example.org/catalog/dist-go' })
+  const files = compileFiles({ ...options, importPath: 'example.org/catalog/.go-ssr/go' })
   for (const code of [compile(options), files.get('catalog.ts.go')]) {
     assert.ok(code.includes('"example.org/team/ssr/packages/runtime/go/data"'))
     assert.ok(code.includes('"net/url"'))

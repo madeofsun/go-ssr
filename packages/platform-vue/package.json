@@ -12,7 +12,11 @@
     "access": "public"
   },
   "type": "module",
+  "bin": {
+    "go-ssr": "./bin/go-ssr.mjs"
+  },
   "files": [
+    "bin/go-ssr.mjs",
     "dist/*.js",
     "dist/*.d.ts"
   ],
@@ -24,6 +28,7 @@
     "./colada": "./dist/colada.js",
     "./server": "./dist/server.js",
     "./generate": "./dist/generate.js",
+    "./project": "./dist/project.js",
     "./vite": "./dist/vite.js"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -13,6 +13,7 @@ import { startRegistry } from '../../scripts/local-registry.mjs'
 
 const run = promisify(execFile)
 const root = fileURLToPath(new URL('../../', import.meta.url))
+const auth = { Authorization: 'Bearer fixture-session' }
 
 const install = async app => {
   const registry = await startRegistry()
@@ -38,8 +39,8 @@ const install = async app => {
   }
 }
 
-const start = async (t, app) => {
-  const server = spawn('./dist/hello', { cwd: app, stdio: ['ignore', 'pipe', 'inherit'] })
+const start = async (t, app, binary = './dist/hello', args = []) => {
+  const server = spawn(binary, args, { cwd: app, stdio: ['ignore', 'pipe', 'inherit'] })
   t.after(async () => {
     if (server.exitCode !== null || server.signalCode !== null) return
     const stopped = once(server, 'exit')
@@ -84,21 +85,25 @@ const checkAssets = async (origin, html) => {
   }
 }
 
+const pinColada = async app => {
+  const manifest = join(app, 'package.json')
+  const pkg = JSON.parse(readFileSync(manifest, 'utf8'))
+  // Use the workspace's locked Colada version in an isolated install, even
+  // when npm's release-age policy excludes a recent version from resolution.
+  const source = join(root, 'packages/platform-vue/node_modules/@pinia/colada')
+  const { stdout } = await run('npm', ['pack', '--ignore-scripts', '--silent', '--json', source], { cwd: app })
+  const [archive] = JSON.parse(stdout)
+  pkg.dependencies['@pinia/colada'] = 'file:' + archive.filename
+  writeFileSync(manifest, JSON.stringify(pkg))
+}
+
 const buildApp = async (t, withColada = false) => {
   const app = mkdtempSync(join(tmpdir(), 'go-ssr-consumer-'))
   t.after(() => rmSync(app, { recursive: true, force: true }))
   cpSync(new URL('./testdata/', import.meta.url), app, { recursive: true })
   if (withColada) {
     cpSync(new URL('./colada/', import.meta.url), app, { recursive: true })
-    const manifest = join(app, 'package.json')
-    const pkg = JSON.parse(readFileSync(manifest, 'utf8'))
-    // Use the workspace's locked Colada version in an isolated install, even
-    // when npm's release-age policy excludes a recent version from resolution.
-    const source = join(root, 'packages/platform-vue/node_modules/@pinia/colada')
-    const { stdout } = await run('npm', ['pack', '--ignore-scripts', '--silent', '--json', source], { cwd: app })
-    const [archive] = JSON.parse(stdout)
-    pkg.dependencies['@pinia/colada'] = 'file:' + archive.filename
-    writeFileSync(manifest, JSON.stringify(pkg))
+    await pinColada(app)
   }
   await install(app)
   assert.equal(existsSync(join(app, 'node_modules/@pinia/colada')), withColada)
@@ -117,19 +122,32 @@ const navigate = (page, path) =>
     return [!!failure, router.currentRoute.value.fullPath]
   }, path)
 
-test('an external npm and Go consumer builds, serves and hydrates a page', async t => {
+test('an external Go host mounts authenticated Vue handlers beside its API', async t => {
   const origin = await buildApp(t)
 
-  const response = await fetch(origin)
+  const api = await fetch(origin + '/api/health')
+  assert.equal(api.status, 200)
+  assert.equal(await api.text(), 'ok')
+  assert.equal((await fetch(origin)).status, 401)
+  assert.equal((await fetch(origin + '/navigation/')).status, 401)
+
+  const response = await fetch(origin, { headers: auth })
   assert.equal(response.status, 200)
   const html = await response.text()
   assert.ok(html.includes('<button>Hello 0</button>'))
   await checkAssets(origin, html)
-  assert.equal((await fetch(origin + '/?preview=1')).status, 403)
+
+  const navigation = await fetch(origin + '/navigation/?item=a%2Fb&item=2', { headers: auth })
+  assert.equal(navigation.status, 200)
+  assert.equal(navigation.headers.get('content-type'), 'application/json')
+  assert.equal(navigation.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await navigation.json(), { data: { path: '/' } })
+  assert.equal((await fetch(origin + '/?preview=1', { headers: auth })).status, 403)
+  assert.equal((await fetch(origin + '/navigation/?preview=1', { headers: auth })).status, 403)
 
   const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ extraHTTPHeaders: auth })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {
@@ -154,7 +172,7 @@ test('an external Colada app hydrates before guards and follows route props with
   const origin = await buildApp(t, true)
   const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ extraHTTPHeaders: auth })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {
@@ -179,4 +197,55 @@ test('an external Colada app hydrates before guards and follows route props with
   assert.deepEqual(await navigate(page, '/Go'), [false, '/Go'])
   await page.getByRole('button', { name: 'from Go 1' }).waitFor()
   assert.deepEqual(errors, [])
+})
+
+test('a consumer project type-checks before its first native build and previews SSR', async t => {
+  const parent = mkdtempSync(join(tmpdir(), 'go-ssr-consumer-'))
+  t.after(() => rmSync(parent, { recursive: true, force: true }))
+  const app = join(parent, 'site')
+  cpSync(join(root, 'tests/consumer/fixture'), app, { recursive: true })
+
+  await pinColada(app)
+  await install(app)
+  const options = { cwd: app, env: { ...process.env, GOWORK: 'off' } }
+  await run('go', ['mod', 'edit', '-replace=github.com/madeofsun/go-ssr=' + root], options)
+  const typecheck = () => run('npm', ['run', 'typecheck'], options)
+  await typecheck()
+  assert.equal(existsSync(join(app, '.go-ssr/go')), false)
+
+  mkdirSync(join(app, 'src/plugins'))
+  writeFileSync(
+    join(app, 'src/plugins/dialog.client.ts'),
+    'export default { setup: () => ({ provide: { dialog: true } }) }',
+  )
+  const probe = join(app, 'src/probe.ts')
+  writeFileSync(
+    probe,
+    `import type { SharedContext, BrowserContext, RouteName } from '../.go-ssr/application'
+declare const shared: SharedContext
+declare const client: BrowserContext
+const route: RouteName = 'home'
+client.dialog
+shared.dialog`,
+  )
+  await assert.rejects(
+    typecheck(),
+    error =>
+      /probe.ts\(6,8\).*Property 'dialog' does not exist/.test(error.stdout) && !error.stdout.includes('probe.ts(5,'),
+  )
+  rmSync(probe)
+  rmSync(join(app, 'src/plugins/dialog.client.ts'))
+
+  const page = join(app, 'src/pages/index.go.vue')
+  const original = readFileSync(page, 'utf8')
+  writeFileSync(page, original.replace("name: 'home'", "name: 'home', meta: {layout:'missing'}"))
+  await assert.rejects(typecheck(), /Unknown layout missing/)
+  writeFileSync(page, original)
+
+  await run('npm', ['run', 'build'], options)
+  await run('npm', ['run', 'generate', '--', '--check'], options)
+  const origin = await start(t, app, './dist/server', ['-addr', '127.0.0.1:0'])
+  const response = await fetch(origin)
+  assert.equal(response.status, 200)
+  assert.match(await response.text(), /<h1>Hello from Go<\/h1>/)
 })

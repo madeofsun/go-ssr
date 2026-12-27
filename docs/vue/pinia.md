@@ -56,7 +56,7 @@ const counter = useCounterStore()
 ```
 
 The [compiler](../../packages/compiler-vue/src/pinia.ts) generates a typed
-[Go store](../../samples/playground/dist-go/stores/counter.ts.go) with a call to the
+[Go store](../../samples/playground/.go-ssr/go/stores/counter.ts.go) with a call to the
 [Pinia runtime](../../go-forks/pinia/pinia.go). The render buffer owns one root. Multiple
 components share a store within that render. Concurrent requests have
 independent state and getter caches. A failed component boundary discards

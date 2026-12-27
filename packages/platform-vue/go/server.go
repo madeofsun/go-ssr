@@ -3,68 +3,24 @@ package platform
 
 import (
 	"fmt"
-	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"time"
-
-	"github.com/madeofsun/go-ssr/packages/platform-vue/go/assets"
 )
-
-// Client uses either the embedded production build or Vite's transformed
-// index.html. Vite serves its own assets and consumes the dev traces.
-type Client struct {
-	files fs.FS
-	vite  io.Reader
-}
-
-func Embedded(files fs.FS) Client { return Client{files: files} }
-func Vite(shell io.Reader) Client { return Client{vite: shell} }
-
-func (c Client) load(mux *http.ServeMux) ([]byte, error) {
-	if c.vite != nil {
-		return io.ReadAll(c.vite)
-	}
-
-	client, err := fs.Sub(c.files, "dist/client")
-	if err != nil {
-		return nil, err
-	}
-
-	bundles, err := assets.New(client)
-	if err != nil {
-		return nil, err
-	}
-	mux.Handle("/assets/", bundles)
-	return fs.ReadFile(client, "index.html")
-}
 
 // New registers the page handler at / and leaves more specific API routes
 // to the application. Only page requests participate in SSR tracing.
 func New(client Client, handle func(http.ResponseWriter, *http.Request, *Page)) (*http.ServeMux, error) {
+	app, err := client.load()
+	if err != nil {
+		return nil, err
+	}
+
 	mux := http.NewServeMux()
-	html, err := client.load(mux)
-	if err != nil {
-		return nil, err
+	if app.assets != nil {
+		mux.Handle("/assets/", app.assets)
 	}
-
-	shell, err := parseShell(string(html))
-	if err != nil {
-		return nil, err
-	}
-
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		var access *accessLog
-		if client.vite != nil {
-			access = &accessLog{start: time.Now()}
-			r = r.WithContext(access.trace.WithContext(r.Context()))
-			defer access.write(r)
-		}
-
-		handle(w, r, &Page{shell: shell, w: w, r: r, access: access, Status: http.StatusOK})
-	})
-
+	mux.Handle("/", app.pageHandler("go-ssr.document", nil, nil, handle))
 	return mux, nil
 }
 

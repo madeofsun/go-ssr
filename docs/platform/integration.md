@@ -10,6 +10,26 @@ This guide links to the [dashboard example](../../samples/dashboard) for working
 entry points. Its portfolio service, extra watch paths and build tags are specific
 to that demo.
 
+## Start a project
+
+Use the [consumer project](../../tests/consumer/fixture) as a minimal example.
+Install the packages below and configure your browser entry in `go-ssr.config.ts`.
+Set `vite.platformDir` to your server's directory and [mount the handlers](#mount-on-your-go-server).
+For unpublished packages, see [Local packages](#local-packages).
+
+Use `go-ssr generate` if you already have a production build command.
+Use `go-ssr generate --check` to check native output and registered templates
+without writing files.
+
+Include `.go-ssr/**/*.ts` in your TypeScript project. Import `RouteName`,
+`LayoutName`, `MiddlewareName`, `PageMetadata`, `Configuration`, `SharedContext`
+or `BrowserContext` as types from `.go-ssr/application`. The generator
+derives them from the config, pages and plugin setup results. A plugin
+named `dialog.client.ts` contributes only to `BrowserContext`. Use
+`definePage({ meta: { layout: 'library' } })` to reference
+`src/layouts/library.go.vue`. Other metadata must consist of JSON literals.
+The generator validates layout names before compiling the application.
+
 ## Install matching versions
 
 Use Node 26 and Go 1.26 or later. Start with a Go module and an app directory containing `src/App.go.vue`.
@@ -90,19 +110,60 @@ Use `<BookRow>` in the template. The generator includes the row automatically.
 The optional `components` map still accepts extra entry points by name and path.
 
 Run `node platform/generate.mjs` from the app directory. Pass `--check` to verify
-the output without rewriting it.
+the Go output without rewriting it. Run `node platform/generate.mjs --types`
+before type checking to create `.go-ssr/typed-router.d.ts`. Include that file
+in your TypeScript configuration.
 
 `@go-ssr/platform-vue` brings in both compilers. Its `generate` helper infers the
-import path of `dist-go` from the enclosing module and the application's directory.
+import path of `.go-ssr/go` from the enclosing module and the application's directory.
 Use `importPath` to override that destination. The separate `runtimeModule`
 option changes the source of the Go runtime and Go ports for a fork that has
 its own module path. It also works with `compile` and `compileFiles`.
 
+## Generate source and types
+
+Export your project configuration from `go-ssr.config.ts`. Use `setup()`
+to register generated source or TypeScript declarations. A template can
+return its contents from an async function. List the files and directories
+that those functions read in `watch` to regenerate on edits during development.
+
+```ts
+import { readFile } from 'node:fs/promises'
+import { defineProject } from '@go-ssr/platform-vue/project'
+
+export default defineProject({
+  root: new URL('./', import.meta.url),
+  watch: ['site-title.txt'],
+  setup(ctx) {
+    ctx.addTemplate({
+      filename: 'site.go.ts',
+      contents: async () => {
+        const title = await readFile(new URL('./site-title.txt', import.meta.url), 'utf8')
+        return `export const siteTitle = (): string => ${JSON.stringify(title.trim())}`
+      },
+    })
+    ctx.addTypeTemplate({
+      filename: 'page-meta.d.ts',
+      contents: 'interface SitePageMeta { section: string }',
+    })
+  },
+})
+```
+
+Each registration returns its project-relative output path. Import application
+source explicitly, for example from `../.go-ssr/templates/site.go` in `src/App.go.vue`.
+The generator compiles `.go.ts` templates to Go alongside the app. Add
+`.go-ssr/types.d.ts` to `include` in `tsconfig.json` to load all registered
+declarations. Generate types before checking the application on a clean checkout.
+The generator removes template output when you remove its registration.
+
 ## Review generated Go (temporary)
 
-While go-ssr is experimental, exclude `dist-go/` from your linters and keep it in version control.
+While go-ssr is experimental, exclude `.go-ssr/go/` from your linters and keep it in version control.
 Commit the generated Go alongside changes to your source
-files or go-ssr version so reviewers can see how the output changed.
+files or go-ssr version so reviewers can see how the output changed. Go skips
+dot directories during recursive package discovery. Pass `./.go-ssr/go/...`
+explicitly to `go build` and `go test` from the app directory.
 
 `node platform/generate.mjs --check` verifies that the generated files are
 up to date. They can still compile and behave differently from your original
@@ -110,7 +171,7 @@ code. To help catch transpilation bugs, add this instruction to your project's
 `AGENTS.md` or equivalent review guidelines.
 
 ```markdown
-While go-ssr is experimental, review every change in dist-go/ against the
+While go-ssr is experimental, review every change in .go-ssr/go/ against the
 corresponding Vue or TypeScript source. Check that conditions, escaping
 and data handling preserve the original behavior. Flag suspected
 transpilation bugs with both file locations.
@@ -145,6 +206,48 @@ for the `$clientOnly` declaration. See the [dashboard TypeScript config](../../s
 3. Set up the Go HTTP handler to [match the route and render the page](../../samples/dashboard/platform/http.go).
    Use the [development entry](../../samples/dashboard/platform/dev.go) for Vite and the
    [production entry](../../samples/dashboard/platform/main.go) for the standalone server.
+
+## Mount on your Go server
+
+Use `platform.NewHandlers` to add SSR to your host's mux. Supply the route
+matcher and document callback from your generated app.
+
+```go
+handlers, err := platform.NewHandlers(platform.Embedded(files), platform.HandlerOptions{
+	Match: vueApp.MatchRoute,
+	Document: func(w http.ResponseWriter, r *http.Request, page *platform.Page) {
+		page.Render(vueApp.RenderApp)
+	},
+})
+if err != nil {
+	return err
+}
+
+mux.Handle("/assets/", handlers.Assets)
+mux.Handle("/navigation/", requireSession(http.StripPrefix("/navigation", handlers.Navigation)))
+mux.Handle("/", requireSession(handlers.Document))
+```
+
+In this example, `mux` is the host's `http.ServeMux`, and `requireSession` is
+the host's authentication middleware. Apply the same access checks to both page
+handlers. Register your API on the same mux. See the [external Go host fixture](../../tests/consumer/testdata/main.go).
+
+Both page handlers accept GET and HEAD and set `Cache-Control: no-store`.
+They match the route and run its middleware before invoking a response callback.
+Set `Prepare` for route-specific authorization, input checks, or request-local
+state before route middleware. Set `DataClient` to pass your upstream client
+to route middleware and async setup.
+
+With the mounts above, `GET /navigation/books?sort=title` targets
+`/books?sort=title`. Set `NavigationData` to return public data under the
+JSON `data` key. A successful response without data is `{}`. A redirect
+from route middleware returns `{"redirect":"/target"}` with HTTP 200.
+Request the new data URL through the same handler if you follow the redirect.
+
+Set `Logger` to a `*slog.Logger` for access records and `Tracer` to start a trace
+operation for each page request. Use `platform.Vite` in development when
+Vite provides the transformed shell. In that case Vite serves the browser
+assets and `handlers.Assets` is nil.
 
 ## Embedded browser assets
 

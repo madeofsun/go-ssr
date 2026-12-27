@@ -988,6 +988,10 @@ const outputName = filename => {
     filename = filename.slice(0, -'.go.vue'.length).split('/').map(pagePart).join('/') + '.go.vue'
   }
 
+  if (filename.startsWith('.go-ssr/templates/')) {
+    filename = 'src/go-ssr/' + filename.slice('.go-ssr/'.length)
+  }
+
   validateSourcePath(filename, ['ts', 'vue'])
   return filename.slice(4).replace(/\.go\.(vue|ts)$/, '.$1.go')
 }

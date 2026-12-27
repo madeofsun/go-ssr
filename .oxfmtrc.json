@@ -5,5 +5,5 @@
   "arrowParens": "avoid",
   "printWidth": 120,
   "sortPackageJson": false,
-  "ignorePatterns": ["**/dist-go/**", "**/*.md", "pnpm-lock.yaml", "tests/expected/**", "tests/fixtures/*.json"]
+  "ignorePatterns": ["**/.go-ssr/**", "**/*.md", "pnpm-lock.yaml", "tests/expected/**", "tests/fixtures/*.json"]
 }

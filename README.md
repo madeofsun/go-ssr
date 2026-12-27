@@ -104,7 +104,7 @@ Start with the [integration guide](docs/platform/integration.md) to pair the npm
 with the [Go module](go.mod).
 
 > [!IMPORTANT]
-> **Temporary guidance while go-ssr is experimental.** Exclude `dist-go/`
+> **Temporary guidance while go-ssr is experimental.** Exclude `.go-ssr/go/`
 > from your linters and commit it to your app’s repository. Ask your coding
 > agents to [review the generated changes](docs/platform/integration.md#review-generated-go-temporary)
 > against your Vue and TypeScript sources. This can catch transpilation bugs
@@ -125,7 +125,7 @@ with the [Go module](go.mod).
 The [samples](samples) directory contains two demo applications built with go-ssr.
 [Run either example locally](docs/samples/running.md) with Node 26 and Go 1.26+.
 
-- [Playground](samples/playground) is a small reading list. Compare a [Vue component](samples/playground/src/components/BookRow.go.vue) with its [generated Go](samples/playground/dist-go/components/BookRow.vue.go).
+- [Playground](samples/playground) is a small reading list. Compare a [Vue component](samples/playground/src/components/BookRow.go.vue) with its [generated Go](samples/playground/.go-ssr/go/components/BookRow.vue.go).
 - [Dashboard](docs/samples/dashboard.md) is a portfolio demo. Explore file-based routing, Pinia, Vuetify and parallel requests to a sample Go API.
 
 [MIT license](LICENSE) · [Third-party notices](docs/platform/integration.md#license)

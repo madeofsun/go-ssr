@@ -11,7 +11,7 @@ export const routing = (root: URL | string, collect?: (pages: Pages) => void): O
     caseSensitive: true,
     extensions: ['.go.vue'],
     importMode: 'sync',
-    dts: 'dist/typed-router.d.ts',
+    dts: '.go-ssr/typed-router.d.ts',
     watch: false,
     beforeWriteFiles(tree) {
       const pages = fileRoutes(directory, tree)

@@ -140,7 +140,7 @@ absent Boolean component props to false. Nested record fields retain their
 missing state.
 
 Native rendering accepts typed Go models directly. JSON conversion occurs at
-input and hydration boundaries. The [generated structs](../../samples/playground/dist-go/core/reading.ts.go)
+input and hydration boundaries. The [generated structs](../../samples/playground/.go-ssr/go/core/reading.ts.go)
 use ordinary typed fields and JSON tags. Use [`ssr.UnmarshalFresh`](../../packages/runtime/go/ssr/record.go)
 when decoding a new payload into a record, especially when reusing a destination.
 

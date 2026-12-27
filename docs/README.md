@@ -41,7 +41,7 @@ To try the toolkit in a working project, [run a sample](samples/running.md).
 ## Samples
 
 - [Run the demos](samples/running.md) · [Workspace commands](samples/running.md#sample-commands) · [Development server logs](samples/running.md#development-servers)
-- [Playground](../samples/playground) is a reading list. Compare a [Vue component](../samples/playground/src/components/BookRow.go.vue) with [its generated Go](../samples/playground/dist-go/components/BookRow.vue.go), then [run the previews](samples/running.md#tests-and-production-preview).
+- [Playground](../samples/playground) is a reading list. Compare a [Vue component](../samples/playground/src/components/BookRow.go.vue) with [its generated Go](../samples/playground/.go-ssr/go/components/BookRow.vue.go), then [run the previews](samples/running.md#tests-and-production-preview).
 - [Dashboard](samples/dashboard.md) is a portfolio demo. Follow the [Overview page](../samples/dashboard/src/pages/index.go.vue) through the [Pinia store](../samples/dashboard/src/stores/portfolio.go.ts) to the [parallel data loader](../samples/dashboard/src/core/portfolio.go.ts).
 
 [Project roadmap](../ROADMAP.md)

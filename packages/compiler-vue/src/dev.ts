@@ -10,10 +10,13 @@ import type { Plugin, ViteDevServer } from 'vite'
 import { logGo } from './dev-log.js'
 
 const run = promisify(execFile)
+const outputDir = '.go-ssr/go'
 
 type DevOptions = {
   tags?: string[]
   watch?: string[]
+  generator?: string
+  inputs?: string[]
   platformDir?: string
 }
 
@@ -26,11 +29,11 @@ type Backend = {
 // Go still resolves the application's normal import paths. Mask deleted pages
 // as well as replacing existing files so production output can stay untouched.
 const overlay = (root: string, dir: string) => {
-  const generated = join(dir, 'dist-go')
+  const generated = join(dir, outputDir)
   const replace: Record<string, string> = {}
-  for (const file of globSync('dist-go/**/*.go', { cwd: root })) replace[join(root, file)] = ''
+  for (const file of globSync(outputDir + '/**/*.go', { cwd: root })) replace[join(root, file)] = ''
   for (const file of globSync('**/*.go', { cwd: generated })) {
-    replace[join(root, 'dist-go', file)] = join(generated, file)
+    replace[join(root, outputDir, file)] = join(generated, file)
   }
 
   const path = join(dir, 'overlay.json')
@@ -41,7 +44,7 @@ const overlay = (root: string, dir: string) => {
 const supervise = (server: ViteDevServer, options: DevOptions) => {
   const { root, logger } = server.config
   const platform = resolve(root, options.platformDir ?? 'platform')
-  const generator = join(platform, 'generate.mjs')
+  const generator = options.generator ?? join(platform, 'generate.mjs')
   const dir = mkdtempSync(join(tmpdir(), 'vue-go-dev-'))
   const controller = new AbortController()
   const { signal } = controller
@@ -105,7 +108,7 @@ const supervise = (server: ViteDevServer, options: DevOptions) => {
         const binary = join(dir, 'server')
         let nextRoutes = routes
         if (regenerate) {
-          const result = await run(process.execPath, [generator, '--dev', join(dir, 'dist-go')], {
+          const result = await run(process.execPath, [generator, '--dev', join(dir, outputDir)], {
             cwd: root,
             signal,
           })
@@ -225,6 +228,7 @@ export const vueGoDev = (options: DevOptions): Plugin => {
   let supervisor: ReturnType<typeof supervise>
   let moduleFile: string
   let extra: string[]
+  let inputs: string[]
 
   return {
     name: 'vue-go-dev',
@@ -236,7 +240,9 @@ export const vueGoDev = (options: DevOptions): Plugin => {
       const { stdout } = await run('go', ['env', 'GOMOD'], { cwd: root })
       moduleFile = stdout.trim()
       if (!moduleFile.endsWith('go.mod')) throw new Error(`No go.mod found for ${root}`)
+      inputs = (options.inputs ?? []).map(path => resolve(root, path))
       extra = [
+        ...inputs,
         moduleFile,
         join(dirname(moduleFile), 'go.sum'),
         ...(options.watch ?? []).map(path => resolve(root, path)),
@@ -248,7 +254,7 @@ export const vueGoDev = (options: DevOptions): Plugin => {
     hotUpdate({ file, modules, type, server }) {
       if (this.environment.name !== 'client') return
       const path = relative(server.config.root, file).split(sep).join('/')
-      if (path.startsWith('dist-go/')) return
+      if (path.startsWith(outputDir + '/')) return
       if (path.endsWith('.go.vue')) {
         // plugin-vue has already selected the affected blocks.
         if (modules.length && modules.every(mod => mod.url.includes('type=style'))) return
@@ -260,7 +266,8 @@ export const vueGoDev = (options: DevOptions): Plugin => {
         return
       }
 
-      const generate = path.endsWith('.go.ts') || file === supervisor.generator || file === moduleFile
+      const inputChanged = inputs.some(dir => file === dir || file.startsWith(dir + sep))
+      const generate = inputChanged || path.endsWith('.go.ts') || file === supervisor.generator || file === moduleFile
       if (generate || path.endsWith('.go') || extra.some(dir => file === dir || file.startsWith(dir + sep))) {
         supervisor.rebuild({ refresh: true, generate })
         return []

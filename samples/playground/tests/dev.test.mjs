@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { devServer } from '../../../packages/platform-vue/tests/dev.mjs'
@@ -36,6 +36,13 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
   writeFileSync(widget, readFileSync(widget, 'utf8').replace('Print list', 'Print this list'))
   await page.getByText('Print this list').waitFor({ state: 'attached' })
   assert.doesNotMatch(await (await get('reading')).text(), /Print this list/)
+
+  const generated = join(root, '.go-ssr/go')
+  assert.equal(existsSync(generated), false)
+  mkdirSync(generated)
+  const staleFile = join(generated, 'deleted.go')
+  const staleOutput = 'package vueApp\nvar _ = deletedSymbol\n'
+  writeFileSync(staleFile, staleOutput)
 
   const counter = join(root, 'src/components/Counter.go.vue')
   const original = readFileSync(counter, 'utf8')
@@ -127,5 +134,5 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
   )
   assert.ok(logs.every(line => !line.includes('[go-ssr:access]') && !line.includes('requireGoal=')))
   assert.deepEqual(issues, [])
-  assert.equal(existsSync(join(root, 'dist-go')), false)
+  assert.equal(readFileSync(staleFile, 'utf8'), staleOutput)
 })

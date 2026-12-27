@@ -11,6 +11,8 @@ type Options = {
   root: URL
   tags?: string[]
   watch?: string[]
+  generator?: string
+  inputs?: string[]
   platformDir?: string
   clientEntry?: string
   notices?: Record<string, URL>
@@ -53,6 +55,8 @@ const devStyles = async (client: DevEnvironment, entry: string) => {
 
 export const vueGo = ({
   root,
+  generator,
+  inputs,
   tags = [],
   watch = [],
   notices = {},
@@ -81,7 +85,7 @@ export const vueGo = ({
       },
       licenseNotices(notices),
       embeddedAssets(precompress),
-      vueGoDev({ tags, watch, platformDir }),
+      vueGoDev({ tags, watch, platformDir, generator, inputs }),
     ],
     optimizeDeps: { include: ['vue', 'pinia', 'vue-router', 'vue-router/experimental'] },
     define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },

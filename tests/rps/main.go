@@ -14,7 +14,7 @@ import (
 	"slices"
 	"time"
 
-	core "github.com/madeofsun/go-ssr/samples/playground/dist-go/core"
+	core "github.com/madeofsun/go-ssr/samples/playground/.go-ssr/go/core"
 	"github.com/madeofsun/go-ssr/samples/playground/platform/render"
 )
 

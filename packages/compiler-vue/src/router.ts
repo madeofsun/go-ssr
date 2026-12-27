@@ -34,7 +34,11 @@ type RouteParam = {
   optional: boolean
 }
 
+type MetadataValue = string | boolean | number | null | Metadata | MetadataValue[]
+type Metadata = { [name: string]: MetadataValue }
+
 type Route = {
+  meta?: Metadata
   name: string
   pattern: string
   file: string
@@ -52,6 +56,7 @@ type RankedRoute = Route & {
 }
 
 export type Pages = {
+  layouts: string[]
   modules: Record<string, string>
   components: Record<string, ComponentSource>
   routes: RankedRoute[]
@@ -219,6 +224,41 @@ export const pagePart = (part: string) => {
   )
 }
 
+const metadataValue = (node): Metadata[string] => {
+  switch (node?.type) {
+    case 'NullLiteral':
+      return null
+    case 'BooleanLiteral':
+    case 'StringLiteral':
+      return node.value
+    case 'NumericLiteral':
+      if (Number.isFinite(node.value)) return node.value
+      break
+    case 'UnaryExpression':
+      if (node.operator === '-' && node.argument.type === 'NumericLiteral' && Number.isFinite(node.argument.value)) {
+        return -node.argument.value
+      }
+      break
+    case 'ArrayExpression':
+      return node.elements.map(metadataValue)
+    case 'ObjectExpression':
+      return pageMetadata(node)
+  }
+  throw failure(node, 'Use serializable literal page metadata')
+}
+
+const pageMetadata = (node, fields?: Map<string, unknown>): Metadata => {
+  const values: Metadata = {}
+  for (const [name, value] of properties(node)) {
+    if (typeof name !== 'string' || name === '__proto__' || Object.hasOwn(values, name) || fields?.has(name)) {
+      throw failure(value, `Invalid or duplicate page metadata key ${name}`)
+    }
+    if (fields && name === 'middleware') fields.set(name, value)
+    else values[name] = metadataValue(value)
+  }
+  return values
+}
+
 // Vue Router extracts the macro from the original SFC for the JS build.
 // Resolve direct imports without executing any application code.
 const pageMacro = (filename, setup, modules, blocks) => {
@@ -245,8 +285,9 @@ const pageMacro = (filename, setup, modules, blocks) => {
     throw failure(call, 'Use boolean page props')
   }
   const imports = new Map()
-  const meta = config.get('meta')
-  const list = meta && fields(meta, ['middleware'], 'page meta').get('middleware')
+  const special = new Map()
+  const meta = config.has('meta') ? pageMetadata(config.get('meta'), special) : undefined
+  const list = special.get('middleware')
   if (list) {
     if (list.type !== 'ArrayExpression') throw failure(list, 'Use a static middleware array')
     for (const id of list.elements) {
@@ -274,7 +315,7 @@ const pageMacro = (filename, setup, modules, blocks) => {
     }
   }
 
-  return imports
+  return { imports, meta }
 }
 
 const scanMiddleware = (root: string) => {
@@ -300,6 +341,14 @@ export const middlewareName = (file: string) => {
 
 export const fileRoutes = (root: string, tree: EditableTreeNode): Pages => {
   const modules = scanMiddleware(root)
+  const layouts = path.join(root, 'src/layouts')
+  const layoutNames = new Set(
+    existsSync(layouts)
+      ? readdirSync(layouts)
+          .filter(file => file.endsWith('.go.vue'))
+          .map(file => path.basename(file, '.go.vue'))
+      : [],
+  )
   const routes: Route[] = []
   const components: Pages['components'] = {}
 
@@ -347,9 +396,14 @@ export const fileRoutes = (root: string, tree: EditableTreeNode): Pages => {
         throw new Error(`Conflicting page component name with ${components[component].filename}`)
       }
       const macro = pageMacro(filename, descriptor.scriptSetup, modules, blocks)
-      components[component] = { filename, source, macro }
+      const layout = macro?.meta?.layout
+      if (layout !== undefined && layout !== false && (typeof layout !== 'string' || !layoutNames.has(layout))) {
+        throw new Error(`Unknown layout ${layout}`)
+      }
+      components[component] = { filename, source, macro: macro?.imports }
       addRoute(routes, {
         name: page.name,
+        meta: macro?.meta,
         pattern: page.fullPath,
         component,
         file: filename,
@@ -369,7 +423,7 @@ export const fileRoutes = (root: string, tree: EditableTreeNode): Pages => {
   for (const r of ordered) {
     r.middleware = [...new Set([...globals, ...r.ancestors.flatMap(name => rules.get(name)!), ...rules.get(r.name)!])]
   }
-  return { routes: ordered, components, modules }
+  return { routes: ordered, components, modules, layouts: [...layoutNames] }
 }
 
 export const routeTable = (routes, components) => {

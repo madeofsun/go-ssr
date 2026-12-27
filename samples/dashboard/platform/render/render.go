@@ -4,9 +4,9 @@ import (
 	"context"
 
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
-	"github.com/madeofsun/go-ssr/samples/dashboard/dist-go"
-	core "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/core"
-	stores "github.com/madeofsun/go-ssr/samples/dashboard/dist-go/stores"
+	"github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go"
+	core "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
+	stores "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/stores"
 )
 
 func Page(out *ssr.Buffer) {

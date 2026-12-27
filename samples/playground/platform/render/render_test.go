@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
-	"github.com/madeofsun/go-ssr/samples/playground/dist-go"
-	core "github.com/madeofsun/go-ssr/samples/playground/dist-go/core"
+	"github.com/madeofsun/go-ssr/samples/playground/.go-ssr/go"
+	core "github.com/madeofsun/go-ssr/samples/playground/.go-ssr/go/core"
 )
 
 const testDir = "../../../../tests"
