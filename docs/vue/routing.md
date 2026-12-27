@@ -80,6 +80,67 @@ on descendant pages. Only an exact match gets `aria-current="page"`.
 
 The [dashboard](../samples/dashboard.md) uses the same scanner and middleware with four flat pages.
 
+## Named layouts and page state
+
+Put named layouts in `src/layouts/`. A page selects one with `definePage`.
+The layout renders the page through its default `<slot />`. It stays mounted
+when the same outlet switches between pages that use that layout.
+
+```vue
+<!-- src/layouts/catalog.go.vue -->
+<template>
+  <main class="catalog"><slot /></main>
+</template>
+```
+
+```vue
+<!-- src/pages/(catalog)/books/[id].go.vue -->
+<script setup lang="ts">
+definePage({
+  name: 'catalog-book',
+  props: true,
+  meta: {
+    layout: 'catalog',
+    key: 'path',
+    keepAlive: true,
+    access: { roles: ['reader'] },
+  },
+})
+const { id } = defineProps<{ id: string }>()
+</script>
+
+<template>
+  <h1>Book {{ id }}</h1>
+</template>
+```
+
+The `(catalog)` folder groups files without adding a URL segment or consuming
+an outlet. The example page is available at `/books/:id`. The pathless folder
+and the named layout can be used independently.
+
+`layout` selects a discovered layout for that route record. Omit it or use
+`false` to render the page directly in its outlet. A layout page under
+`src/pages/` can still render a nested `<RouterView />`. Each outlet applies the
+options on the record it renders.
+
+`key: 'path'` changes the page key when the path changes. Use `key: 'fullPath'`
+to include search and fragment changes in the key. A new key mounts a fresh
+page. Omitting
+`key` or setting it to `false` reuses the page across location changes on its
+route record. `keepAlive: true` retains each keyed page instance while the same
+outlet and layout remain mounted. Back and Forward restore any cached instance.
+These options control browser instance state. Each direct request renders the
+matched page with fresh state.
+
+Use strings, finite numbers, booleans, `null`, arrays, and objects of those
+values for custom metadata such as `access`. Generated `.go-ssr/application.d.ts`
+exports `PageMetadata` indexed by route name and checks layout names and page
+options through `RouteMeta`. `meta.middleware` accepts middleware imports.
+
+The platform puts pages under Suspense automatically. The server renders the
+resolved page. During browser navigation, Vue keeps the current page visible
+until it has resolved the next page's async setup.
+
 ## Navigation middleware
 
 Each app uses one Vue Router `beforeEach` guard and the same ordered
@@ -130,9 +191,14 @@ definePage({
 | Result | Browser | HTTP request |
 | --- | --- | --- |
 | `true`, `undefined` or no return | Continue | Continue |
-| `false` | Cancel | 403 |
+| `false` | Cancel | 404 |
 | Internal path or named destination | Redirect | 302 |
+| `throw createError({ statusCode: 403, statusMessage: "Denied" })` | Router error | 403 |
 | Unhandled failure | Router error | 500 |
+
+Import `createError` from `@go-ssr/runtime/errors` in middleware, shared loaders
+or component setup. Use a literal status from 400 to 599 and a public string
+message. Keep internal causes and diagnostic details out of the message.
 
 Return decisions directly. The compiler rejects `next`, synchronous callbacks,
 string registrations and inline rules. Named redirects require a literal
@@ -174,3 +240,36 @@ Try `/library` for a global redirect, `/reading/progress/typo` for a named
 redirect and `/reading/progress?requireGoal=1` for a Pinia check. Each fresh
 request starts at zero sprints. During client navigation the same check
 allows entry after five sprints.
+
+## Document head
+
+Call `useHead` in shared component setup. Page metadata describes routing.
+Head entries become document elements in Go HTML and in the mounted app.
+
+```ts
+import { useHead } from '@go-ssr/runtime/head'
+
+useHead({
+  title: 'Book details',
+  meta: [{ name: 'description', content: 'Book summary and reviews' }],
+  link: [{ rel: 'canonical', href: '/books/1' }],
+})
+```
+
+Use a literal object and arrays with string values. Read props and refs
+inside the object so Vue can update the head when it reuses a page.
+For metadata, supply
+either `name` or `property` and a `content` value. Later contributions replace
+the same metadata key, canonical URL or title. Other links use the pair
+of `rel` and `href`. Removing or deactivating a component removes its entries.
+The HTML shell supplies the default title.
+
+## Application error page
+
+The consumer fixture registers `src/Error.go.vue` as `errorPage` with `defineApp` and
+`vueApp.ErrorPage` as `HandlerOptions.ErrorPage` on the Go host. Declare
+`statusCode: number` and `statusMessage: string` as props. Keep this component
+independent of application plugins and page data. Go renders it with a fresh
+buffer and the browser hydrates it without rerunning failed navigation or setup.
+Unhandled internal errors display a generic message. A host-provided
+`Page.OnError` takes precedence.

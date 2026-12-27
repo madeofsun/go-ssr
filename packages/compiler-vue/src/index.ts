@@ -509,6 +509,7 @@ const component = (name, spec, components, models, imports, resolve, development
 
   let needsSuspense = setup?.async
   let suspenseDepth = 0
+  let schedules = false
   let slotDepth = 0
   let slotIndex = 0
 
@@ -556,7 +557,7 @@ const component = (name, spec, components, models, imports, resolve, development
         assignment = table.get(key) + ' = '
       }
 
-      emit(`${assignment}func(slotScope string${type ? ', ' + code + ' ' + type : ''}) {`)
+      emit(`${assignment}func(out *ssr.Buffer, slotScope string${type ? ', ' + code + ' ' + type : ''}) {`)
       slotDepth++
       statements(branch.consequent.body, bindings)
       slotDepth--
@@ -606,7 +607,7 @@ const component = (name, spec, components, models, imports, resolve, development
       0,
       ...Array.from(table, ([key, name]) => {
         const type = propType(key)
-        return `var ${name} func(string${type ? ', ' + type : ''})`
+        return `var ${name} func(*ssr.Buffer, string${type ? ', ' + type : ''})`
       }),
     )
     return childSlots.provide(table)
@@ -657,14 +658,31 @@ const component = (name, spec, components, models, imports, resolve, development
     if (contract) return { name, contract }
   }
 
-  const child = (node, scope, selected?: string | IntegratedReference, routeParams?) => {
+  const renderChild = (target: string, args: string[], inherited: string, provided: string, ids: string[]) => {
+    const childSetup = components[target].setup
+    const child = resolve(target)
+    schedules ||= child.schedules
+    if (!suspenseDepth && child.needsSuspense) needsSuspense = true
+    if (childSetup?.async) {
+      schedules = true
+      emit('out.Schedule(func(out *ssr.Buffer) {')
+    }
+    const type = childSetup ? childSetup.props?.replace(/^\*/, '&') : target + 'Bindings'
+    const input = type ? `, ${type}{${args.join(', ')}}` : ''
+    emit(`render${target}With(out${input}, ${inherited}, ${provided}, ssr.Scope{${ids.join(', ')}})`)
+    if (childSetup?.async) emit('})')
+  }
+
+  const child = (node, scope, selected?: string | IntegratedReference, routeParams?, layoutSlot = false) => {
     const [ref, props, slots, parent, slotted] = node.arguments
     const reference = selected ?? children.get(ref.name)
     if (!reference || !identifier(parent, '_parent') || (slotted && !(slotDepth && identifier(slotted, '_scopeId')))) {
       throw new Error('Expected a static component')
     }
 
-    const ids = [scopeID && 'Owner: ' + quote(scopeID), slotted && 'Slotted: slotScope'].filter(Boolean)
+    const ids = layoutSlot
+      ? ['Slotted: slotScope']
+      : [scopeID && 'Owner: ' + quote(scopeID), slotted && 'Slotted: slotScope'].filter(Boolean)
     const target = typeof reference === 'string' ? reference : reference.name
     const integrated = typeof reference === 'string' ? undefined : reference.contract
 
@@ -674,7 +692,21 @@ const component = (name, spec, components, models, imports, resolve, development
         emit('switch out.Route.Name {')
         for (const group of viewCases(setup.routes, setup.outlets)) {
           emit(`case ${group.names.map(quote).join(', ')}:`)
-          child(node, scope, group.component, group.params)
+          suspenseDepth++
+          if (group.layout) {
+            const layout = resolve(group.layout)
+            const { args, inherited } = inputs({ type: 'NullLiteral' }, scope, group.layout)
+            const slotProps = layout.contract.dynamicType ?? layout.contract.scoped.get('default')?.type
+            emit(`pageSlot := func(out *ssr.Buffer, slotScope string${slotProps ? ', _ ' + slotProps : ''}) {`)
+            emit('out.SlotContent()')
+            child(node, scope, group.component, group.params, true)
+            emit('}')
+            const provided = layout.contract.provide([['default', 'pageSlot']])
+            renderChild(group.layout, args, inherited, provided, ids)
+          } else {
+            child(node, scope, group.component, group.params)
+          }
+          suspenseDepth--
         }
 
         emit('default: out.WriteString("<!---->")')
@@ -694,6 +726,34 @@ const component = (name, spec, components, models, imports, resolve, development
       const provided = slotTable(slots, scope, slotContract(target, models))
       const fallback = provided === 'nil' ? 'nil' : `${provided}.Get("fallback")`
       return emit(`out.Slot(${fallback}, "", nil)`)
+    }
+
+    if (!integrated && target === 'ErrorBoundary' && setup?.children.get('ErrorBoundary') === target) {
+      const groups = calls(props, '_mergeProps') ? props.arguments : [props]
+      for (const group of groups) {
+        if (group.type === 'NullLiteral' || identifier(group, '_attrs')) continue
+        if (group.type !== 'ObjectExpression' || properties(group).some(([key]) => key !== 'key' && key !== 'ref')) {
+          throw new Error('ErrorBoundary takes slots only')
+        }
+      }
+
+      schedules = true
+      emit('out.Schedule(func(out *ssr.Buffer) {')
+      suspenseDepth++
+      const args = slotTable(
+        slots,
+        scope,
+        {
+          scoped: new Map([['fallback', { type: '*ssr.BoundarySlot' }]]),
+          provide: table => `${table.get('default') ?? 'nil'}, ${table.get('fallback') ?? 'nil'}`,
+        },
+        key => {
+          if (key !== 'default' && key !== 'fallback') throw new Error('Use #default or #fallback with ErrorBoundary')
+        },
+      )
+      suspenseDepth--
+      emit(`out.ErrorBoundary(${args})`)
+      return emit('})')
     }
 
     if (integrated) {
@@ -717,12 +777,8 @@ const component = (name, spec, components, models, imports, resolve, development
 
     const { args, inherited } = inputs(props, scope, target, false, routeParams)
     const childComponent = resolve(target)
-    if (!suspenseDepth && childComponent.needsSuspense) needsSuspense = true
     const provided = slotTable(slots, scope, childComponent.contract)
-    const childSetup = components[target].setup
-    const type = childSetup ? childSetup.props?.replace(/^\*/, '&') : target + 'Bindings'
-    const input = type ? `, ${type}{${args.join(', ')}}` : ''
-    emit(`render${target}With(out${input}, ${inherited}, ${provided}, ssr.Scope{${ids.join(', ')}})`)
+    renderChild(target, args, inherited, provided, ids)
   }
 
   // Compile a finite choice of targets. Every arm goes through prop and
@@ -989,20 +1045,19 @@ const component = (name, spec, components, models, imports, resolve, development
     diagnostic.sourceLoc = location(diagnostic.sourceLoc?.start ?? current?.loc?.start)
     throw error
   }
-  if (setup?.capture) emit('})')
   emit('}')
 
   if (setup) {
     const locals = setup.locals.map(
       ({ binding, code, rhs, statement }) => statement ?? (binding.used ? `${code} := ${rhs}` : `_ = ${rhs}`),
     )
-    if (setup.capture) locals.unshift(`out.Capture(${quote(spec.filename)}, func(${setup.capture} bool) {`)
     lines.splice(bodyStart, 0, ...locals)
   }
 
   lines.splice(
     bodyStart,
     0,
+    schedules ? 'defer out.Finish()' : '',
     `render${name}With(out${pass}, nil, ${contract.provide([])}, ssr.Scope{})`,
     '}',
     '',
@@ -1010,7 +1065,7 @@ const component = (name, spec, components, models, imports, resolve, development
     `func render${name}With(out *ssr.Buffer${input}, attrs ssr.Attrs, slots ${contract.type}, scopeIDs ssr.Scope) {`,
   )
 
-  return { code: lines.join('\n'), contract, needsSuspense, forwarded }
+  return { code: lines.join('\n'), contract, schedules, needsSuspense, forwarded }
 }
 
 const lower = (
@@ -1038,6 +1093,8 @@ const lower = (
   const registry = integrationRegistry(options, nativeModules)
   const imports = new Set<string>()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))
+  models.set('*ssr.BoundarySlot', { error: '*apperror.Error', retry: 'function' })
+  models.set('*apperror.Error', { statusCode: 'int', statusMessage: 'string' })
   const { files, prepared } = prepareScripts(
     components,
     modules,
@@ -1063,14 +1120,22 @@ const lower = (
     const spec = prepared[name]
     compiled.set(name, null)
     const result = diagnose(spec.filename, spec.original ?? spec.source, () =>
-      component(name, spec, prepared, files.get(spec.filename).models, imports, resolve, development),
+      component(
+        name,
+        spec,
+        prepared,
+        files.get(spec.outputFilename ?? spec.filename).models,
+        imports,
+        resolve,
+        development,
+      ),
     )
     compiled.set(name, result)
     return result
   }
 
   for (const [name, spec] of Object.entries(prepared)) {
-    files.get(spec.filename).renders.push(resolve(name).code)
+    files.get(spec.outputFilename ?? spec.filename).renders.push(resolve(name).code)
   }
 
   registry.verify()

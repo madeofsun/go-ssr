@@ -8,19 +8,32 @@ import (
 )
 
 func renderWeeklyNote(out *ssr.Buffer) {
+	defer out.Finish()
 	renderWeeklyNoteWith(out, nil, nil, ssr.Scope{})
 }
 
 func renderWeeklyNoteWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
-	out.Capture("src/components/WeeklyNote.go.vue", func(vFailed bool) {
-		out.WriteString("<p")
-		out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.ClassString("weekly-context")}}, attrs), scopeIDs)
-		out.WriteString(">")
-		if vFailed {
-			out.WriteString("<strong>Weekly performance unavailable</strong>")
-		} else {
-			renderWeeklyContextWith(out, nil, nil, ssr.Scope{})
+	out.WriteString("<p")
+	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.ClassString("weekly-context")}}, attrs), scopeIDs)
+	out.WriteString(">")
+	out.Schedule(func(out *ssr.Buffer) {
+		var slot0 func(*ssr.Buffer, string, *ssr.BoundarySlot)
+		var slot1 func(*ssr.Buffer, string)
+		slot0 = func(out *ssr.Buffer, slotScope string, slot0Props *ssr.BoundarySlot) {
+			out.SlotContent()
+			out.WriteString("<strong")
+			out.WriteString(slotScope)
+			out.WriteString(">Weekly performance unavailable</strong><button type=\"button\"")
+			out.WriteString(slotScope)
+			out.WriteString(">Retry weekly performance</button>")
 		}
-		out.WriteString(" These estimates do not change your holdings. </p>")
+		slot1 = func(out *ssr.Buffer, slotScope string) {
+			out.SlotContent()
+			out.Schedule(func(out *ssr.Buffer) {
+				renderWeeklyContextWith(out, nil, nil, ssr.Scope{Slotted: slotScope})
+			})
+		}
+		out.ErrorBoundary(slot1, slot0)
 	})
+	out.WriteString(" These estimates do not change your holdings. </p>")
 }

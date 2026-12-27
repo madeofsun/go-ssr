@@ -12,6 +12,7 @@ import (
 )
 
 func renderPageParamShelfIndex(out *ssr.Buffer, props *view1.ShelfProps) {
+
 	RenderPageParamShelfIndexWith(out, props, nil, nil, ssr.Scope{})
 }
 
@@ -22,10 +23,10 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 	vNumbering := "plain"
 	vBooks := ssr.Computed(func() []view1.Book { return view1.SharedVisibleBooks(props.Books, vUnreadOnly) })
 	vCounter := view2.UseCounterStore(&out.Pinia)
-	var slot0 func(string)
-	var slot1 func(string)
-	var slot3 func(string)
-	slot0 = func(slotScope string) {
+	var slot0 func(*ssr.Buffer, string)
+	var slot1 func(*ssr.Buffer, string)
+	var slot3 func(*ssr.Buffer, string)
+	slot0 = func(out *ssr.Buffer, slotScope string) {
 		if len(props.Books) > 0 {
 			out.SlotContent()
 			out.WriteString("<h1 data-v-06b30889")
@@ -42,7 +43,7 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 			out.SlotText("<!---->")
 		}
 	}
-	slot1 = func(slotScope string) {
+	slot1 = func(out *ssr.Buffer, slotScope string) {
 		if len(props.Books) > 0 {
 			out.SlotContent()
 			out.WriteString("<details class=\"settings\" data-v-06b30889")
@@ -73,9 +74,9 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 			out.DynamicModel("checkbox", ssr.Scalar(vShowAuthors), "undefined")
 			out.WriteString(" data-v-06b30889")
 			out.WriteString(slotScope)
-			var slot2 func(string)
+			var slot2 func(*ssr.Buffer, string)
 			out.WriteString("> Show authors</label>")
-			slot2 = func(slotScope string) {
+			slot2 = func(out *ssr.Buffer, slotScope string) {
 				out.SlotContent()
 				out.WriteString("<button type=\"button\" data-print-fallback disabled data-v-06b30889")
 				out.WriteString(slotScope)
@@ -131,7 +132,7 @@ func RenderPageParamShelfIndexWith(out *ssr.Buffer, props *view1.ShelfProps, att
 		out.WriteString("</span></section>")
 	}
 	if len(props.Books) > 0 {
-		slot3 = func(slotScope string) {
+		slot3 = func(out *ssr.Buffer, slotScope string) {
 			out.SlotContent()
 			out.WriteString("<button type=\"button\"")
 			out.Attr("aria-pressed", strconv.FormatBool(vUnreadOnly))

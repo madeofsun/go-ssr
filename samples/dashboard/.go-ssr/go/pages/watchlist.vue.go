@@ -9,6 +9,7 @@ import (
 )
 
 func renderPageWatchlist(out *ssr.Buffer) {
+	defer out.Finish()
 	RenderPageWatchlistWith(out, nil, nil, ssr.Scope{})
 }
 

@@ -11,6 +11,7 @@ type ReadingCardBindings struct {
 }
 
 func renderReadingCard(out *ssr.Buffer, ctx ReadingCardBindings) {
+
 	RenderReadingCardWith(out, ctx, nil, nil, ssr.Scope{})
 }
 

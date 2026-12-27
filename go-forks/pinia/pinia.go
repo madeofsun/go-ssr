@@ -66,3 +66,13 @@ func (r *Root) State() map[string]any {
 func (r *Root) Fork() Root {
 	return Root{stores: maps.Clone(r.stores)}
 }
+
+// Merge records the stores used by a completed subtree. Seeded state and
+// stores already used by the parent keep their existing instances.
+func (r *Root) Merge(child Root) {
+	for id, e := range child.stores {
+		if e.used && !r.stores[id].used {
+			r.put(id, e)
+		}
+	}
+}

@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import { onErrorCaptured, ref } from 'vue'
+import ErrorBoundary from '@go-ssr/runtime/ErrorBoundary.go.vue'
 import WeeklyContext from './WeeklyContext.go.vue'
-
-const failed = ref(false)
-onErrorCaptured(() => {
-  failed.value = true
-  return false
-})
 </script>
 
 <template>
   <p class="weekly-context">
-    <strong v-if="failed">Weekly performance unavailable</strong>
-    <WeeklyContext v-else />
+    <ErrorBoundary>
+      <WeeklyContext />
+      <template #fallback="{ retry }">
+        <strong>Weekly performance unavailable</strong>
+        <button type="button" @click="retry">Retry weekly performance</button>
+      </template>
+    </ErrorBoundary>
     These estimates do not change your holdings.
   </p>
 </template>

@@ -1,3 +1,4 @@
+import { resolveHead } from '@go-ssr/runtime/head'
 import { renderToString, type SSRContext } from 'vue/server-renderer'
 import type { Navigation, QuerySnapshot, RenderOptions } from './index.js'
 
@@ -26,6 +27,7 @@ export const renderPage = async (navigation: Navigation, options?: ServerRenderO
 
   return {
     html,
+    head: resolveHead(context.goSSRHead ?? []),
     stores,
     queries,
     teleports: context.teleports ?? {},

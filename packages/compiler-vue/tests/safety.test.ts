@@ -109,40 +109,12 @@ test('className and CSS v-bind are forbidden in both builds', () => {
   }
 })
 
-test('only the local boolean flag may change in onErrorCaptured', () => {
-  const flag = 'const failed = box(false)'
-  const hook = 'capture(() => { failed.value = true; return false })'
-  const source = body => `<script setup lang="ts">
+test('shared components use ErrorBoundary for recovery in both targets', () => {
+  const source = `<script setup lang="ts">
 import { ref as box, onErrorCaptured as capture } from 'vue'
-${body}
+const failed = box(false)
+capture(() => { failed.value = true; return false })
 </script><template><strong v-if="failed">Unavailable</strong><slot v-else/></template>`
-  const vite = vueGoBoundaries()
-  vite.configResolved({ root: '/app', build: {} })
-  const transform = body => vite.transform(source(body), '/app/Page.go.vue')
-  const generate = body =>
-    compile({
-      packageName: 'demo',
-      components: {
-        Page: { filename: 'Page.go.vue', source: source(body) },
-      },
-    })
-  const valid = flag + '\n' + hook
 
-  assert.match(transform(valid).code, /capture\(__vueGoSetupCapture\("Page.go.vue", failed,/)
-  assert.match(generate(valid), /out.Capture\("Page.go.vue", func\(vFailed bool\)/)
-
-  for (const [body, message] of [
-    [valid.replace('failed.value', 'props.failed.value'), /Expected onErrorCaptured/],
-    [valid.replace('true', 'false'), /Expected onErrorCaptured/],
-    [valid.replace('return false', 'return true'), /Expected onErrorCaptured/],
-    [valid.replace('return false', 'write(); return false'), /Expected onErrorCaptured/],
-    [valid.replace('() =>', 'async () =>'), /Expected onErrorCaptured/],
-    [valid.replace('box(false)', 'box(true)'), /Declare the capture flag/],
-    [valid + '\n' + hook, /one onErrorCaptured/],
-    [valid + '\nconst data = await load()', /own async setup/],
-    [valid + '\nfailed.value = true', /read-only/],
-  ]) {
-    assert.throws(() => generate(body), message)
-    assert.throws(() => transform(body), message)
-  }
+  checkBoth('Page.go.vue', source, error => assert.match(error.reason, /ErrorBoundary/))
 })

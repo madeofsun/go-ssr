@@ -1,14 +1,15 @@
 import {
   type App,
   type InjectionKey,
-  type Ref,
   getCurrentInstance,
   inject,
   provide,
+  shallowRef,
   onErrorCaptured,
   onScopeDispose,
 } from 'vue'
 import { Routine } from './async.js'
+import { publicError, type PublicError } from './errors.js'
 
 type Frame = {
   path: string
@@ -48,21 +49,32 @@ const setupFrame = (component: string) => {
   return frame
 }
 
-// Wrap the actual Vue onErrorCaptured callback. A server-side failure
-// selects the same fallback before the first render, without a new request.
-export const captureSetup = (component: string, failed: Ref<boolean>, handle: () => false) => {
-  const frame = setupFrame(component)
-  const key = frame.path + ':!failed'
-  if (frame.values[key] === true) {
-    delete frame.values[key]
-    failed.value = true
+export const useErrorBoundary = () => {
+  const frame = setupFrame('ErrorBoundary')
+  const key = frame.path + ':!error'
+  const error = shallowRef(frame.values[key] as PublicError | undefined)
+  delete frame.values[key]
+
+  onErrorCaptured((cause: unknown) => {
+    if (cause === disposed) return false
+    if (error.value) return
+
+    frame.next = 0
+    error.value = publicError(cause)
+    return false
+  })
+
+  const retry = () => {
+    if (!error.value) return
+    const prefix = frame.path + '/'
+    for (const key of Object.keys(frame.values)) {
+      if (key.startsWith(prefix)) delete frame.values[key]
+    }
+    frame.next = 0
+    error.value = undefined
   }
 
-  return (error: unknown) => {
-    if (error === disposed) return false
-    // Let the next ancestor handle an error in the fallback itself.
-    if (!failed.value) return handle()
-  }
+  return { error, retry }
 }
 
 export const useSetup = (component: string) => {

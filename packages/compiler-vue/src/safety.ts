@@ -43,62 +43,12 @@ export const watchParts = call => {
   return { source, callback, write }
 }
 
-// A boundary gets one private flag, declared immediately before the hook.
-// The server can then evaluate the fallback with the flag already set,
-// just as the browser does when it receives a failed hydration frame.
-const captureParts = (call, previous, apis) => {
-  const callback = call.arguments[0]
-  const body = callback?.body?.body
-  const write = body?.[0]?.expression
-  const left = write?.left
-  if (
-    call.arguments.length !== 1 ||
-    callback?.type !== 'ArrowFunctionExpression' ||
-    callback.async ||
-    callback.params.length ||
-    body?.length !== 2 ||
-    write?.type !== 'AssignmentExpression' ||
-    write.operator !== '=' ||
-    left.type !== 'MemberExpression' ||
-    left.computed ||
-    left.property.name !== 'value' ||
-    left.object.type !== 'Identifier' ||
-    write.right.type !== 'BooleanLiteral' ||
-    !write.right.value ||
-    body[1].type !== 'ReturnStatement' ||
-    body[1].argument?.value !== false
-  ) {
-    throw failure(call, 'Expected onErrorCaptured(() => { failed.value = true; return false })')
-  }
-
-  const decl = previous?.declarations?.[0]
-  const init = decl?.init
-  if (
-    previous?.kind !== 'const' ||
-    previous.declarations.length !== 1 ||
-    decl.id.name !== left.object.name ||
-    init?.type !== 'CallExpression' ||
-    apis.get(init.callee.name) !== 'ref' ||
-    init.arguments.length !== 1 ||
-    init.arguments[0].value !== false
-  ) {
-    throw failure(
-      write,
-      'Declare the capture flag with const ' + left.object.name + ' = ref(false) immediately before the hook',
-    )
-  }
-
-  return { call, callback, write, name: left.object.name }
-}
-
 export const setupEffects = statements => {
   const apis = new Map()
   const empty = new Set()
   const initializers = new Set()
-  let capture
-  let awaited
 
-  for (const [i, stmt] of statements.entries()) {
+  for (const stmt of statements) {
     if (stmt.type === 'ImportDeclaration' && stmt.source.value === 'vue' && stmt.importKind !== 'type') {
       for (const spec of stmt.specifiers) {
         if (spec.importKind !== 'type') apis.set(spec.local.name, spec.imported?.name)
@@ -107,7 +57,6 @@ export const setupEffects = statements => {
 
     if (stmt.type === 'VariableDeclaration' && stmt.kind === 'const' && stmt.declarations.length === 1) {
       const { id, init } = stmt.declarations[0]
-      if (init?.type === 'AwaitExpression') awaited = init
       if (
         id.type === 'Identifier' &&
         init?.type === 'CallExpression' &&
@@ -121,10 +70,11 @@ export const setupEffects = statements => {
 
     const call = stmt.expression
     if (call?.type === 'CallExpression' && apis.get(call.callee.name) === 'onErrorCaptured') {
-      if (capture) throw failure(call, 'Use one onErrorCaptured boundary per component')
-      capture = captureParts(call, statements[i - 1], apis)
-      initializers.add(capture.write)
-      continue
+      throw failure(
+        call,
+        'Use <ErrorBoundary> for local recovery in shared components.',
+        'Move the affected subtree into the default slot and render recovery UI in #fallback.',
+      )
     }
     if (call?.type !== 'CallExpression' || apis.get(call.callee.name) !== 'watch') continue
     const { write } = watchParts(call)
@@ -134,8 +84,5 @@ export const setupEffects = statements => {
     initializers.add(write)
   }
 
-  if (capture && awaited) {
-    throw failure(awaited, 'A component cannot catch its own async setup. Move the await into a child component.')
-  }
-  return { initializers, capture }
+  return initializers
 }

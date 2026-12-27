@@ -51,16 +51,17 @@ func (v ComparisonProps) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(v))
 }
 
-type _spread19 struct {
+type _spread21 struct {
 	Amount string
 	Down   bool
 }
 
 func renderComparison(out *ssr.Buffer, props *ComparisonProps) {
+	defer out.Finish()
 	renderComparisonWith(out, props, nil, nil, ssr.Scope{})
 }
 
-func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Attrs, slots ssr.NamedSlots[*_spread19], scopeIDs ssr.Scope) {
+func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Attrs, slots ssr.NamedSlots[*_spread21], scopeIDs ssr.Scope) {
 	vNote := ssr.Computed(func() bool { return props.Weekly })
 	vChange := 5
 	vFactor := ssr.Computed(func() float64 { return (ssr.Number(float64(vChange)) / float64(100)) })
@@ -104,9 +105,9 @@ func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Att
 	for i0 := range props.Items {
 		out.WriteString("<article")
 		out.Attr("aria-label", props.Items[i0].Symbol)
-		var slot0 func(string)
+		var slot0 func(*ssr.Buffer, string)
 		out.WriteString(">")
-		slot0 = func(slotScope string) {
+		slot0 = func(out *ssr.Buffer, slotScope string) {
 			out.SlotContent()
 			out.WriteString("<i")
 			out.WriteString(slotScope)
@@ -122,7 +123,7 @@ func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Att
 		out.WriteString(" → $")
 		out.Fixed(float64(ssr.Number(props.Items[i0].Price)*(ssr.Number(float64(1))+vFactor())), float64(2))
 		out.WriteString("</span>")
-		out.Slot(ssr.BindSlot(slots[props.Items[i0].Symbol], &_spread19{Amount: vImpact(&props.Items[i0]), Down: (vChange < 0)}), "", nil)
+		out.Slot(ssr.BindSlot(slots[props.Items[i0].Symbol], &_spread21{Amount: vImpact(&props.Items[i0]), Down: (vChange < 0)}), "", nil)
 		out.WriteString("</div><button type=\"button\"")
 		out.Attr("aria-label", ("Remove " + props.Items[i0].Symbol))
 		out.WriteString("><i class=\"ico close\"></i></button></article>")

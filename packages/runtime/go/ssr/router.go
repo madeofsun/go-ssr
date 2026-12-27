@@ -25,7 +25,7 @@ func (b *Buffer) RouterLink(name string, params router.Params, slots Slots, scop
 	b.RootAttrs(nil, scope)
 	b.WriteByte('>')
 	if content := slots.Get("default"); content != nil {
-		content("")
+		content(b, "")
 	}
 
 	b.WriteString("</a>")

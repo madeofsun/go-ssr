@@ -8,6 +8,7 @@ import (
 )
 
 func renderScenarioNote(out *ssr.Buffer) {
+
 	renderScenarioNoteWith(out, nil, nil, ssr.Scope{})
 }
 

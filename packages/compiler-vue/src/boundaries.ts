@@ -1,5 +1,7 @@
+import { headModule } from './head.js'
 import {
   asyncModule,
+  errorModule,
   checkSharedOperation,
   dataModule,
   diagnose,
@@ -26,6 +28,7 @@ import { setupEffects } from './safety.js'
 
 export { clientOnly }
 
+export const errorBoundary = '@go-ssr/runtime/ErrorBoundary.go.vue'
 export const routerModule = '@go-ssr/runtime/router'
 export const nativeModules = [
   'vue',
@@ -37,7 +40,11 @@ export const nativeModules = [
   dataModule,
   asyncModule,
   routerModule,
+  headModule,
+  errorModule,
   clientOnly,
+  errorBoundary,
+  '@go-ssr/runtime/setup',
   '@go-ssr/platform-vue',
 ]
 
@@ -411,7 +418,7 @@ const inspectSource = (filename, source, requiredExtension, graph, integrations)
       })
       projection = projected
       graph?.inspect(filename, source, program, projected)
-      if (setup) initializers = setupEffects(program.body.filter(stmt => !projected.browser.has(stmt))).initializers
+      if (setup) initializers = setupEffects(program.body.filter(stmt => !projected.browser.has(stmt)))
 
       for (const stmt of program.body) {
         try {

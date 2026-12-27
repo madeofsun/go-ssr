@@ -170,3 +170,85 @@ func TestRequestCacheReusesSettledReadsWithZeroStaleTime(t *testing.T) {
 		}
 	}
 }
+
+func TestScopesShareReadsAndPublishOnlyCommittedValues(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewRequestCache()
+		failed, successful := cache.Scope(), cache.Scope()
+		release := make(chan struct{})
+		calls := 0
+		shared := Options[string]{Key: []string{"shared"}, Query: func(context.Context, *data.Client) (string, error) {
+			calls++
+			<-release
+			return "visible", nil
+		}}
+		states := make(chan *State[string], 2)
+		for _, scope := range []*Cache{failed, successful} {
+			go func() {
+				state, err := Ensure(scope, shared).Refresh(t.Context(), nil)
+				if err != nil {
+					t.Error(err)
+				}
+				states <- state
+			}()
+			synctest.Wait()
+		}
+		close(release)
+
+		Ensure(failed, Options[string]{Key: []string{"discarded"}}).Seed("private")
+		for range 2 {
+			if state := <-states; state == nil || state.Data != "visible" {
+				t.Fatal(state)
+			}
+		}
+		if calls != 1 || len(cache.Snapshot()) != 0 {
+			t.Fatal(calls, cache.Snapshot())
+		}
+
+		successful.Commit()
+		if items := cache.Snapshot(); len(items) != 1 || items[0].Data != "visible" {
+			t.Fatal(items)
+		}
+	})
+}
+
+func TestScopedReadRetriesWhenTheLoadingSiblingIsCancelled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewRequestCache()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		calls := 0
+		options := Options[string]{Key: []string{"shared"}, Query: func(ctx context.Context, _ *data.Client) (string, error) {
+			calls++
+			if calls == 1 {
+				<-ctx.Done()
+				return "", ctx.Err()
+			}
+			return "ready", nil
+		}}
+
+		rejected := cache.Scope()
+		go func() {
+			if _, err := Ensure(rejected, options).Refresh(ctx, nil); !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
+		}()
+		synctest.Wait()
+
+		live := cache.Scope()
+		go func() {
+			state, err := Ensure(live, options).Refresh(t.Context(), nil)
+			if err != nil || state.Data != "ready" {
+				t.Error(state, err)
+			}
+			live.Commit()
+		}()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+
+		if items := cache.Snapshot(); calls != 2 || len(items) != 1 || items[0].Data != "ready" {
+			t.Fatal(calls, items)
+		}
+	})
+}

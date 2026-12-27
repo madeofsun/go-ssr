@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // StringLen counts UTF-16 code units for a valid UTF-8 string.
@@ -21,18 +22,10 @@ func StringLen(s string) int {
 // Some preserves explicit zero values when constructing optional fields.
 func Some[T any](v T) *T { return &v }
 
-// Computed caches the first read, including zero and nil results. Each
-// component render owns its getter and runs sequentially.
+// Computed caches the first read, including zero and nil results.
+// Parallel slot renders can read a computed binding from the same owner.
 func Computed[T any](calculate func() T) func() T {
-	var value T
-	ready := false
-	return func() T {
-		if !ready {
-			value = calculate()
-			ready = true
-		}
-		return value
-	}
+	return sync.OnceValue(calculate)
 }
 
 func Equal[T formScalar](a, b *T) bool {

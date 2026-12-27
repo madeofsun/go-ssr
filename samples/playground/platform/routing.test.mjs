@@ -81,6 +81,33 @@ test('Vue Router discovers Go pages and derives page paths, types and native out
   assert.doesNotMatch(readFileSync(types, 'utf8'), /'\/catalog\/info\/details'/)
 })
 
+test('pathless groups organize pages without adding URL segments or rendered outlet depths', async t => {
+  const { root, page } = project(t)
+  page(
+    'shelf.go.vue',
+    `<script setup lang="ts">import { RouterView } from 'vue-router'</script>
+    <template><section><RouterView /></section></template>`,
+  )
+  page('shelf/(books)/index.go.vue')
+  page('shelf/(books)/(detail)/[id].go.vue')
+
+  const pages = await scanPages({ root })
+  const book = pages.routes.find(route => route.file.endsWith('/[id].go.vue'))
+  const index = pages.routes.find(route => route.file.endsWith('/index.go.vue'))
+  const shelf = pages.routes.find(route => route.file === 'src/pages/shelf.go.vue')
+  assert.deepEqual(book.segments, ['shelf', ':id'])
+  assert.deepEqual(index.segments, ['shelf'])
+  assert.deepEqual(book.ancestors, [shelf.name])
+  assert.deepEqual(index.ancestors, book.ancestors)
+
+  const files = compileFiles({ packageName: 'vueApp', importPath: 'example/.go-ssr/go', pages })
+  assert.ok(files.has('pages/shelf/group_books/group_detail/param_id.vue.go'))
+  assert.match(files.get('pages/shelf.vue.go'), /RenderPageShelfGroupBooksGroupDetailParamIdWith/)
+
+  page('shelf/(duplicates)/[item].go.vue')
+  await assert.rejects(scanPages({ root }), /Ambiguous route paths/)
+})
+
 test('unsupported page conventions fail before emitting Go routes', async t => {
   for (const [filename, source, error] of [
     ['item-[id].go.vue', undefined, /Unsupported page segment/],
@@ -273,6 +300,16 @@ test('page metadata accepts static values and checks layouts during discovery', 
   page('../layouts/library.go.vue', '<template><main><slot /></main></template>')
   const pages = await scanPages({ root })
   assert.deepEqual(pages.routes[0].meta, { layout: 'library', access: { roles: ['reader'], public: false }, order: -1 })
+
+  writeMeta("{ layout: false, key: 'path', keepAlive: true }")
+  const [unwrapped] = (await scanPages({ root })).routes
+  assert.deepEqual(unwrapped.meta, { layout: false, key: 'path', keepAlive: true })
+  assert.equal(unwrapped.layout, undefined)
+
+  writeMeta("{ key: 'id' }")
+  await assert.rejects(scanPages({ root }), /Use false, "path" or "fullPath"/)
+  writeMeta("{ keepAlive: 'true' }")
+  await assert.rejects(scanPages({ root }), /Use a boolean for page keepAlive/)
 
   for (const invalid of ['location.hash', '() => true', 'undefined', 'Infinity', '[,]', '{ ...extra }']) {
     writeMeta(`{ access: ${invalid} }`)

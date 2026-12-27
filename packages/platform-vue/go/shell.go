@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -117,6 +119,25 @@ func (s *shell) write(p *Page, pluginState map[string]json.RawMessage) error {
 
 	p.w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	p.w.WriteHeader(p.Status)
-	fmt.Fprint(p.w, s.head, p.State.script, stores, queries, setup, plugins, s.mount, p.Out.String(), destinations.String(), s.tail)
+	fmt.Fprint(p.w, s.withHead(p), p.State.script, stores, queries, setup, plugins, s.mount, p.Out.String(), destinations.String(), s.tail)
 	return nil
+}
+
+var titleTag = regexp.MustCompile(`(?is)<title(?:\s[^>]*)?>(.*?)</title\s*>`)
+
+func (s *shell) withHead(p *Page) string {
+	title, tags := p.Out.HeadHTML()
+	if title == nil && tags == "" {
+		return s.head
+	}
+	head := s.head
+	if title != nil {
+		original := ""
+		if match := titleTag.FindStringSubmatch(head); match != nil {
+			original = html.UnescapeString(match[1])
+			head = titleTag.ReplaceAllString(head, "")
+		}
+		tags = `<title data-go-ssr-default="` + html.EscapeString(original) + `">` + html.EscapeString(*title) + `</title>` + tags
+	}
+	return strings.Replace(head, "</head>", tags+"</head>", 1)
 }

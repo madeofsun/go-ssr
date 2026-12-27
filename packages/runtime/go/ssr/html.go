@@ -2,6 +2,7 @@
 package ssr
 
 import (
+	"context"
 	"strings"
 	"unicode"
 
@@ -18,18 +19,19 @@ const (
 
 // Buffer belongs to one render. WriteString takes template literals and trusted v-html.
 type Buffer struct {
+	head []headPart
 	strings.Builder
 	Pinia   pinia.Root
 	queries *colada.Cache
 	Route   *router.Route
 	slotState
-	redirect *strings.Builder
-	targets  map[string][]string
-	request  *setupState
+	redirect    *strings.Builder
+	targets     []teleportPart
+	batch       *renderBatch
+	activeBatch context.Context
+	request     *setupState
 }
 
-// Keep the identity of the buffer when changing destinations. A parent slot
-// callback may still hold the original pointer.
 func (b *Buffer) output() *strings.Builder {
 	if b.redirect != nil {
 		return b.redirect
@@ -41,42 +43,62 @@ func (b *Buffer) WriteString(s string) (int, error) { return b.output().WriteStr
 func (b *Buffer) WriteByte(c byte) error            { return b.output().WriteByte(c) }
 func (b *Buffer) Write(p []byte) (int, error)       { return b.output().Write(p) }
 
+type teleportPart struct {
+	target string
+	html   string
+	child  *Buffer
+}
+
 // Teleport reserves a position before rendering nested children at the same target.
 func (b *Buffer) Teleport(target string, disabled bool, render func()) {
 	b.slotMarker("<!--teleport start-->")
-	if b.targets == nil {
-		b.targets = make(map[string][]string)
-	}
-
-	index := len(b.targets[target])
-	b.targets[target] = append(b.targets[target], "")
+	index := len(b.targets)
+	b.targets = append(b.targets, teleportPart{target: target})
 	var part strings.Builder
 	part.WriteString("<!--teleport start anchor-->")
 	if disabled {
 		render()
 	} else {
-		// Target content must not satisfy the source slot's fallback
-		// check. Only the two comment markers remain at the source.
-		previous, state := b.redirect, b.slotState
-		b.redirect, b.slotState = &part, slotState{}
-		render()
-		b.redirect, b.slotState = previous, state
+		// Target content must not satisfy the source slot's fallback.
+		b.renderRegion(&part, slotState{}, render)
 	}
 
 	part.WriteString("<!--teleport anchor-->")
-	b.targets[target][index] = part.String()
+	b.targets[index].html = part.String()
 	b.slotMarker("<!--teleport end-->")
 }
 
 // Teleports returns rendered fragments keyed by selector. Only the host
 // application knows which selectors have real containers in its HTML shell.
 func (b *Buffer) Teleports() map[string]string {
-	if b.targets == nil {
+	if len(b.targets) == 0 {
 		return nil
 	}
-	result := make(map[string]string, len(b.targets))
-	for target, parts := range b.targets {
-		result[target] = strings.Join(parts, "")
+
+	builders := make(map[string]*strings.Builder)
+	var collect func([]teleportPart)
+	collect = func(parts []teleportPart) {
+		for _, part := range parts {
+			if part.child != nil {
+				collect(part.child.targets)
+				continue
+			}
+			target := builders[part.target]
+			if target == nil {
+				target = new(strings.Builder)
+				builders[part.target] = target
+			}
+			target.WriteString(part.html)
+		}
+	}
+	collect(b.targets)
+
+	if len(builders) == 0 {
+		return nil
+	}
+	result := make(map[string]string, len(builders))
+	for target, html := range builders {
+		result[target] = html.String()
 	}
 	return result
 }

@@ -12,7 +12,7 @@ test('Go SSR, Vue HMR and recovery in a clean playground', { timeout: 90000 }, a
 
   assert.equal(redirect.status, 302, await redirect.text())
   assert.equal(redirect.headers.get('location'), '/reading')
-  assert.equal((await get('reading/progress?requireGoal=1')).status, 403)
+  assert.equal((await get('reading/progress?requireGoal=1')).status, 404)
   assert.equal((await get('reading/not/a/page')).status, 404)
 
   const html = await (await get('reading')).text()

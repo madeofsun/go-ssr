@@ -1,3 +1,4 @@
+import { applicationError } from './app-error.js'
 import { goPackages } from './go-imports.js'
 import { condition, contextAccess, errorCode, expression, isAsyncRoutineMethod } from './expressions.js'
 import { branch } from './flow.js'
@@ -594,8 +595,11 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
         exits = true
       } else if (stmt.type === 'ThrowStatement') {
         const value = stmt.argument
+        const explicit = applicationError(value, scope, env)
         const caught = errorCode(value, scope, env.models, env.imports)
-        if (caught) {
+        if (explicit) {
+          lines.push(() => fail(inner, `routine.Check(ctx, ${explicit})`))
+        } else if (caught) {
           lines.push(() => fail(inner, `routine.Check(ctx, ${caught})`))
         } else {
           requireNode(

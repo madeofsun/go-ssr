@@ -11,6 +11,7 @@ import (
 )
 
 func renderWeeklyContext(out *ssr.Buffer) {
+
 	renderWeeklyContextWith(out, nil, nil, ssr.Scope{})
 }
 

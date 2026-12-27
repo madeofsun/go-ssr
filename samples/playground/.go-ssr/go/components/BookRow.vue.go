@@ -49,6 +49,7 @@ func (v BookRowProps) MarshalJSON() ([]byte, error) {
 }
 
 func renderBookRow(out *ssr.Buffer, props *BookRowProps) {
+
 	RenderBookRowWith(out, props, nil, nil, ssr.Scope{})
 }
 
@@ -63,9 +64,9 @@ func RenderBookRowWith(out *ssr.Buffer, props *BookRowProps, attrs ssr.Attrs, sl
 	} else {
 		out.WriteString("<!---->")
 	}
-	var slot0 func(string)
+	var slot0 func(*ssr.Buffer, string)
 	out.WriteString("<strong data-v-d768a1ec>")
-	slot0 = func(slotScope string) {
+	slot0 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.Text(props.Book.Title)
 	}

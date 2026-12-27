@@ -337,5 +337,4 @@ _ = ${code}`,
     env.scope.set(name, { ref: binding })
     env.members.set(name, binding)
   }
-  if (suspense) env.async = true
 }

@@ -62,10 +62,12 @@ export const generate = async (
   const resolved = await resolveProject(project)
   const { root, importPath, runtimeModule, modules = [], components, templates } = resolved
   const plugins = discoverPlugins(resolved)
+  const errorPage = existsSync(new URL('src/Error.go.vue', root))
+  if (errorPage && components?.Error) throw new Error('Error is reserved for src/Error.go.vue')
   for (const target of ['client', 'server']) {
     const registry = `.go-ssr/templates/registrations.${target}.ts`
     if (templates.has(registry)) throw new Error(`Reserved template: ${registry}`)
-    templates.set(registry, vueRegistrations(plugins, resolved, target === 'server'))
+    templates.set(registry, vueRegistrations(plugins, resolved, errorPage, target === 'server'))
   }
   writeProjectTemplates(resolved, { check })
 
@@ -95,14 +97,18 @@ export const generate = async (
       readComponent: read,
       modules: Object.fromEntries(shared.map(file => [file, read(file)])),
       components: Object.fromEntries(
-        Object.entries({ App: 'src/App.go.vue', ...components }).map(([name, filename]) => [
+        Object.entries({
+          App: 'src/App.go.vue',
+          ...components,
+          ...(errorPage ? { Error: 'src/Error.go.vue' } : {}),
+        }).map(([name, filename]) => [
           name,
-          { filename, source: read(filename), exported: name === 'App' },
+          { filename, source: read(filename), exported: name === 'App' || (errorPage && name === 'Error') },
         ]),
       ),
     })
     if (files.has('plugins.go')) throw new Error('Reserved generated filename: plugins.go')
-    files.set('plugins.go', nativeRegistrations(resolved, plugins))
+    files.set('plugins.go', nativeRegistrations(resolved, plugins, errorPage))
     writeGenerated(output ?? new URL(outputDir + '/', root), files, { check })
   })
   return resolved

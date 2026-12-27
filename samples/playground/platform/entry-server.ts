@@ -36,7 +36,7 @@ export const publicState = ({ books = [] }: { books?: readonly BookInput[] }): R
 export const navigate = async (url: string, signal?: AbortSignal) => {
   decodeURIComponent(url.split('?')[0]!)
   const navigation = await app.navigate(url, { signal })
-  if (navigation.failure) return { status: 403 } as const
+  if (navigation.failure) return { status: 404 } as const
   const route = navigation.router.currentRoute.value
   if (!route.matched.length) return { status: 404 } as const
   if (route.redirectedFrom) return { status: 302, location: route.fullPath } as const

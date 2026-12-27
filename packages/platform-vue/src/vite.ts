@@ -12,6 +12,7 @@ import {
 } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import VueRouter from 'vue-router/vite'
+import { babelParse, MagicString, parse } from 'vue/compiler-sfc'
 import { vueGoBoundaries, vueGoDev, type CompilerIntegration } from '@go-ssr/compiler-vue'
 import { routing } from '@go-ssr/compiler-vue/routing'
 import { licenseNotices } from './notices.js'
@@ -68,6 +69,57 @@ const devStyles = async (client: DevEnvironment, entry: string) => {
   return links
 }
 
+const viewModule = 'virtual:go-ssr/router-view'
+
+const pageViews = (root: URL, layouts: () => ReadonlyMap<string, string>): Plugin => ({
+  name: 'go-ssr-page-views',
+  enforce: 'pre',
+  resolveId(id) {
+    if (id === viewModule) return '\0' + id
+  },
+  load(id) {
+    if (id !== '\0' + viewModule) return
+    const imports = [...layouts()].map(([name, file], index) => {
+      const source = normalizePath(resolve(realpathSync(root), file))
+      return { declaration: `import layout${index} from ${JSON.stringify(source)}`, name, index }
+    })
+    const registry = imports.map(({ name, index }) => `${JSON.stringify(name)}: layout${index}`).join(', ')
+    return `import { createPageView } from '@go-ssr/platform-vue'
+${imports.map(({ declaration }) => declaration).join('\n')}
+export const RouterView = createPageView({ ${registry} }, import.meta.env.SSR)`
+  },
+  transform(code, id) {
+    if (!id.endsWith('.go.vue') || !code.includes('RouterView')) return
+    const setup = parse(code, { filename: id }).descriptor.scriptSetup
+    if (!setup) return
+    const { program } = babelParse(setup.content, { sourceType: 'module', plugins: ['typescript'] })
+    const output = new MagicString(code)
+    const offset = setup.loc.start.offset
+    for (const node of program.body) {
+      if (node.type !== 'ImportDeclaration' || node.source.value !== 'vue-router' || node.importKind === 'type')
+        continue
+      const view = node.specifiers.find(
+        spec =>
+          spec.type === 'ImportSpecifier' &&
+          spec.importKind !== 'type' &&
+          spec.imported.type === 'Identifier' &&
+          spec.imported.name === 'RouterView',
+      )
+      if (!view) continue
+      const other = node.specifiers
+        .filter(spec => spec !== view)
+        .map(spec => setup.content.slice(spec.start!, spec.end!))
+      const original = other.length ? `import { ${other.join(', ')} } from 'vue-router'\n` : ''
+      output.overwrite(
+        offset + node.start!,
+        offset + node.end!,
+        `${original}import { RouterView as ${view.local.name} } from ${JSON.stringify(viewModule)}`,
+      )
+    }
+    if (output.hasChanged()) return { code: output.toString(), map: output.generateMap({ hires: true }) }
+  },
+})
+
 export const vueGo = ({
   root,
   resources,
@@ -82,6 +134,7 @@ export const vueGo = ({
   clientEntry = `/${platformDir}/entry-client.ts`,
 }: Options): UserConfig => {
   const boundaries = vueGoBoundaries({ root, integrations })
+  const layouts = new Map<string, string>()
   for (const [name, file] of resources?.plugins ?? []) {
     if (name.endsWith('.go.ts')) boundaries.api.registerPlugin(file)
   }
@@ -92,7 +145,20 @@ export const vueGo = ({
     plugins: [
       // Capture original sources for scoped CSS before the router injects props.
       boundaries,
-      VueRouter(routing(root, boundaries.api.registerPages, resources)),
+      pageViews(root, () => layouts),
+      VueRouter(
+        routing(
+          root,
+          pages => {
+            boundaries.api.registerPages(pages)
+            layouts.clear()
+            for (const { meta } of pages.routes) {
+              if (typeof meta?.layout === 'string') layouts.set(meta.layout, pages.layouts.get(meta.layout)!)
+            }
+          },
+          resources,
+        ),
+      ),
       vue({
         features: { componentIdGenerator: boundaries.api.componentIdGenerator },
         template: { compilerOptions: { comments: false } },

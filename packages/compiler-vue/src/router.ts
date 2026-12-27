@@ -10,6 +10,7 @@ export const routerPackage = goPackages.router
 
 export type ComponentSource = {
   filename: string
+  outputFilename?: string
   source: string
   exported?: boolean
   bindings?: Record<string, string>
@@ -38,6 +39,7 @@ type Metadata = { [name: string]: MetadataValue }
 
 type Route = {
   meta?: Metadata
+  layout?: string
   name: string
   pattern: string
   file: string
@@ -50,12 +52,13 @@ type RankedRoute = Route & {
   ancestors: string[]
   keys: RouteParam[]
   index: boolean
+  indexChildren: string[]
   parentKeys: number
   middleware?: string[]
 }
 
 export type Pages = {
-  layouts: string[]
+  layouts: ReadonlyMap<string, string>
   modules: Record<string, string>
   components: Record<string, ComponentSource>
   routes: RankedRoute[]
@@ -193,13 +196,28 @@ const rank = (routes: Route[], tree): RankedRoute[] => {
       throw new Error(`Ambiguous route paths in ${previous.file} and ${route.file} (${route.pattern})`)
     }
 
+    const parent = m.parent
+    const index = parent?.record.path === m.record.path
+    // A componentless parent may share its URL with another group.
+    const indexChildren: string[] = []
+    if (index && !parent.record.name) {
+      const descendants = [...parent.children]
+      for (const child of descendants) {
+        if (child.record.name && child.record.path !== parent.record.path) {
+          indexChildren.push(String(child.record.name))
+        }
+        descendants.push(...child.children)
+      }
+    }
+
     const result = {
       ...route,
       ancestors,
       pattern,
       keys: m.keys,
-      index: m.parent?.record.path === m.record.path,
-      parentKeys: m.parent?.keys.length ?? 0,
+      index: index && !!parent?.record.name,
+      indexChildren,
+      parentKeys: parent?.keys.length ?? 0,
     }
     patterns.set(pattern, result)
     return result
@@ -208,6 +226,9 @@ const rank = (routes: Route[], tree): RankedRoute[] => {
 
 // Keep output paths legal in Go and distinguish each Vue file convention.
 export const pagePart = (part: string) => {
+  const group = /^\(([a-zA-Z0-9][a-zA-Z0-9_-]*)\)$/.exec(part)
+  if (group) return 'group_' + group[1]
+
   const match = /^(?:\[(\.\.\.)?([a-zA-Z][a-zA-Z0-9]*)\]|\[\[(\.\.\.)?([a-zA-Z][a-zA-Z0-9]*)\]\])(\+)?$/.exec(part)
   if (!match) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(part)) throw new Error(`Unsupported page segment ${part}`)
@@ -286,6 +307,13 @@ const pageMacro = (filename, setup, modules, blocks) => {
   const imports = new Map()
   const special = new Map()
   const meta = config.has('meta') ? pageMetadata(config.get('meta'), special) : undefined
+  if (meta?.key !== undefined && meta.key !== false && meta.key !== 'path' && meta.key !== 'fullPath') {
+    throw failure(config.get('meta'), 'Use false, "path" or "fullPath" for a page key')
+  }
+  if (meta?.keepAlive !== undefined && typeof meta.keepAlive !== 'boolean') {
+    throw failure(config.get('meta'), 'Use a boolean for page keepAlive')
+  }
+
   const list = special.get('middleware')
   if (list) {
     if (list.type !== 'ArrayExpression') throw failure(list, 'Use a static middleware array')
@@ -366,10 +394,22 @@ type RouteNode = {
   children: RouteNode[]
 }
 
+const componentPart = (part: string) =>
+  part.replace(/(^|[-_]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())
+
 export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resources?: RouteResources): Pages => {
   const modules = scanMiddleware(root, resources?.middleware)
-  const layouts = discover(root, 'layouts', '.go.vue', resources?.layouts)
-  const layoutNames = new Set([...layouts.keys()].map(file => path.basename(file, '.go.vue')))
+  const layouts = new Map<string, string>()
+  const layoutComponents = new Map<string, string>()
+  for (const [file, source] of discover(root, 'layouts', '.go.vue', resources?.layouts)) {
+    const name = path.basename(file, '.go.vue')
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(name)) throw new Error(`Invalid layout filename ${file}`)
+    const component = 'Layout' + componentPart(name)
+    const previous = layoutComponents.get(component)
+    if (previous) throw new Error(`Conflicting layout names ${previous} and ${file}`)
+    layoutComponents.set(component, file)
+    layouts.set(name, source)
+  }
   const registeredPages = new Map<string, string>()
   for (const [name, source] of resources?.pages ?? []) {
     if (registeredPages.has(source)) throw new Error(`Page source registered twice: ${source}`)
@@ -414,24 +454,29 @@ export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resour
         }
       }
 
-      const component =
-        'Page' +
-        parts
-          .map(part => pagePart(part).replace(/(^|[-_]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase()))
-          .join('')
+      const component = 'Page' + parts.map(part => componentPart(pagePart(part))).join('')
       if (components[component]) {
         throw new Error(`Conflicting page component name with ${components[component].filename}`)
       }
       const macro = pageMacro(filename, descriptor.scriptSetup, modules, blocks)
-      const layout = macro?.meta?.layout
-      if (layout !== undefined && layout !== false && (typeof layout !== 'string' || !layoutNames.has(layout))) {
-        throw new Error(`Unknown layout ${layout}`)
+      const layoutName = macro?.meta?.layout
+      let layout: string | undefined
+      if (layoutName !== undefined && layoutName !== false) {
+        if (typeof layoutName !== 'string' || !layouts.has(layoutName)) throw new Error(`Unknown layout ${layoutName}`)
+        const filename = layouts.get(layoutName)!
+        layout = 'Layout' + componentPart(layoutName)
+        components[layout] ??= {
+          filename,
+          outputFilename: `src/layouts/${layoutName}.go.vue`,
+          source: readFileSync(path.join(root, filename), 'utf8'),
+        }
       }
       components[component] = { filename, source, macro: macro?.imports }
       if (!page.name) throw new Error('Expected a named page')
       addRoute(routes, {
         name: page.name,
         meta: macro?.meta,
+        layout,
         pattern: page.fullPath,
         component,
         file: filename,
@@ -451,13 +496,13 @@ export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resour
   for (const r of ordered) {
     r.middleware = [...new Set([...globals, ...r.ancestors.flatMap(name => rules.get(name)!), ...rules.get(r.name)!])]
   }
-  return { routes: ordered, components, modules, layouts: [...layoutNames] }
+  return { routes: ordered, components, modules, layouts }
 }
 
 export const routeTable = (routes, components) => {
   const strings = items => `[]string{${items.map(quote).join(', ')}}`
   const records = routes.map(
-    ({ name, component, file, segments, pattern, ancestors, index, parentKeys, middleware }) => {
+    ({ name, component, file, segments, pattern, ancestors, index, indexChildren, parentKeys, middleware }) => {
       if (components[component]?.filename !== file) {
         throw new Error(`Unregistered route component ${component} from ${file}`)
       }
@@ -467,6 +512,7 @@ export const routeTable = (routes, components) => {
         fields.push(`Middleware: []router.Middleware{${middleware.map(middlewareName).join(', ')}}`)
       }
       if (index) fields.push('Index: true')
+      if (indexChildren.length) fields.push(`IndexChildren: ${strings(indexChildren)}`)
       if (parentKeys) fields.push(`ParentKeys: ${parentKeys}`)
       return `{${fields.join(', ')}},`
     },
@@ -492,7 +538,9 @@ export const bindOutlets = (routes: RankedRoute[], components: Record<string, Pr
     for (const child of setup.children.values()) visit(child, parent)
   }
 
-  const children = new Set(routes.map(route => route.component))
+  const children = new Set(
+    routes.flatMap(route => (route.layout ? [route.component, route.layout] : [route.component])),
+  )
   for (const { setup } of Object.values(components)) {
     for (const child of setup?.children.values() ?? []) children.add(child)
   }
@@ -501,7 +549,10 @@ export const bindOutlets = (routes: RankedRoute[], components: Record<string, Pr
     if (spec.exported || !children.has(name)) visit(name, null)
   }
 
-  for (const route of routes) visit(route.component, route.name)
+  for (const route of routes) {
+    visit(route.component, route.name)
+    if (route.layout) visit(route.layout, route.name)
+  }
 }
 
 const locations = (routes, outlets) => {
@@ -526,10 +577,10 @@ export const viewCases = (routes: RankedRoute[], outlets = new Set<string | null
 
     const next = chain[chain.indexOf(parents[0]) + 1]
     if (!next) continue
-    const { component, props } = byName.get(next)!
+    const { component, props, layout } = byName.get(next)!
     const params = props ? route.keys : []
     const key = JSON.stringify([component, params])
-    if (!groups.has(key)) groups.set(key, { component, params, names: [] })
+    if (!groups.has(key)) groups.set(key, { component, params, layout, names: [] })
     groups.get(key).names.push(route.name)
   }
 

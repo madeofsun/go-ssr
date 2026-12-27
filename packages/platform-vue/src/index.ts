@@ -1,4 +1,4 @@
-import { createApp, createSSRApp, type App, type Component } from 'vue'
+import { createApp, createSSRApp, defineComponent, h, onErrorCaptured, shallowRef, type App, type Component } from 'vue'
 import { createPinia, type Pinia, type StateTree } from 'pinia'
 import {
   createMemoryHistory,
@@ -13,10 +13,12 @@ import {
 } from 'vue-router'
 import { createNavigationGuard, type Middleware } from '@go-ssr/runtime/router'
 import { colada } from './colada.js'
+import { publicError, type PublicError } from '@go-ssr/runtime/errors'
 import { provideSetup } from '@go-ssr/runtime/setup'
 import { planPlugins, runPlugins, servicesKey, type Plugin } from './plugins.js'
 
 export { definePlugin, usePluginServices, type PluginContext, type Plugin } from './plugins.js'
+export { createPageView } from './router-view.js'
 
 // oxlint-disable-next-line typescript/consistent-type-definitions -- Extended by generated application types.
 export interface PluginServices {}
@@ -73,13 +75,14 @@ type MountOptions = {
 
 type Application = {
   root: Component
+  errorPage?: Component
   routes: readonly RouteRecordRaw[]
   middleware: Record<string, Middleware>
   plugins?: Record<string, Plugin>
   install?: (app: App, ssr: boolean) => void
 }
 
-export const defineApp = ({ root, routes, middleware, plugins = {}, install }: Application) => {
+export const defineApp = ({ root, errorPage, routes, middleware, plugins = {}, install }: Application) => {
   const browserPlan = planPlugins(plugins)
   const shared = Object.entries(plugins).filter(([file]) => !file.endsWith('.client.ts'))
   const serverPlan =
@@ -118,9 +121,34 @@ export const defineApp = ({ root, routes, middleware, plugins = {}, install }: A
       }),
     )
 
+    const failure = shallowRef<PublicError>()
+    const showError = (error: unknown) => {
+      failure.value = publicError(error)
+    }
+    const page = errorPage
+      ? defineComponent({
+          name: 'Application',
+          inheritAttrs: false,
+          setup(_, { attrs }) {
+            onErrorCaptured(error => {
+              if (failure.value) return
+              showError(error)
+              return false
+            })
+            return () => (failure.value ? h(errorPage, failure.value) : h(root, attrs))
+          },
+        })
+      : root
+    if (errorPage) {
+      router.onError(showError)
+      router.afterEach((_to, _from, problem) => {
+        if (!problem) failure.value = undefined
+      })
+    }
+
     const create = (ssr: boolean, { props, setup }: RenderOptions = {}) => {
       const build = ssr ? createSSRApp : createApp
-      const instance = build(root, props).use(pinia)
+      const instance = build(page, props).use(pinia)
       queries.install(instance)
       instance.use(router)
       instance.provide(servicesKey, plugins.services)
@@ -139,6 +167,12 @@ export const defineApp = ({ root, routes, middleware, plugins = {}, install }: A
   }
 
   const mount = async (options: MountOptions = {}) => {
+    const error = readState<PublicError>('app-error')
+    if (error && errorPage) {
+      createSSRApp(errorPage, error).mount('#app')
+      return
+    }
+
     const stores = readState<Stores>('pinia-state')
     const queries = readState<QuerySnapshot[]>('colada-state')
     const { initialRoute, props } = options

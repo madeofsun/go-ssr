@@ -11,6 +11,7 @@ import (
 )
 
 func RenderApp(out *ssr.Buffer) {
+	defer out.Finish()
 	renderAppWith(out, nil, nil, ssr.Scope{})
 }
 
@@ -51,18 +52,18 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 		out.Text(vPages[i0])
 		out.WriteString("</button>")
 	}
-	var slot0 func(string)
+	var slot0 func(*ssr.Buffer, string)
 	out.WriteString("<!--]--></nav><div class=\"markets\"><h3>Markets</h3><div class=\"index\"><span>S&amp;P 500</span><strong>6,204.95</strong><small>+0.52%</small></div><div class=\"index\"><span>Nasdaq</span><strong>20,369.73</strong><small>+0.47%</small></div><div class=\"index\"><span>Dow Jones</span><strong>44,094.77</strong><small class=\"red\">−0.18%</small></div></div><div class=\"contours\"></div><button class=\"profile\">")
-	slot0 = func(slotScope string) {
+	slot0 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("JD")
 	}
 	_integration1.VAvatar(out, struct{}{}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("person")}}, ssr.Slots{
 		{Name: "default", Render: slot0},
 	})
-	var slot1 func(string)
+	var slot1 func(*ssr.Buffer, string)
 	out.WriteString("<span><b>Jamie Davis</b><small>Personal account</small></span><i class=\"ico settings\"></i></button></aside><main><header class=\"top\">")
-	slot1 = func(slotScope string) {
+	slot1 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("<i class=\"ico menu\"")
 		out.WriteString(slotScope)
@@ -76,9 +77,9 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 	})
 	out.WriteString("<div><h1>")
 	out.Text(vPortfolio.State.Model.Page)
-	var slot2 func(string)
+	var slot2 func(*ssr.Buffer, string)
 	out.WriteString("</h1><p>June 30, 2025</p></div><div class=\"actions\">")
-	slot2 = func(slotScope string) {
+	slot2 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("<i class=\"ico magnify\"")
 		out.WriteString(slotScope)
@@ -94,8 +95,8 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 	}, ssr.Slots{
 		{Name: "default", Render: slot2},
 	})
-	var slot3 func(string)
-	slot3 = func(slotScope string) {
+	var slot3 func(*ssr.Buffer, string)
+	slot3 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("<i class=\"ico notify\"")
 		out.WriteString(slotScope)
@@ -114,8 +115,8 @@ func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs s
 	}, ssr.Slots{
 		{Name: "default", Render: slot3},
 	})
-	var slot4 func(string)
-	slot4 = func(slotScope string) {
+	var slot4 func(*ssr.Buffer, string)
+	slot4 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("<i class=\"ico plus\"")
 		out.WriteString(slotScope)

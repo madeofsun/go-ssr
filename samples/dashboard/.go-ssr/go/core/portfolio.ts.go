@@ -515,7 +515,7 @@ func sharedSnapshot(ctx context.Context, client *data.Client, argSummary *Portfo
 	}())
 }
 
-type _spread12 struct {
+type _spread14 struct {
 	Summary *PortfolioSummary
 	Chart   *routine.Result[*Trend]
 }
@@ -540,7 +540,7 @@ func LoadDashboard(ctx context.Context, client *data.Client, argParams *Portfoli
 		if err := routine.Err(ctx); err != nil {
 			return err
 		}
-		group3 := &_spread12{}
+		group3 := &_spread14{}
 		if err := routine.Parallel(ctx,
 			func(ctx context.Context) error {
 				if err := routine.Err(ctx); err != nil {

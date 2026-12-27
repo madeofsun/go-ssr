@@ -54,6 +54,7 @@ func (v PageParamShelfProgressOptionalParamSectionProps) MarshalJSON() ([]byte, 
 }
 
 func renderPageParamShelfProgressOptionalParamSection(out *ssr.Buffer, props *PageParamShelfProgressOptionalParamSectionProps) {
+
 	RenderPageParamShelfProgressOptionalParamSectionWith(out, props, nil, nil, ssr.Scope{})
 }
 
@@ -93,8 +94,8 @@ func RenderPageParamShelfProgressOptionalParamSectionWith(out *ssr.Buffer, props
 		}())
 		out.WriteString("</strong>")
 		if vUnread() {
-			var slot0 func(string)
-			slot0 = func(slotScope string) {
+			var slot0 func(*ssr.Buffer, string)
+			slot0 = func(out *ssr.Buffer, slotScope string) {
 				out.SlotContent()
 				out.WriteString("Show finished books")
 			}
@@ -102,8 +103,8 @@ func RenderPageParamShelfProgressOptionalParamSectionWith(out *ssr.Buffer, props
 				{Name: "default", Render: slot0},
 			}, ssr.Scope{})
 		} else {
-			var slot1 func(string)
-			slot1 = func(slotScope string) {
+			var slot1 func(*ssr.Buffer, string)
+			slot1 = func(out *ssr.Buffer, slotScope string) {
 				out.SlotContent()
 				out.WriteString("Show unread books")
 			}
@@ -119,9 +120,9 @@ func RenderPageParamShelfProgressOptionalParamSectionWith(out *ssr.Buffer, props
 		out.WriteString("<ul><!--[-->")
 		items0 := vSelection()
 		for i0 := range items0 {
-			var slot2 func(string)
+			var slot2 func(*ssr.Buffer, string)
 			out.WriteString("<li>")
-			slot2 = func(slotScope string) {
+			slot2 = func(out *ssr.Buffer, slotScope string) {
 				out.SlotContent()
 				out.Text(items0[i0].Title)
 			}

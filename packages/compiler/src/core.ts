@@ -1,3 +1,4 @@
+export { applicationError, errorModule, importError } from './app-error.js'
 // Building blocks for framework compilers. Applications use the package root.
 export { diagnose, failure } from './diagnostics.js'
 export { condition, display, expression, resultBody } from './expressions.js'

@@ -12,23 +12,24 @@ import (
 )
 
 func renderPageParamShelf(out *ssr.Buffer, props *view1.ReadingList) {
+
 	RenderPageParamShelfWith(out, props, nil, nil, ssr.Scope{})
 }
 
 func RenderPageParamShelfWith(out *ssr.Buffer, props *view1.ReadingList, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	out.WriteString("<div")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.ClassString("library")}}, attrs), scopeIDs)
-	var slot0 func(string)
+	var slot0 func(*ssr.Buffer, string)
 	out.WriteString("><nav aria-label=\"Library\">")
-	slot0 = func(slotScope string) {
+	slot0 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("Reading list")
 	}
 	out.RouterLink("list", nil, ssr.Slots{
 		{Name: "default", Render: slot0},
 	}, ssr.Scope{})
-	var slot1 func(string)
-	slot1 = func(slotScope string) {
+	var slot1 func(*ssr.Buffer, string)
+	slot1 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("Progress")
 	}

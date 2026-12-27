@@ -2,27 +2,27 @@ package ssr
 
 import "strings"
 
-// Slot callbacks capture the parent's bindings and write synchronously.
-// A short slice keeps the generated callbacks local to the render.
+// Slot callbacks capture their owner's bindings. The outlet supplies the
+// buffer for the subtree that actually renders the slot.
 type Slots []Slot
 
 type Slot struct {
 	Name   string
-	Render func(string)
+	Render func(*Buffer, string)
 }
 
 func (s Slots) Has(name string) bool { return s.Get(name) != nil }
 
 // BindSlot keeps a scoped callback typed until the outlet supplies its props.
 // A missing callback must still trigger the ordinary fallback.
-func BindSlot[T any](render func(string, T), props T) func(string) {
+func BindSlot[T any](render func(*Buffer, string, T), props T) func(*Buffer, string) {
 	if render == nil {
 		return nil
 	}
-	return func(scope string) { render(scope, props) }
+	return func(out *Buffer, scope string) { render(out, scope, props) }
 }
 
-func (s Slots) Get(name string) func(string) {
+func (s Slots) Get(name string) func(*Buffer, string) {
 	for _, slot := range s {
 		if slot.Name == name {
 			return slot.Render
@@ -39,7 +39,7 @@ type slotState struct {
 	markers  []string
 }
 
-func (b *Buffer) Slot(content func(string), scopeID string, fallback func()) {
+func (b *Buffer) Slot(content func(*Buffer, string), scopeID string, fallback func()) {
 	b.slotMarker(FragmentStart)
 	if content != nil {
 		outer, start := b.checking, len(b.markers)
@@ -48,7 +48,7 @@ func (b *Buffer) Slot(content func(string), scopeID string, fallback func()) {
 			scopeID = " " + scopeID
 		}
 
-		content(scopeID)
+		content(b, scopeID)
 		if b.checking {
 			b.markers = b.markers[:start]
 			b.checking = outer
@@ -123,11 +123,11 @@ func commentsOnly(s string) bool {
 }
 
 // NamedSlots holds dynamic outlets with a common, checked props shape.
-type NamedSlots[T any] map[string]func(string, T)
+type NamedSlots[T any] map[string]func(*Buffer, string, T)
 
 func (s NamedSlots[T]) Has(name string) bool { return s[name] != nil }
 
-func (s *Slots) Set(name string, render func(string)) {
+func (s *Slots) Set(name string, render func(*Buffer, string)) {
 	for i, current := range *s {
 		if current.Name == name {
 			(*s)[i].Render = render
@@ -138,7 +138,7 @@ func (s *Slots) Set(name string, render func(string)) {
 }
 
 // Transition wrappers render the inner slot without an extra fragment.
-func (b *Buffer) TransitionSlot(content func(string), scopeID string, fallback func()) {
+func (b *Buffer) TransitionSlot(content func(*Buffer, string), scopeID string, fallback func()) {
 	if content == nil {
 		if fallback != nil {
 			fallback()
@@ -152,11 +152,8 @@ func (b *Buffer) TransitionSlot(content func(string), scopeID string, fallback f
 		scopeID = " " + scopeID
 	}
 
-	previous, state := b.redirect, b.slotState
 	var part strings.Builder
-	b.redirect, b.slotState = &part, slotState{}
-	content(scopeID)
-	b.redirect, b.slotState = previous, state
+	b.renderRegion(&part, slotState{}, func() { content(b, scopeID) })
 	s := part.String()
 	if strings.HasPrefix(s, FragmentStart) && strings.HasSuffix(s, FragmentEnd) {
 		s = s[len(FragmentStart) : len(s)-len(FragmentEnd)]
@@ -170,13 +167,13 @@ func (b *Buffer) TransitionSlot(content func(string), scopeID string, fallback f
 
 // Vue invokes the default slot of a dynamic HTML tag in VNode mode. The
 // mode follows forwarded slots even when the parent compiled separately.
-func (b *Buffer) ElementSlot(content func(string)) {
+func (b *Buffer) ElementSlot(content func(*Buffer, string)) {
 	if content == nil {
 		return
 	}
 	previous := b.element
 	b.element = true
-	content("")
+	content(b, "")
 	b.element = previous
 }
 

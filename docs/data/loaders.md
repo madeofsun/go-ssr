@@ -257,7 +257,8 @@ code must keep inputs stable until the loader finishes. The runtime does
 not deep-copy or freeze them. Browser event handlers and client-only code
 can still update browser state. The [immediate watcher](../vue/components.md#lazy-computed-values-and-immediate-watchers)
 exception allows one initialization of an empty setup ref. A
-[component boundary](../vue/async-setup.md#component-error-capture) can also set its own failure flag.
+[component boundary](../vue/async-setup.md#component-error-capture) can render
+a recovery slot after a descendant fails.
 
 Go generation and Vite report the original file, line, column and a source
 excerpt. The command-line generators color errors, underlines and hints on

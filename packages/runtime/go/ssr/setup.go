@@ -10,11 +10,10 @@ import (
 
 	"github.com/madeofsun/go-ssr/go-forks/colada"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/apperror"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
-// Async components are evaluated in render order. Only explicitly parallel
-// loaders may start goroutines. The buffer itself has a single owner.
 type setupState struct {
 	ctx     context.Context
 	client  *data.Client
@@ -51,8 +50,9 @@ func UseQuery[T any](b *Buffer, options colada.Options[T]) colada.State[T] {
 		return zero
 	}
 
-	state, err := colada.Ensure(b.QueryCache(), options).Refresh(s.ctx, s.client)
-	if s.err = s.ctx.Err(); s.err != nil {
+	ctx := b.renderContext()
+	state, err := colada.Ensure(b.QueryCache(), options).Refresh(ctx, s.client)
+	if s.err = ctx.Err(); s.err != nil {
 		return zero
 	}
 	if state == nil {
@@ -77,73 +77,67 @@ func (b *Buffer) EnterSetup(component string) func() {
 	return func() { s.path, s.next = path, next+1 }
 }
 
-// Capture isolates one component's descendants. Slot callbacks retain the
-// original buffer pointer, so redirect all three outputs on that buffer.
-// Only a failed setup triggers another render. Panics are never recovered.
-func (b *Buffer) Capture(component string, render func(failed bool)) {
+type BoundarySlot struct {
+	Error *apperror.Error
+}
+
+func (b *Buffer) ErrorBoundary(content func(*Buffer, string), fallback func(*Buffer, string, *BoundarySlot)) {
 	if b.Err() != nil {
 		return
 	}
-
 	if b.request == nil {
-		// Static renders need no hydration state. An async child without
-		// SetRequest remains a configuration error.
-		render(false)
+		b.Slot(content, "", nil)
 		return
 	}
-	defer b.EnterSetup(component)()
+	defer b.EnterSetup("ErrorBoundary")()
 
 	s := b.request
-	redirect, slots, targets, results := b.redirect, b.slotState, b.targets, s.results
+	targets, results := b.targets, s.results
+	headStart := len(b.head)
 	stores := b.Pinia
-	queries := b.QueryCache().Fork()
-
+	queries := b.QueryCache()
+	queryScope := queries.Scope()
+	originalCtx := s.ctx
+	app := *router.AppFrom(originalCtx)
+	app.Queries = queryScope
+	s.ctx = router.WithApp(originalCtx, &app)
+	b.queries = queryScope
 	b.Pinia = stores.Fork()
-	var staged strings.Builder
-	b.redirect, b.targets, s.results = &staged, nil, nil
-	b.markers = slices.Clone(b.markers)
+	b.targets, s.results = nil, nil
 
-	render(false)
+	var staged strings.Builder
+	slots := b.slotState
+	slots.markers = slices.Clone(slots.markers)
+	b.renderRegion(&staged, slots, func() {
+		b.Slot(content, "", nil)
+		slots = b.slotState
+	})
 
 	children, values := b.targets, s.results
-	b.redirect, b.targets, s.results = redirect, targets, results
-	if b.Err() != nil {
-		b.slotState = slots
+	b.targets, s.results = targets, results
+	b.queries, s.ctx = queries, originalCtx
+	if err := b.Err(); err != nil {
 		b.Pinia = stores
-		b.queries = queries
-		router.AppFrom(s.ctx).Queries = queries
-		if s.ctx.Err() != nil || errors.Is(s.err, context.Canceled) {
+		b.head = b.head[:headStart]
+		if b.renderContext().Err() != nil || errors.Is(err, context.Canceled) {
 			return
 		}
 
-		// Replay only the fallback. No error details or values from the
-		// discarded subtree may reach the hydration snapshot.
 		s.err, s.next = nil, 0
-		s.publish(s.path+":!failed", true)
-		render(true)
+		public := apperror.Public(err)
+		s.publish(s.path+":!error", public)
+		b.Slot(BindSlot(fallback, &BoundarySlot{Error: &public}), "", nil)
 		return
 	}
 
+	queryScope.Commit()
+	b.slotState = slots
 	b.WriteString(staged.String())
-	b.mergeTeleports(children)
+	b.targets = append(b.targets, children...)
 	if s.results == nil {
 		s.results = values
 	} else {
 		maps.Copy(s.results, values)
-	}
-}
-
-func (b *Buffer) mergeTeleports(children map[string][]string) {
-	if len(children) == 0 {
-		return
-	}
-	if b.targets == nil {
-		b.targets = children
-		return
-	}
-
-	for target, parts := range children {
-		b.targets[target] = append(b.targets[target], parts...)
 	}
 }
 
@@ -162,12 +156,13 @@ func Await[T any](b *Buffer, binding string, load func(context.Context, *data.Cl
 	if s.err != nil {
 		return zero
 	}
-	if s.err = s.ctx.Err(); s.err != nil {
+	ctx := b.renderContext()
+	if s.err = ctx.Err(); s.err != nil {
 		return zero
 	}
 
-	value, err := load(s.ctx, s.client)
-	if s.err = s.ctx.Err(); s.err != nil {
+	value, err := load(ctx, s.client)
+	if s.err = ctx.Err(); s.err != nil {
 		return zero
 	}
 	if err != nil {

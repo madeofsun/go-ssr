@@ -8,6 +8,7 @@ import (
 
 	"github.com/madeofsun/go-ssr/go-forks/colada"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/apperror"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
@@ -87,7 +88,7 @@ func TestSetupFailure(t *testing.T) {
 	}
 }
 
-func TestCaptureIsolatesOutputsAndSiblingKeys(t *testing.T) {
+func TestErrorBoundaryIsolatesOutputsAndSiblingKeys(t *testing.T) {
 	var out Buffer
 	out.SetRequest(t.Context(), nil)
 	load := func(value string, err error) {
@@ -102,29 +103,31 @@ func TestCaptureIsolatesOutputsAndSiblingKeys(t *testing.T) {
 	}
 	load("first", nil)
 	portal("one")
-	out.Capture("panel", func(failed bool) {
-		if failed {
-			t.Fatal("inner failure reached outer boundary")
-		}
+	out.ErrorBoundary(func(*Buffer, string) {
+		out.SlotContent()
 		load("second", nil)
 		portal("two")
-		out.Capture("nested", func(failed bool) {
-			if failed {
-				load("fallback", nil)
-				portal("three")
-				return
-			}
+		out.ErrorBoundary(func(*Buffer, string) {
+			out.SlotContent()
 			load("discard", nil)
 			portal("discard")
 			load("", errors.New("private upstream error"))
+		}, func(*Buffer, string, *BoundarySlot) {
+			out.SlotContent()
+			load("fallback", nil)
+			portal("three")
 		})
 
 		load("third", nil)
+	}, func(*Buffer, string, *BoundarySlot) {
+		t.Fatal("inner failure reached outer boundary")
 	})
 
 	load("last", nil)
 	const marker = "<!--teleport start--><!--teleport end-->"
-	if out.Err() != nil || out.String() != "first"+marker+"second"+marker+"fallback"+marker+"thirdlast" {
+	nested := FragmentStart + "fallback" + marker + FragmentEnd
+	panel := FragmentStart + "second" + marker + nested + "third" + FragmentEnd
+	if out.Err() != nil || out.String() != "first"+marker+panel+"last" {
 		t.Fatal(out.Err(), out.String())
 	}
 
@@ -137,56 +140,58 @@ func TestCaptureIsolatesOutputsAndSiblingKeys(t *testing.T) {
 	}
 
 	if !reflect.DeepEqual(out.SetupData(), map[string]any{
-		"/0@item:label": "first", "/1@panel/0@item:label": "second",
-		"/1@panel/1@nested:!failed": true, "/1@panel/1@nested/0@item:label": "fallback",
-		"/1@panel/2@item:label": "third", "/2@item:label": "last",
+		"/0@item:label":                                 "first",
+		"/1@ErrorBoundary/0@item:label":                 "second",
+		"/1@ErrorBoundary/1@ErrorBoundary:!error":       apperror.New(500, "Internal Server Error"),
+		"/1@ErrorBoundary/1@ErrorBoundary/0@item:label": "fallback",
+		"/1@ErrorBoundary/2@item:label":                 "third",
+		"/2@item:label":                                 "last",
 	}) {
 		t.Fatal(out.SetupData())
 	}
 }
 
-func TestCapturePropagatesFallbackFailure(t *testing.T) {
+func TestErrorBoundaryPropagatesFallbackFailure(t *testing.T) {
 	var out Buffer
 	out.SetRequest(t.Context(), nil)
-	out.Capture("outer", func(failed bool) {
-		if failed {
-			out.WriteString("outer")
-			return
-		}
-		out.Capture("inner", func(bool) {
+	out.ErrorBoundary(func(*Buffer, string) {
+		out.SlotContent()
+		out.ErrorBoundary(func(*Buffer, string) {
+			out.Fail(errors.New("failed"))
+		}, func(*Buffer, string, *BoundarySlot) {
 			out.WriteString("discard")
-			Await(&out, "load", func(context.Context, *data.Client) (string, error) {
-				return "", errors.New("failed again")
-			})
+			out.Fail(errors.New("failed again"))
 		})
+	}, func(*Buffer, string, *BoundarySlot) {
+		out.WriteString("outer")
 	})
 
-	if out.Err() != nil || out.String() != "outer" ||
-		!reflect.DeepEqual(out.SetupData(), map[string]any{"/0@outer:!failed": true}) {
+	want := map[string]any{"/0@ErrorBoundary:!error": apperror.New(500, "Internal Server Error")}
+	if out.Err() != nil || out.String() != FragmentStart+"outer"+FragmentEnd || !reflect.DeepEqual(out.SetupData(), want) {
 		t.Fatal(out.Err(), out.String(), out.SetupData())
 	}
 }
 
-func TestCaptureDoesNotRecoverCancellation(t *testing.T) {
+func TestErrorBoundaryDoesNotRecoverCancellation(t *testing.T) {
 	var out Buffer
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	out.SetRequest(ctx, nil)
-	out.Capture("panel", func(failed bool) {
-		if failed {
-			t.Fatal("rendered a fallback after cancellation")
-		}
+	out.ErrorBoundary(func(*Buffer, string) {
 		out.WriteString("discard")
 		Await(&out, "load", func(context.Context, *data.Client) (string, error) {
 			cancel()
 			return "data", nil
 		})
+	}, func(*Buffer, string, *BoundarySlot) {
+		t.Fatal("rendered a fallback after cancellation")
 	})
 
 	if !errors.Is(out.Err(), context.Canceled) || out.String() != "" || out.SetupData() != nil {
 		t.Fatal(out.Err(), out.String(), out.SetupData())
 	}
 }
+
 func TestQueryCacheAcrossSetupBoundary(t *testing.T) {
 	var out Buffer
 	ctx := out.SetRequest(t.Context(), nil)
@@ -196,10 +201,7 @@ func TestQueryCacheAcrossSetupBoundary(t *testing.T) {
 		t.Fatal(value, out.SetupData())
 	}
 
-	out.Capture("child", func(failed bool) {
-		if failed {
-			return
-		}
+	out.ErrorBoundary(func(*Buffer, string) {
 		colada.Ensure(out.QueryCache(), colada.Options[string]{Key: []string{"private"}}).Seed("discard")
 		state := UseQuery(&out, colada.Options[string]{Key: []string{"failure"}, Query: func(context.Context, *data.Client) (string, error) {
 			return "", errors.New("failed query")
@@ -210,7 +212,7 @@ func TestQueryCacheAcrossSetupBoundary(t *testing.T) {
 		Await(&out, "failure", func(context.Context, *data.Client) (string, error) {
 			return "", errors.New("failed setup")
 		})
-	})
+	}, nil)
 	items := out.QueryCache().Snapshot()
 	if out.Err() != nil || router.AppFrom(ctx).Queries != out.QueryCache() || len(items) != 1 || items[0].Data != "ready" {
 		t.Fatal(out.Err(), items)

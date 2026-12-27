@@ -8,7 +8,8 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { hash } from 'node:crypto'
 import { before, test } from 'node:test'
-import { createSSRApp, inject, onErrorCaptured, ref } from 'vue'
+import { createSSRApp } from 'vue'
+import { provideSetup, useErrorBoundary, useSetup } from '@go-ssr/runtime/setup'
 import { compileTemplate } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 import { compile } from '@go-ssr/compiler-vue'
@@ -466,9 +467,11 @@ const asyncSetup = {
     const props = defineProps<{label:string}>()
     const first = await message(props.label)
     const result = await message(first)`,
-  setup: async props => ({ result: props.label + '!!' }),
+  async setup(props) {
+    useSetup('AsyncBox.go.vue')
+    return { result: props.label + '!!' }
+  },
 }
-const captureCount = Symbol('captureCount')
 const forwardToBoth = (child: string) => ({
   script: `import ${child} from './${child}.go.vue'`,
   template: `<${child} v-bind="$attrs"/><span v-bind="$attrs"/>`,
@@ -476,21 +479,9 @@ const forwardToBoth = (child: string) => ({
 
 const children = {
   BoundaryBox: {
-    script: `import { ref, onErrorCaptured } from 'vue'
-      import RejectBox from './RejectBox.go.vue'
-      const failed = ref(false)
-      onErrorCaptured(() => { failed.value = true; return false })`,
-    template: '<RejectBox v-if="!failed"/>',
-    setup() {
-      const failed = ref(false)
-      const captured = inject(captureCount)
-      onErrorCaptured(error => {
-        captured.push(error.message)
-        failed.value = true
-        return false
-      })
-      return { failed }
-    },
+    script: `import ErrorBoundary from '@go-ssr/runtime/ErrorBoundary.go.vue'
+      import RejectBox from './RejectBox.go.vue'`,
+    template: '<ErrorBoundary><RejectBox/><template #fallback><b>Unavailable</b></template></ErrorBoundary>',
   },
   RejectBox: {
     script: `import { reject } from './async.go'
@@ -866,7 +857,7 @@ before(async () => {
             out.SetRequest(context.Background(), nil)
             view(&out, &states[i])
             if err := out.Err(); err != nil { panic(err) }
-            output = append(output, []any{out.String(), out.Teleports()})
+            output = append(output, []any{out.String(), out.Teleports(), out.SetupData()})
           }
         }
         if err := json.NewEncoder(os.Stdout).Encode(output); err != nil { panic(err) }
@@ -896,16 +887,12 @@ for (const [index, { name, template }] of templates.entries()) {
         compilerOptions: { comments: false },
       }
       const app = createSSRApp({ ...component, ...scopedViews.get(name) }, state)
-      const captured = []
-      app.provide(captureCount, captured)
-
-      // Vue still visits the child's template after the rejected setup.
-      // Its missing flag produces a comment, matching the native fallback.
-      if (template.includes('BoundaryBox')) {
-        app.config.warnHandler = message => {
-          assert.match(message, /Property "ready" was accessed during render but is not defined/)
-        }
-      }
+      const [html, teleports, snapshot] = results[index * states.length + i]
+      provideSetup(app, snapshot ?? {})
+      app.component('ErrorBoundary', {
+        setup: useErrorBoundary,
+        template: '<slot v-if="error" name="fallback" :error="error" :retry="retry"/><slot v-else/>',
+      })
 
       for (const [key, { template, props, setup, inheritAttrs }] of Object.entries(children)) {
         app.component(key, { template, props, setup, inheritAttrs, ...scopedViews.get(key) })
@@ -914,12 +901,8 @@ for (const [index, { name, template }] of templates.entries()) {
       const context = {}
       const expected = await renderToString(app, context)
 
-      assert.deepEqual(captured, template.includes('BoundaryBox') ? ['rejected'] : [])
-      assert.deepEqual(
-        results[index * states.length + i],
-        [expected, context.teleports ?? null],
-        `${template} with input ${i}`,
-      )
+      if (template.includes('BoundaryBox')) assert.match(expected, /<b>Unavailable<\/b>/)
+      assert.deepEqual([html, teleports], [expected, context.teleports ?? null], `${template} with input ${i}`)
     }
   })
 }

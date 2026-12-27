@@ -9,6 +9,7 @@ import (
 
 	"github.com/madeofsun/go-ssr/go-forks/colada"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
+	"github.com/madeofsun/go-ssr/packages/runtime/go/apperror"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
@@ -33,6 +34,7 @@ type Page struct {
 	shell  *shell
 	access *accessLog
 
+	errorPage    ErrorRenderer
 	setupPlugins func() (Services, []hydrationValue, error)
 	pluginState  []hydrationValue
 }
@@ -58,12 +60,15 @@ var ErrBlocked = errors.New("navigation blocked")
 func (p *Page) fail(err error) {
 	if p.OnError != nil {
 		p.OnError(p.w, err)
+	} else if p.errorPage != nil {
+		p.renderError(err)
 	} else if errors.Is(err, context.DeadlineExceeded) {
 		http.Error(p.w, "Server rendering timed out", http.StatusGatewayTimeout)
 	} else if errors.Is(err, ErrBlocked) {
-		p.w.WriteHeader(http.StatusForbidden)
+		p.w.WriteHeader(http.StatusNotFound)
 	} else {
-		http.Error(p.w, "Server rendering failed", http.StatusInternalServerError)
+		public := apperror.Public(err)
+		http.Error(p.w, public.StatusMessage, public.StatusCode)
 	}
 }
 

@@ -1,4 +1,7 @@
+import { headModule, setupHead } from './head.js'
 import {
+  applicationError,
+  importError,
   check,
   compileModule,
   condition,
@@ -45,11 +48,11 @@ import {
 import { bindStore, compileStore, storeRefs } from './pinia.js'
 import { serviceBinding, sourceFile } from './bindings.js'
 import type { ServiceType } from './plugins.js'
-import { boundaryGraph, checkSource, clientOnly, routerModule } from './boundaries.js'
+import { boundaryGraph, checkSource, clientOnly, errorBoundary, routerModule } from './boundaries.js'
 import { queryModule, setupQuery, suspenseQueryModule } from './colada.js'
 import { compileMiddleware } from './middleware.js'
 import { loaderEdits, type TransformResult } from './transforms.js'
-import { setupEffects, watchParts } from './safety.js'
+import { watchParts } from './safety.js'
 
 const sharedModule = (filename, source, common) => {
   const middleware = filename.startsWith('src/middleware/')
@@ -198,6 +201,20 @@ const readImport = (node, env, original: string) => {
     return
   }
 
+  if (source === errorBoundary) {
+    const [spec] = node.specifiers
+    check(
+      node.specifiers.length === 1 &&
+        spec.type === 'ImportDefaultSpecifier' &&
+        spec.local.name === 'ErrorBoundary' &&
+        node.importKind !== 'type' &&
+        !env.components.ErrorBoundary,
+      'Import the runtime default as ErrorBoundary',
+    )
+    env.children.set('ErrorBoundary', 'ErrorBoundary')
+    return
+  }
+
   const filename = path.join(path.dirname(env.filename), source)
   check(node.specifiers.length, 'Side-effect imports are unsupported')
 
@@ -221,6 +238,12 @@ const readImport = (node, env, original: string) => {
       env.scope.set(name, { type: 'usePluginServices', services: env.services })
       continue
     }
+    if (source === headModule) {
+      check(!typeOnly && symbol === 'useHead', 'Import useHead by name', spec)
+      env.apis.set(name, symbol)
+      continue
+    }
+
     if (source === 'vue-router') {
       check(
         env.routes &&
@@ -254,10 +277,7 @@ const readImport = (node, env, original: string) => {
     }
 
     if (source === 'vue') {
-      check(
-        !typeOnly && ['computed', 'ref', 'watch', 'onErrorCaptured'].includes(symbol),
-        `Unsupported Vue API: ${symbol}`,
-      )
+      check(!typeOnly && ['computed', 'ref', 'watch'].includes(symbol), `Unsupported Vue API: ${symbol}`)
       env.apis.set(name, symbol)
       continue
     }
@@ -325,36 +345,49 @@ const immediateWatch = (call, env) => {
 // the component instance across awaits in the browser and reference SSR.
 export const transformSetup = (filename: string, source: string, output = source): TransformResult | undefined => {
   const block = parse(source, { filename }).descriptor.scriptSetup
-  if (!block || !/await|onErrorCaptured/.test(block.content)) return
+  if (!block || !/await|useHead/.test(block.content)) return
   const js = new MagicString(output)
   let prefix = '__vueGoSetup'
   while (output.includes(prefix)) prefix += '_'
   const statements = script(block.content, block.loc.start)
-  const { capture } = setupEffects(statements)
-  if (capture) {
-    js.appendLeft(block.loc.start.offset, `import { captureSetup as ${prefix}Capture } from '@go-ssr/runtime/setup'\n`)
-    js.appendLeft(capture.callback.start, `${prefix}Capture(${JSON.stringify(filename)}, ${capture.name}, `)
-    js.appendRight(capture.callback.end, ')')
+  const suspenseQueries = new Set<string>()
+  const headCalls = new Set<string>()
+  for (const statement of statements) {
+    if (statement.type !== 'ImportDeclaration') continue
+    for (const spec of statement.specifiers) {
+      if (spec.type !== 'ImportSpecifier' || spec.imported.type !== 'Identifier') continue
+      if (statement.source.value === suspenseQueryModule && spec.imported.name === 'useSuspenseQuery') {
+        suspenseQueries.add(spec.local.name)
+      }
+      if (statement.source.value === headModule && spec.imported.name === 'useHead') headCalls.add(spec.local.name)
+    }
   }
 
-  const suspenseQueries = new Set(
-    statements.flatMap(statement =>
-      statement.type === 'ImportDeclaration' && statement.source.value === suspenseQueryModule
-        ? statement.specifiers.flatMap(spec =>
-            spec.type === 'ImportSpecifier' &&
-            spec.imported.type === 'Identifier' &&
-            spec.imported.name === 'useSuspenseQuery'
-              ? [spec.local.name]
-              : [],
-          )
-        : [],
-    ),
-  )
   let usesSetup = false
   for (const statement of statements) {
+    if (statement.type === 'ExpressionStatement') {
+      const call = statement.expression
+      if (call.type !== 'CallExpression' || call.callee.type !== 'Identifier' || !headCalls.has(call.callee.name)) {
+        continue
+      }
+
+      // Evaluate props and refs inside the runtime's effect on reused pages.
+      const head = call.arguments[0]
+      if (head?.type === 'ObjectExpression') {
+        js.appendLeft(head.start!, '() => (')
+        js.appendRight(head.end!, ')')
+      }
+    }
     if (statement.type !== 'VariableDeclaration') continue
     for (const { id, init } of statement.declarations) {
       if (init?.type !== 'AwaitExpression') continue
+      // Query-only components still reserve a position before yielding to a sibling.
+      if (!usesSetup) {
+        usesSetup = true
+        js.appendLeft(block.loc.start.offset, `import { useSetup as ${prefix}Use } from '@go-ssr/runtime/setup'\n`)
+        js.appendLeft(statement.start!, `const ${prefix} = ${prefix}Use(${JSON.stringify(filename)})\n`)
+      }
+
       const call = init.argument
       if (
         call.type === 'CallExpression' &&
@@ -368,12 +401,6 @@ export const transformSetup = (filename: string, source: string, output = source
         'Use const value = await loader(...) in async setup',
         init,
       )
-      if (!usesSetup) {
-        usesSetup = true
-        js.appendLeft(block.loc.start.offset, `import { useSetup as ${prefix}Use } from '@go-ssr/runtime/setup'\n`)
-        js.appendLeft(statement.start!, `const ${prefix} = ${prefix}Use(${JSON.stringify(filename)})\n`)
-      }
-
       const args = call.arguments.map(arg => source.slice(arg.start!, arg.end!))
       js.overwrite(
         call.start!,
@@ -404,12 +431,6 @@ const awaitSetup = (init, id, code, env) => {
   )
   check(params.length === call.arguments.length, `Expected ${params.length} loader arguments`, call)
   const args = params.map((type, i) => expect(initializer(call.arguments[i], type, env, env.scope), type))
-
-  env.async = true
-  if (!env.setupFrame) {
-    env.setupFrame = true
-    env.locals.push({ statement: `defer out.EnterSetup(${JSON.stringify(env.filename)})()` })
-  }
 
   const run = `${loader.code}(${['ctx', 'client', ...args].join(', ')})`
   const body = result.startsWith('[]')
@@ -485,6 +506,23 @@ const bindServices = (id, call, env) => {
 }
 
 const setupDeclaration = (node, env) => {
+  if (node.type === 'ThrowStatement' || node.type === 'IfStatement') {
+    const guarded = node.type === 'IfStatement'
+    const body = guarded ? node.consequent : node
+    const statements = body.type === 'BlockStatement' ? body.body : [body]
+    const [failure] = statements
+    const hint = 'Use throw createError(...) directly or inside a single if branch'
+    check(!node.alternate && statements.length === 1 && failure.type === 'ThrowStatement', hint, node)
+    const error = applicationError(failure.argument, env.scope, env)
+    check(error, hint, failure)
+    const stop = `out.Fail(${error})\nreturn`
+    const statement = guarded
+      ? `if ${condition(node.test, env.scope, env.models, env.imports).code} {\n${stop}\n}`
+      : stop
+    env.locals.push({ statement })
+    return
+  }
+
   const { id, init } = setupBinding(node)
   check(init, `Unsupported setup statement: ${node.type}`)
 
@@ -492,11 +530,20 @@ const setupDeclaration = (node, env) => {
   const callee = init.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name
   const api = env.apis.get(callee)
   if (api === 'usePluginServices') return bindServices(id, init, env)
+  if (api === 'useHead') {
+    check(!id, 'Use useHead directly in setup', node)
+    return setupHead(init, env)
+  }
   const factory = env.scope.get(callee)
 
   if (api === 'useQuery') return setupQuery(id, init, env)
   check(api !== 'useSuspenseQuery', 'Await useSuspenseQuery directly in shared setup', init)
   if (init.type === 'AwaitExpression') {
+    if (!env.async) {
+      env.async = true
+      env.locals.push({ statement: `defer out.EnterSetup(${JSON.stringify(env.filename)})()` })
+    }
+
     const call = init.argument
     if (
       call.type === 'CallExpression' &&
@@ -510,10 +557,6 @@ const setupDeclaration = (node, env) => {
   if (factory?.type === 'storeFactory') return bindStore(factory, id, init, env)
   check(!id || id.type === 'Identifier', 'Destructuring is unsupported')
 
-  if (api === 'onErrorCaptured') {
-    check(!name && env.capture?.call === init, 'Register onErrorCaptured directly in setup', init)
-    return
-  }
   if (api === 'watch') {
     check(!name, 'Watch handles are unsupported')
     return immediateWatch(init, env)
@@ -581,13 +624,7 @@ const setupDeclaration = (node, env) => {
     }
   }
 
-  if (name === env.capture?.name) {
-    check(api === 'ref' && binding.type === 'bool', 'Expected a boolean capture flag', id)
-    env.capture.code = code
-  } else {
-    env.locals.push({ binding, code, rhs })
-  }
-
+  env.locals.push({ binding, code, rhs })
   env.scope.set(name, api ? { ref: binding } : binding)
   // Vue unwraps top-level refs for template expressions only.
   env.members.set(name, binding)
@@ -597,7 +634,7 @@ const setupDeclaration = (node, env) => {
 const componentGraph = (entries: Record<string, ComponentSource>, read?: (filename: string) => string) => {
   const sources = new Map(Object.entries(entries))
   const names = new Map<string, string>()
-  const reserved = new Set(['ClientOnly', 'RouterLink', 'RouterView'])
+  const reserved = new Set(['ClientOnly', 'ErrorBoundary', 'RouterLink', 'RouterView'])
 
   for (const [name, { filename }] of sources) {
     if (names.has(filename)) throw new Error(`Duplicate component source: ${filename}`)
@@ -696,7 +733,7 @@ export const prepareScripts = (
     const { source } = checkSource(component.filename, component.source, 'vue', graph, registry)
     const spec = { ...component, source, original: component.source }
     const unit = sourceFile(models)
-    files.set(spec.filename, unit)
+    files.set(spec.outputFilename ?? spec.filename, unit)
     const { descriptor, errors } = parse(spec.source, { filename: spec.filename })
     if (errors.length) throw errors[0]
     const setup = descriptor.scriptSetup
@@ -725,9 +762,7 @@ export const prepareScripts = (
       props: undefined as string | undefined,
       inheritAttrs: undefined as boolean | undefined,
       clientOnly: false,
-      capture: setupEffects(statements).capture,
       async: false,
-      setupFrame: false,
       ...common,
       ...unit,
       name,
@@ -755,7 +790,7 @@ export const prepareScripts = (
         spec.original ?? spec.source,
         () => {
           if (node.type === 'ImportDeclaration') {
-            readImport(node, env, spec.original)
+            if (!importError(node, env)) readImport(node, env, spec.original)
           } else if (isRecordDeclaration(node)) {
             readRecord(node, env, name)
           } else {
@@ -782,7 +817,6 @@ export const prepareScripts = (
         clientOnly: env.clientOnly,
         selectors: env.selectors,
         async: env.async,
-        capture: env.capture?.code,
       },
     }
   }

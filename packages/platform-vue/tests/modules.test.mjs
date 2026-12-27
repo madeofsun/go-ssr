@@ -217,6 +217,8 @@ test('module pages, middleware and layouts share application discovery and confl
   const router = await readFile(new URL('.go-ssr/go/router.go', root), 'utf8')
   assert.match(router, /Name: "login"/)
   assert.match(router, /MiddlewareAccessGlobal/)
+  assert.match(await readFile(new URL('.go-ssr/go/App.vue.go', root), 'utf8'), /RenderLayoutAccountWith/)
+  assert.match(await readFile(new URL('.go-ssr/go/layouts/account.vue.go', root), 'utf8'), /RenderLayoutAccountWith/)
   assert.match(await readFile(new URL('.go-ssr/application.d.ts', root), 'utf8'), /LayoutName = "account"/)
   await writeFile(new URL('src/pages/login.go.vue', root), '<template><p>Other</p></template>')
   await assert.rejects(generate(project), /src\/pages\/login.go.vue and account\/sign-in.go.vue/)

@@ -75,6 +75,7 @@ type HandlerOptions struct {
 	Match      func(string) *router.Route
 	DataClient *data.Client
 	Plugins    []Plugin
+	ErrorPage  ErrorRenderer
 	// Prepare runs after a route matches and before its middleware. It may seed
 	// request-local state or write a response and return false to stop.
 	Prepare func(http.ResponseWriter, *http.Request, *Page) bool
@@ -107,6 +108,7 @@ func NewHandlers(client Client, options HandlerOptions) (Handlers, error) {
 	}
 
 	document := options.routeHandler(app, plugins, "go-ssr.document", func(page *Page) {
+		page.errorPage = options.ErrorPage
 		if page.Navigate(options.DataClient) {
 			options.Document(page.w, page.r, page)
 		}

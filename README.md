@@ -9,9 +9,9 @@ runs without Node or a JavaScript engine.
 
 The compiler targets **SSR workloads**. Its [TypeScript subset](docs/compiler/typescript.md)
 covers typed data, pure render helpers and [async loaders](docs/data/loaders.md).
-Shared code follows a [concurrency safety contract](docs/compiler/typescript.md#generated-go-safety-contract)
-so independent requests can run in parallel while rendering stays sequential
-within each request.
+Shared code follows a [concurrency safety contract](docs/compiler/typescript.md#generated-go-safety-contract).
+Go can run independent sibling setups concurrently within a request while
+preserving template order in the rendered HTML.
 
 [Performance](#performance) · [How it works](#how-it-works) · [Limitations](#limitations) · [Integration guide](docs/platform/integration.md) · [Documentation](docs/README.md) · [Examples](#examples)
 

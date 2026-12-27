@@ -10,21 +10,22 @@ import (
 )
 
 func renderPageTransactions(out *ssr.Buffer) {
+
 	RenderPageTransactionsWith(out, nil, nil, ssr.Scope{})
 }
 
 func RenderPageTransactionsWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	vPortfolio := view1.UsePortfolioStore(&out.Pinia)
-	var slot0 func(string)
-	slot0 = func(slotScope string) {
+	var slot0 func(*ssr.Buffer, string)
+	slot0 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("<div class=\"section-title ledger-top\"")
 		out.WriteString(slotScope)
 		out.WriteString("><h2")
 		out.WriteString(slotScope)
-		var slot1 func(string)
+		var slot1 func(*ssr.Buffer, string)
 		out.WriteString(">Transaction history</h2>")
-		slot1 = func(slotScope string) {
+		slot1 = func(out *ssr.Buffer, slotScope string) {
 			out.SlotContent()
 			out.WriteString("<i class=\"ico download\"")
 			out.WriteString(slotScope)
@@ -33,9 +34,9 @@ func RenderPageTransactionsWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slot
 		_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("export")}}, ssr.Slots{
 			{Name: "default", Render: slot1},
 		})
-		var slot2 func(string)
+		var slot2 func(*ssr.Buffer, string)
 		out.WriteString("</div>")
-		slot2 = func(slotScope string) {
+		slot2 = func(out *ssr.Buffer, slotScope string) {
 			out.SlotContent()
 			out.WriteString("<thead")
 			out.WriteString(slotScope)
@@ -63,9 +64,9 @@ func RenderPageTransactionsWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slot
 				out.WriteString(slotScope)
 				out.WriteString("><button class=\"asset\"")
 				out.WriteString(slotScope)
-				var slot3 func(string)
+				var slot3 func(*ssr.Buffer, string)
 				out.WriteString(">")
-				slot3 = func(slotScope string) {
+				slot3 = func(out *ssr.Buffer, slotScope string) {
 					out.SlotContent()
 					out.WriteString("<i")
 					out.WriteString(slotScope)

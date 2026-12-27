@@ -3,8 +3,9 @@
 [go-ssr](../../README.md) / [Documentation](../README.md) / [Vue](../README.md#vue)
 
 Use a [shared loader](../data/loaders.md) in `<script setup>` when a component owns
-its data. Wrap the component in `<Suspense>` for pending UI and add a
-[parent error boundary](#component-error-capture) for failures.
+its data. Pages have a Suspense boundary. Add a nested `<Suspense>` to
+show local loading UI and an [error boundary](#component-error-capture)
+to recover locally.
 
 ## Async component setup
 
@@ -24,12 +25,11 @@ const percent = await loadWeekPercent()
 </template>
 ```
 
-Place the component under `<Suspense>`. During buffered SSR, Go waits for the
-default branch in render order. On a new browser mount Vue can display
-`#fallback` while waiting. Recover in the loader or in a parent component.
-The dashboard reuses the 500 ms chart deadline and displays an unavailable
-message on failure. An uncaught server error aborts page delivery.
-Use `Routine.parallel` inside a loader to overlap independent work.
+Go starts independent async component setups concurrently and publishes their
+HTML, Teleports and setup data in template order. On a new browser mount,
+Vue can show a Suspense `#fallback` while those setups run. Each loader
+still runs its own awaits in order. Use `Routine.parallel` when independent
+reads need to overlap inside one loader.
 
 **Every awaited setup result is public hydration data.** Return only the
 fields needed in the browser. Supported values are JSON scalars, named records,
@@ -52,39 +52,41 @@ loader. A setup result cannot be `undefined` or an unnamed object spread.
 
 ## Component error capture
 
-[WeeklyNote.go.vue](../../samples/dashboard/src/components/WeeklyNote.go.vue) keeps a
-failed weekly query local to the comparison panel. Place a synchronous parent
-around the async child, with a `Suspense` ancestor for the loading state.
+Use `<ErrorBoundary>` for local recovery in shared components. To migrate
+a direct `onErrorCaptured` hook, remove the hook and its failure flag. Move
+the affected subtree into the default slot. Define the fallback with
+`#fallback="{ error, retry }"`. The `error` object has public `statusCode`
+and `statusMessage` fields. Attach `retry` to a browser event to mount the
+default slot again.
 
 ```vue
 <script setup lang="ts">
-import { onErrorCaptured, ref } from 'vue'
+import ErrorBoundary from '@go-ssr/runtime/ErrorBoundary.go.vue'
 import WeeklyContext from './WeeklyContext.go.vue'
-
-const failed = ref(false)
-onErrorCaptured(() => {
-  failed.value = true
-  return false
-})
 </script>
 
 <template>
-  <strong v-if="failed">Weekly performance unavailable</strong>
-  <WeeklyContext v-else />
+  <ErrorBoundary>
+    <WeeklyContext />
+    <template #fallback="{ error, retry }">
+      <p>{{ error.statusMessage }}</p>
+      <button type="button" @click="retry">Retry</button>
+    </template>
+  </ErrorBoundary>
 </template>
 ```
 
-Use one hook per boundary and declare its local `ref(false)` immediately
-before the hook. The compiler accepts the synchronous, zero-argument callback
-above. It can only set that flag and stop propagation. Keep the failing child
-out of the fallback branch. Place unrelated queries outside the boundary
-because a failed render runs the boundary component again.
+Recoverable Colada failures are available in query state. A throw propagates
+to the nearest boundary. Use `createError` from `@go-ssr/runtime/errors`
+to give the browser an explicit status and public message.
 
-Go buffers the subtree's HTML, Teleports and setup results. When a descendant
-loader fails, Go discards that output and renders the fallback. The public
-snapshot carries a boolean marker for this instance. The browser and Node
-reference consume it before rendering, so hydration skips the failed query.
-Vue handles later errors through the hook. A fresh mount can try again.
-A failure in the fallback propagates to the next boundary. Request cancellation
-stops rendering. Go panics and arbitrary Vue error callbacks are outside this
-contract.
+On the server, a failed subtree cancels its pending descendants and waits
+for them to finish. Go discards the subtree's HTML, Teleports and hydration
+state, then renders the fallback. The browser reads the public error
+snapshot before mounting, so the failed branch makes no initial request.
+A failure in the fallback propagates to the next boundary.
+
+For comparison tests, give the Node reference renderer the setup snapshot
+from Go. Without that snapshot, Vue can capture a descendant's error after
+the parent has rendered. Its single pass cannot revisit the parent to
+produce the same fallback HTML.

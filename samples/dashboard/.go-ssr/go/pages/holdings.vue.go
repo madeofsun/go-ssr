@@ -9,6 +9,7 @@ import (
 )
 
 func renderPageHoldings(out *ssr.Buffer) {
+	defer out.Finish()
 	RenderPageHoldingsWith(out, nil, nil, ssr.Scope{})
 }
 

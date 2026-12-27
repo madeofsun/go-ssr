@@ -846,6 +846,161 @@ test('computed component selectors compile both prop contracts without a runtime
   )
 })
 
+test('explicit setup failures preserve only a public status and stop rendering', t => {
+  const script = `import { createError as denied } from '@go-ssr/runtime/errors'
+    if (true) throw denied({ statusCode: 403, statusMessage: 'Access denied' })`
+  const go = generate(script, '<p>private</p>')
+  const result = render(
+    t,
+    go,
+    `
+  renderList(&out)
+  fmt.Printf("%v|", out.Err())
+  `,
+  )
+  assert.equal(result, 'Access denied|')
+  assert.throws(() => generate(script.replace('403', '200')), /public fields only/)
+  assert.throws(() => generate(script.replace('403,', '403, secret: "hidden",')), /public fields only/)
+})
+
+test('independent generated async siblings start together and publish ordered output', t => {
+  const go = compile({
+    packageName: 'main',
+    modules: {
+      'load.go.ts': `import { defineQuery } from '@go-ssr/runtime/data'
+        export type Input = { id: string }
+        export type Item = { label: string }
+        export const request = defineQuery<Input, Item>('/api/item')
+        export async function load(input: Input): Promise<Item> { return await request(input) }`,
+    },
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        exported: true,
+        source: `<script setup lang="ts">import Item from './Item.go.vue'</script>
+          <template><Suspense><main><Item id="first"><i>projected</i></Item><hr/><Item id="second"/></main></Suspense></template>`,
+      },
+      Item: {
+        filename: 'Item.go.vue',
+        source: `<script setup lang="ts">
+            import { load } from './load.go'
+            const props = defineProps<{ id: string }>()
+            const item = await load({ id: props.id })
+          </script>
+          <template><p>{{ item.label }}<slot/></p><Teleport to="#status"><b>{{ item.label }}</b></Teleport></template>`,
+      },
+    },
+  })
+
+  const html = render(
+    t,
+    go,
+    `started := make(chan string, 2)
+    release := make(chan struct{})
+    server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+      id := r.URL.Query().Get("id")
+      started <- id
+      select {
+      case <-release:
+        w.Header().Set("Content-Type", "application/json")
+        fmt.Fprintf(w, "{%q:%q}", "label", id)
+      case <-r.Context().Done():
+      }
+    }))
+    defer server.Close()
+    defer close(release)
+    client, err := data.NewClient(server.URL, 5*time.Second)
+    if err != nil { panic(err) }
+    out.SetRequest(context.Background(), client)
+    done := make(chan struct{})
+    go func() { RenderList(&out); close(done) }()
+    ids := map[string]bool{}
+    for range 2 {
+      select {
+      case id := <-started: ids[id] = true
+      case <-time.After(4*time.Second): panic("async sibling did not start while the first was pending")
+      }
+    }
+    if !ids["first"] || !ids["second"] { panic(ids) }
+    release <- struct{}{}
+    release <- struct{}{}
+    <-done
+    if err := out.Err(); err != nil { panic(err) }
+    fmt.Print(out.Teleports()["#status"])`,
+    `import ("context"; "net/http"; "net/http/httptest"; "time"; "github.com/madeofsun/go-ssr/packages/runtime/go/data")`,
+  )
+  const source = '<!--teleport start--><!--teleport end-->'
+  const target = '<!--teleport start anchor-->'
+  const anchor = '<!--teleport anchor-->'
+  assert.equal(
+    html,
+    `${target}<b>first</b>${anchor}${target}<b>second</b>${anchor}` +
+      `<main><!--[--><p>first<!--[--><i>projected</i><!--]--></p>${source}<!--]--><hr>` +
+      `<!--[--><p>second<!--[--><!--]--></p>${source}<!--]--></main>`,
+  )
+})
+
+test('ErrorBoundary replaces a failed subtree and its failed nested fallback', t => {
+  const go = compile({
+    packageName: 'main',
+    modules: {
+      'fail.go.ts': `export async function fail(): Promise<string> {
+        throw Error('private upstream details')
+      }`,
+    },
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        exported: true,
+        source: `<script setup lang="ts">
+            import ErrorBoundary from '@go-ssr/runtime/ErrorBoundary.go.vue'
+            import Bad from './Bad.go.vue'
+          </script>
+          <template><main>
+            <ErrorBoundary>
+              <ErrorBoundary>
+                <p>discarded default</p>
+                <Teleport to="#status"><i>discarded target</i></Teleport>
+                <Bad/>
+                <template #fallback><p>discarded fallback</p><Bad/></template>
+              </ErrorBoundary>
+              <template #fallback="{ error, retry }">
+                <button @click="retry">{{ error.statusCode }} {{ error.statusMessage }}</button>
+              </template>
+            </ErrorBoundary>
+            <b>preserved sibling</b>
+          </main></template>`,
+      },
+      Bad: {
+        filename: 'Bad.go.vue',
+        source: `<script setup lang="ts">
+            import { fail } from './fail.go'
+            const label = await fail()
+          </script><template><p>{{ label }}</p></template>`,
+      },
+    },
+  })
+
+  const html = render(
+    t,
+    go,
+    `out.SetRequest(context.Background(), nil)
+    RenderList(&out)
+    if err := out.Err(); err != nil { panic(err) }
+    if out.Teleports() != nil { panic(out.Teleports()) }
+    setup, err := json.Marshal(out.SetupData())
+    if err != nil { panic(err) }
+    fmt.Println(string(setup))`,
+    'import ("context"; "encoding/json")',
+  )
+
+  assert.equal(
+    html,
+    '{"/0@ErrorBoundary:!error":{"statusCode":500,"statusMessage":"Internal Server Error"}}\n' +
+      '<main><!--[--><button>500 Internal Server Error</button><!--]--><b>preserved sibling</b></main>',
+  )
+})
+
 test('shared setup rejects plugin services missing from the shared registry', () => {
   const script = `import { usePluginServices } from '@go-ssr/platform-vue'`
   const message = /Unknown shared plugin service dialog/

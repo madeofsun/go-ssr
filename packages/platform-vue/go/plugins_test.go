@@ -178,7 +178,7 @@ func TestFailedPluginCollectorDiscardsDocument(t *testing.T) {
 	response := httptest.NewRecorder()
 	handlers.Document.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
 
-	if response.Code != http.StatusInternalServerError || response.Body.String() != "Server rendering failed\n" {
+	if response.Code != http.StatusInternalServerError || response.Body.String() != "Internal Server Error\n" {
 		t.Fatalf("published failed render: %d %s", response.Code, response.Body.String())
 	}
 }

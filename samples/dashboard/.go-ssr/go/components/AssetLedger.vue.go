@@ -16,13 +16,14 @@ type AssetLedgerProps struct {
 }
 
 func renderAssetLedger(out *ssr.Buffer, props *AssetLedgerProps) {
+	defer out.Finish()
 	RenderAssetLedgerWith(out, props, nil, nil, ssr.Scope{})
 }
 
 func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	vPortfolio := view1.UsePortfolioStore(&out.Pinia)
-	var slot0 func(string)
-	slot0 = func(slotScope string) {
+	var slot0 func(*ssr.Buffer, string)
+	slot0 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("<div class=\"section-title ledger-top\"")
 		out.WriteString(slotScope)
@@ -36,9 +37,9 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 		out.Text(strconv.Itoa(len(vPortfolio.Visible())))
 		out.WriteString("</span></h2><div class=\"table-actions\"")
 		out.WriteString(slotScope)
-		var slot1 func(string)
+		var slot1 func(*ssr.Buffer, string)
 		out.WriteString(">")
-		slot1 = func(slotScope string) {
+		slot1 = func(out *ssr.Buffer, slotScope string) {
 			out.SlotContent()
 			out.WriteString("<i class=\"ico sliders\"")
 			out.WriteString(slotScope)
@@ -53,8 +54,8 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 		_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("filter")}}, ssr.Slots{
 			{Name: "default", Render: slot1},
 		})
-		var slot2 func(string)
-		slot2 = func(slotScope string) {
+		var slot2 func(*ssr.Buffer, string)
+		slot2 = func(out *ssr.Buffer, slotScope string) {
 			out.SlotContent()
 			out.WriteString("<i class=\"ico download\"")
 			out.WriteString(slotScope)
@@ -65,10 +66,10 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 		})
 		out.WriteString("</div></div>")
 		if len(vPortfolio.Comparison()) > 0 {
-			provided3 := ssr.NamedSlots[*_spread19]{}
+			provided3 := ssr.NamedSlots[*_spread21]{}
 			items0 := vPortfolio.Comparison()
 			for i0 := range items0 {
-				provided3[items0[i0].Symbol] = func(slotScope string, provided3Props *_spread19) {
+				provided3[items0[i0].Symbol] = func(out *ssr.Buffer, slotScope string, provided3Props *_spread21) {
 					if vPortfolio.State.Model.Hidden {
 						out.SlotContent()
 						out.WriteString("<small")
@@ -97,8 +98,8 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 		} else {
 			out.WriteString("<!---->")
 		}
-		var slot4 func(string)
-		slot4 = func(slotScope string) {
+		var slot4 func(*ssr.Buffer, string)
+		slot4 = func(out *ssr.Buffer, slotScope string) {
 			out.SlotContent()
 			out.WriteString("<thead")
 			out.WriteString(slotScope)
@@ -118,9 +119,9 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 			out.WriteString(slotScope)
 			out.WriteString(">Last 7 days</th><th")
 			out.WriteString(slotScope)
-			var slot5 func(string, *_spread20)
+			var slot5 func(*ssr.Buffer, string, *_spread22)
 			out.WriteString(">Compare</th></tr></thead>")
-			slot5 = func(slotScope string, slot5Props *_spread20) {
+			slot5 = func(out *ssr.Buffer, slotScope string, slot5Props *_spread22) {
 				out.SlotContent()
 				out.WriteString("<td")
 				out.WriteString(slotScope)
@@ -128,9 +129,9 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 				out.Text(ssr.Classes(ssr.ClassString("asset"), ssr.Classes(ssr.ClassIf("selected", slot5Props.Selected))))
 				out.WriteString("\"")
 				out.WriteString(slotScope)
-				var slot6 func(string)
+				var slot6 func(*ssr.Buffer, string)
 				out.WriteString(">")
-				slot6 = func(slotScope string) {
+				slot6 = func(out *ssr.Buffer, slotScope string) {
 					out.SlotContent()
 					out.WriteString("<i")
 					out.WriteString(slotScope)
@@ -155,9 +156,9 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 				out.Text(slot5Props.Asset.Price)
 				out.WriteString("</td><td")
 				out.WriteString(slotScope)
-				var slot7 func(string)
+				var slot7 func(*ssr.Buffer, string)
 				out.WriteString(">")
-				slot7 = func(slotScope string) {
+				slot7 = func(out *ssr.Buffer, slotScope string) {
 					out.SlotContent()
 					out.WriteString("<i class=\"")
 					out.Text(ssr.Classes(ssr.ClassString("ico"), ssr.ClassString(func() string {

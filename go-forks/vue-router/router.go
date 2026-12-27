@@ -11,14 +11,16 @@ import (
 
 // Records are generated in Vue Router's priority order. Ancestors contains
 // only rendered layouts. ParentKeys also counts componentless folders.
+// IndexChildren lists the routes that activate a componentless parent's index link.
 type Record struct {
-	Name       string
-	Pattern    string
-	Segments   []string
-	Ancestors  []string
-	Index      bool
-	ParentKeys int
-	Middleware []Middleware
+	Name          string
+	Pattern       string
+	Segments      []string
+	Ancestors     []string
+	Index         bool
+	IndexChildren []string
+	ParentKeys    int
+	Middleware    []Middleware
 }
 
 type segment struct {
@@ -206,7 +208,8 @@ func (r *Route) Link(name string, params Params) (href string, active, exact boo
 
 	n := len(target.Segments)
 	parentIndex := target.Index && n < len(r.current.Segments) && slices.Equal(target.Segments, r.current.Segments[:n])
-	active = target == r.current || slices.Contains(r.current.Ancestors, name) || parentIndex
+	active = target == r.current || slices.Contains(r.current.Ancestors, name) || parentIndex ||
+		slices.Contains(target.IndexChildren, r.current.Name)
 
 	var path strings.Builder
 	keys := 0

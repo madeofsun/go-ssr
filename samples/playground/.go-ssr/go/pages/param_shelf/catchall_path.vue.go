@@ -51,6 +51,7 @@ func (v PageParamShelfCatchallPathProps) MarshalJSON() ([]byte, error) {
 }
 
 func renderPageParamShelfCatchallPath(out *ssr.Buffer, props *PageParamShelfCatchallPathProps) {
+
 	RenderPageParamShelfCatchallPathWith(out, props, nil, nil, ssr.Scope{})
 }
 
@@ -61,9 +62,9 @@ func RenderPageParamShelfCatchallPathWith(out *ssr.Buffer, props *PageParamShelf
 	out.Text(props.Shelf)
 	out.WriteString("/")
 	out.Text(props.Path)
-	var slot0 func(string)
+	var slot0 func(*ssr.Buffer, string)
 	out.WriteString("</code>.</p>")
-	slot0 = func(slotScope string) {
+	slot0 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("Return to the reading list")
 	}

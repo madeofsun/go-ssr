@@ -1,6 +1,7 @@
 // The compiler tracks runtime packages separately from standard library imports.
 // Resolve only import metadata, never strings in the application's source.
 export const goPackages = {
+  apperror: 'packages/runtime/go/apperror',
   ssr: 'packages/runtime/go/ssr',
   data: 'packages/runtime/go/data',
   routine: 'packages/runtime/go/routine',

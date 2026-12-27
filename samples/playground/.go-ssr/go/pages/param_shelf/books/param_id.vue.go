@@ -53,6 +53,7 @@ func (v PageParamShelfBooksParamIdProps) MarshalJSON() ([]byte, error) {
 }
 
 func renderPageParamShelfBooksParamId(out *ssr.Buffer, props *PageParamShelfBooksParamIdProps) {
+
 	RenderPageParamShelfBooksParamIdWith(out, props, nil, nil, ssr.Scope{})
 }
 

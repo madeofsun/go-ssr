@@ -40,7 +40,7 @@ The four npm libraries share a version. The corresponding Go module is
 install the matching versions in an application with its own `go.mod`.
 
 ```sh
-npm install @go-ssr/platform-vue@0.1.0 @go-ssr/runtime@0.1.0 vue@3.5.48 vue-router@5.7.6 pinia@4.1.1
+npm install @go-ssr/platform-vue@0.1.0 @go-ssr/runtime@0.1.0 vue@3.5.48 vue-router@5.7.6 pinia@4.1.1 @pinia/colada@2.0.4
 npm install -D vite@8.4.5
 go get github.com/madeofsun/go-ssr/packages/platform-vue/go@v0.1.0
 ```

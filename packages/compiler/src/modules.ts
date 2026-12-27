@@ -1,3 +1,4 @@
+import { importError } from './app-error.js'
 import type { FunctionBinding, RecordEnvironment } from './functions.js'
 import type { AsyncBinding } from './loaders.js'
 import type { ModuleSymbols } from './symbols.js'
@@ -152,7 +153,7 @@ export const compileModule = (filename: string, source: string, common: ModuleCo
       filename,
       source,
       () => {
-        if (visit?.(node, env, exports)) return
+        if (visit?.(node, env, exports) || importError(node, env)) return
 
         if (node.type === 'ImportDeclaration' && node.source.value === asyncModule) {
           check(node.specifiers.length, 'Expected a named Routine import')

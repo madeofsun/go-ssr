@@ -9,6 +9,7 @@ import (
 )
 
 func renderCounter(out *ssr.Buffer) {
+
 	RenderCounterWith(out, nil, nil, ssr.Scope{})
 }
 

@@ -1099,8 +1099,11 @@ for (const failure of ['503', 'deadline']) {
     assert.doesNotMatch(html, /private upstream error/)
 
     const data = JSON.parse(await page.locator('#setup-data').textContent())
-    assert.deepEqual(Object.values(data), [true])
-    assert.match(Object.keys(data)[0], /WeeklyNote\.go\.vue:!failed$/)
+    const expected =
+      failure === 'deadline'
+        ? { statusCode: 504, statusMessage: 'Gateway Timeout' }
+        : { statusCode: 500, statusMessage: 'Internal Server Error' }
+    assert.deepEqual(Object.values(data), [expected])
 
     await page.getByText('Weekly performance unavailable').waitFor()
     assert.ok(await page.evaluate(() => window.initialWeek === document.querySelector('.weekly-context strong')))
@@ -1109,11 +1112,15 @@ for (const failure of ['503', 'deadline']) {
     assert.equal(requests.length, 2)
 
     failing = false
+    await button('Retry weekly performance').click()
+    await page.getByText(/Portfolio last week/).waitFor()
+    assert.equal(requests.length, 3)
+
     await button('Clear all').click()
     await button('Compare AAPL').click()
     await page.getByText(/Portfolio last week/).waitFor()
 
-    assert.equal(requests.length, 3)
+    assert.equal(requests.length, 4)
     assert.deepEqual(errors, [])
   })
 }

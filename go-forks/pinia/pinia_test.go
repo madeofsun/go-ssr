@@ -58,7 +58,7 @@ func TestUse(t *testing.T) {
 	}
 }
 
-func TestFailedCaptureDiscardsFirstUses(t *testing.T) {
+func TestFailedBoundaryDiscardsFirstUses(t *testing.T) {
 	var out ssr.Buffer
 	out.SetRequest(context.Background(), nil)
 	use := func(id string) *state {
@@ -66,18 +66,16 @@ func TestFailedCaptureDiscardsFirstUses(t *testing.T) {
 	}
 
 	outer := use("outer")
-	out.Capture("panel", func(failed bool) {
-		if failed {
-			use("fallback")
-			return
-		}
+	out.ErrorBoundary(func(*ssr.Buffer, string) {
 		use("discarded")
 		ssr.Await(&out, "load", func(context.Context, *data.Client) (bool, error) {
 			return false, errors.New("unavailable")
 		})
+	}, func(*ssr.Buffer, string, *ssr.BoundarySlot) {
+		use("fallback")
 	})
 
-	out.Capture("success", func(bool) { use("live") })
+	out.ErrorBoundary(func(*ssr.Buffer, string) { use("live") }, nil)
 	stores := out.Pinia.State()
 	if out.Err() != nil || len(stores) != 3 || stores["outer"] != outer || stores["fallback"] == nil || stores["live"] == nil {
 		t.Fatalf("expected only the surviving stores, got %v, %v", stores, out.Err())

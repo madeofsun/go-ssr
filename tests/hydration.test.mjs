@@ -356,8 +356,8 @@ for (const mode of ['Vue', 'Go']) {
       ['/library', 302, '/reading'],
       ['/reading/progress/typo', 302, '/reading/progress'],
       ['/a%2Fb/progress/old', 302, '/a%2Fb/progress'],
-      ['/reading/progress?requireGoal=1', 403],
-      ['/missing/progress?requireGoal=%31&requireGoal=0', 403],
+      ['/reading/progress?requireGoal=1', 404],
+      ['/missing/progress?requireGoal=%31&requireGoal=0', 404],
     ]) {
       const response = await fetch(origin + path, { redirect: 'manual' })
       assert.equal(response.status, status, path)
@@ -389,7 +389,7 @@ for (const mode of ['Vue', 'Go']) {
     for (let i = 0; i < 5; i++) await page.getByRole('button', { name: 'Log 2 minutes' }).click()
 
     assert.deepEqual(await push('/reading/progress?requireGoal=1'), [false, '/reading/progress?requireGoal=1'])
-    assert.equal((await fetch(origin + '/reading/progress?requireGoal=1')).status, 403)
+    assert.equal((await fetch(origin + '/reading/progress?requireGoal=1')).status, 404)
 
     await page.getByRole('link', { name: 'Reading list' }).click()
     await page.locator('summary').click()

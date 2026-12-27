@@ -63,7 +63,7 @@ export const slotContract = (component, models) => {
 
   const declaration = () => {
     if (!scoped.size) return ''
-    const fields = Array.from(scoped.values(), ({ id, type }) => `${id} func(string, ${type})`)
+    const fields = Array.from(scoped.values(), ({ id, type }) => `${id} func(*ssr.Buffer, string, ${type})`)
     const cases = Array.from(scoped, ([key, { id }]) => `case ${JSON.stringify(key)}: return s.${id} != nil`)
     return `type ${name} struct {
       ssr.Slots

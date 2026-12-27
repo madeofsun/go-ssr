@@ -14,8 +14,9 @@ func main() {
 	flag.Parse()
 
 	handlers, err := platform.NewHandlers(client, platform.HandlerOptions{
-		Match:   vueApp.MatchRoute,
-		Plugins: vueApp.Plugins(),
+		Match:     vueApp.MatchRoute,
+		Plugins:   vueApp.Plugins(),
+		ErrorPage: vueApp.ErrorPage,
 		Document: func(w http.ResponseWriter, r *http.Request, page *platform.Page) {
 			page.Render(vueApp.RenderApp)
 		},

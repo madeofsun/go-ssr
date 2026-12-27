@@ -144,8 +144,14 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   assert.equal(navigation.headers.get('content-type'), 'application/json')
   assert.equal(navigation.headers.get('cache-control'), 'no-store')
   assert.deepEqual(await navigation.json(), { data: { path: '/' } })
-  assert.equal((await fetch(origin + '/?preview=1', { headers: auth })).status, 403)
-  assert.equal((await fetch(origin + '/navigation/?preview=1', { headers: auth })).status, 403)
+  assert.equal((await fetch(origin + '/?preview=1', { headers: auth })).status, 404)
+  assert.equal((await fetch(origin + '/navigation/?preview=1', { headers: auth })).status, 404)
+
+  for (const prefix of ['', '/navigation']) {
+    const denied = await fetch(origin + prefix + '/?denied=1', { headers: auth })
+    assert.equal(denied.status, 403)
+    assert.equal((await denied.text()).trim(), 'Access denied')
+  }
 
   const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
   t.after(() => browser.close())
@@ -198,10 +204,16 @@ test('an external Colada app hydrates settled queries once and follows reactive 
     return route.fulfill({ json: { label: 'from browser ' + target } })
   })
 
+  const checkHead = async target => {
+    assert.equal(await page.title(), target)
+    assert.equal(await page.locator('meta[name="description"]').getAttribute('content'), 'Greeting ' + target)
+    assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), '/' + target)
+  }
   const getEntries = html => JSON.parse(html.match(/id="colada-state">(.+?)<\/script>/)[1])
   const response = await page.goto(origin + '/Go')
   const html = await response.text()
   assert.equal(response.status(), 200)
+  assert.match(html, /<title[^>]*>Go<\/title>/)
   assert.match(html, /<button>from Go 0<\/button>/)
   assert.match(html, /<p>from Go is idle<\/p>/)
   const entries = getEntries(html)
@@ -212,14 +224,25 @@ test('an external Colada app hydrates settled queries once and follows reactive 
   await page.locator('body[data-query-ready="Go"]').waitFor()
   await page.getByRole('button', { name: 'from Go 0' }).click()
   await page.getByRole('button', { name: 'from Go 1' }).waitFor()
+  await checkHead('Go')
   assert.deepEqual(nativeRequests, ['Go'])
   assert.deepEqual(browserRequests, [])
 
   // Later zero-freshness reads refetch while the reused button keeps its local count.
   assert.deepEqual(await navigate(page, '/Vue'), [false, '/Vue'])
   await page.getByRole('button', { name: 'from browser Vue 1' }).waitFor()
+  await checkHead('Vue')
+
+  await page.goBack()
+  await page.getByRole('button', { name: 'from browser Go 1' }).waitFor()
+  await checkHead('Go')
+
+  await page.goForward()
+  await page.getByRole('button', { name: 'from browser Vue 1' }).waitFor()
+  await checkHead('Vue')
   assert.deepEqual(await navigate(page, '/Go'), [false, '/Go'])
   await page.getByRole('button', { name: 'from browser Go 1' }).waitFor()
+  await checkHead('Go')
   assert.ok(browserRequests.includes('Vue'))
   assert.ok(browserRequests.includes('Go'))
 
@@ -242,6 +265,28 @@ test('an external Colada app hydrates settled queries once and follows reactive 
   assert.deepEqual(await navigate(page, '/Error'), [false, '/Error'])
   await page.getByRole('button', { name: 'from browser Error 0' }).waitFor()
   assert.ok(browserRequests.includes('Error'))
+
+  nativeRequests.length = 0
+  browserRequests.length = 0
+  await page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState === 'interactive') window.initialParagraphs = [...document.querySelectorAll('main p')]
+    })
+  })
+  const siblings = await page.goto(origin + '/siblings')
+  assert.equal(siblings.status(), 200)
+  const documentHTML = await siblings.text()
+  assert.match(documentHTML, /<title[^>]*>inner<\/title>/)
+  assert.match(documentHTML, /content="Greeting inner"/)
+  assert.match(documentHTML, /href="\/inner"/)
+  await page.locator('body[data-sibling="ready"][data-inner="ready"]').waitFor()
+  await checkHead('inner')
+  assert.deepEqual(nativeRequests.sort(), ['description', 'first', 'inner', 'last', 'sibling', 'title'])
+  assert.deepEqual(browserRequests, [])
+  assert.equal(await page.getByText('from sibling', { exact: true }).count(), 1)
+  assert.equal(await page.getByText('from inner', { exact: true }).count(), 1)
+
+  assert.ok(await page.evaluate(() => window.initialParagraphs.every(node => node.isConnected)))
   assert.deepEqual(errors, [])
 })
 
@@ -335,6 +380,32 @@ export default definePlugin({
   }
 })`,
   )
+  mkdirSync(join(app, 'src/middleware'), { recursive: true })
+  writeFileSync(
+    join(app, 'src/middleware/deny.global.go.ts'),
+    `
+import { defineRouteMiddleware } from '@go-ssr/runtime/router'
+import { createError } from '@go-ssr/runtime/errors'
+
+export default defineRouteMiddleware(async to => {
+  if (to.query.denied === '1') throw createError({ statusCode: 403, statusMessage: 'Access denied' })
+})
+`,
+  )
+  writeFileSync(
+    join(app, 'src/pages/details.go.vue'),
+    `<script setup lang="ts">
+import { useHead } from '@go-ssr/runtime/head'
+definePage({ name: 'details' })
+useHead({ title: 'Initial', meta: [{ name: 'description', content: 'superseded' }] })
+useHead({
+  title: 'Details & notes',
+  meta: [{ name: 'description', content: 'Public <notes>' }],
+  link: [{ rel: 'canonical', href: '/details' }, { rel: 'canonical', href: '/details' }],
+})
+</script>
+<template><p>Details</p></template>`,
+  )
   const page = join(app, 'src/pages/index.go.vue')
   const original = readFileSync(page, 'utf8')
     .replace(
@@ -373,4 +444,28 @@ definePage(`,
   assert.equal(await tab.title(), 'from Go / public session / hello')
 
   assert.equal(await tab.locator('#app p').textContent(), 'hello 42 hello')
+
+  const details = await (await fetch(origin + '/details')).text()
+  assert.equal(details.match(/<title\b/g)?.length, 1)
+  assert.match(details, /Details &amp; notes<\/title>/)
+  assert.match(details, /Public &lt;notes&gt;/)
+  assert.doesNotMatch(details, /superseded/)
+  assert.equal(details.match(/rel="canonical"/g)?.length, 1)
+  await navigate(tab, '/details')
+  await tab.waitForFunction(() => document.title === 'Details & notes')
+  assert.equal(await tab.locator('meta[name=description]').count(), 1)
+  assert.equal(await tab.locator('link[rel=canonical]').count(), 1)
+  await navigate(tab, '/')
+  await tab.waitForFunction(() => !document.head.querySelector('[data-go-ssr]'))
+  assert.equal(await tab.title(), 'from Go / public session / hello')
+
+  await assert.rejects(navigate(tab, '/?denied=1'), /Access denied/)
+  await tab.getByRole('heading', { name: '403' }).waitFor()
+  const denied = await tab.goto(origin + '/?denied=1')
+  assert.equal(denied.status(), 403)
+  const failure = await denied.text()
+  assert.match(failure, /<h1>403<\/h1>/)
+  assert.doesNotMatch(failure, /plugin-state|privateLabel|not-in-html|public session/)
+  await tab.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
+  assert.equal(await tab.locator('main p').textContent(), 'Access denied')
 })

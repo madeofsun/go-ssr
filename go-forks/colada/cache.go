@@ -41,6 +41,9 @@ func success[T any](value T) State[T] {
 }
 
 type Cache struct {
+	parent  *Cache
+	visible map[string]result
+
 	mu      sync.Mutex
 	entries map[string]result
 	pending map[string]*flight
@@ -62,10 +65,10 @@ type result struct {
 }
 
 type flight struct {
-	done   chan struct{}
-	cancel context.CancelFunc
-	state  queryState
-	err    error
+	done      chan struct{}
+	cancel    context.CancelFunc
+	result    result
+	abandoned bool
 }
 
 type Entry[T any] struct {
@@ -87,26 +90,65 @@ func Ensure[T any](c *Cache, options Options[T]) Entry[T] {
 	return Entry[T]{c, options, string(hash)}
 }
 
-func (e Entry[T]) Seed(value T) {
-	c := e.cache
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e.publish(success(value), nil)
+func (c *Cache) storage() *Cache {
+	for c.parent != nil {
+		c = c.parent
+	}
+	return c
 }
 
-func (e Entry[T]) publish(state State[T], err error) {
-	c := e.cache
+// Scope shares cached and pending reads while staging the hydration snapshot.
+func (c *Cache) Scope() *Cache { return &Cache{parent: c} }
+
+// Commit adds this scope's reads to its parent's hydration snapshot.
+func (c *Cache) Commit() {
+	parent := c.parent
+	storage := c.storage()
+	storage.mu.Lock()
+	defer storage.mu.Unlock()
+
+	if parent.visible == nil {
+		parent.visible = c.visible
+	} else {
+		maps.Copy(parent.visible, c.visible)
+	}
+	c.visible = nil
+}
+
+// remember runs under the shared cache lock, including for a scoped read.
+func (e Entry[T]) remember(entry result) {
+	if e.cache.visible == nil {
+		e.cache.visible = make(map[string]result)
+	}
+	e.cache.visible[e.hash] = entry
+}
+
+func (e Entry[T]) Seed(value T) {
+	c := e.cache.storage()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e.publish(c, success(value), nil)
+}
+
+func (e Entry[T]) publish(c *Cache, state State[T], err error) result {
 	if c.entries == nil {
 		c.entries = make(map[string]result)
 	}
-	c.entries[e.hash] = result{key: e.options.Key, state: state, when: c.clock(), err: err}
+	entry := result{key: e.options.Key, state: state, when: c.clock(), err: err}
+	c.entries[e.hash] = entry
+	e.remember(entry)
+	return entry
 }
 
 func (e Entry[T]) Get() (T, bool) {
-	c := e.cache
+	c := e.cache.storage()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	state, ok := c.entries[e.hash].state.(State[T])
+	entry := c.entries[e.hash]
+	state, ok := entry.state.(State[T])
+	if ok {
+		e.remember(entry)
+	}
 	return state.Data, ok && state.HasData
 }
 
@@ -132,60 +174,83 @@ func read[T any](state queryState, err error) (*State[T], error) {
 }
 
 func (e Entry[T]) load(ctx context.Context, client *data.Client, force bool) (*State[T], error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	c := e.cache
-	c.mu.Lock()
-	cached := c.entries[e.hash]
-	if cached.state != nil {
-		if _, ok := cached.state.(State[T]); !ok {
-			c.mu.Unlock()
-			return nil, ErrKeyType
+	c := e.cache.storage()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-	}
 
-	if previous := c.pending[e.hash]; previous != nil {
-		if !force {
-			c.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-previous.done:
-				return read[T](previous.state, previous.err)
+		c.mu.Lock()
+		cached := c.entries[e.hash]
+		if cached.state != nil {
+			if _, ok := cached.state.(State[T]); !ok {
+				c.mu.Unlock()
+				return nil, ErrKeyType
 			}
 		}
-		previous.cancel()
-	}
 
-	if !force && cached.state != nil {
-		fresh := cached.err == nil && c.clock().Sub(cached.when).Milliseconds() < e.options.StaleTimeMs
-		if c.initial || fresh {
-			c.mu.Unlock()
-			return read[T](cached.state, cached.err)
+		if previous := c.pending[e.hash]; previous != nil {
+			if !force {
+				c.mu.Unlock()
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-previous.done:
+					if previous.abandoned {
+						// The loading subtree was cancelled. A live borrower can still read this key.
+						continue
+					}
+					state, err := read[T](previous.result.state, previous.result.err)
+					if state != nil && ctx.Err() == nil {
+						c.mu.Lock()
+						e.remember(previous.result)
+						c.mu.Unlock()
+					}
+					return state, err
+				}
+			}
+			previous.cancel()
 		}
-	}
 
-	if c.pending == nil {
-		c.pending = make(map[string]*flight)
-	}
-	child, cancel := context.WithCancel(ctx)
-	defer cancel()
-	pending := &flight{done: make(chan struct{}), cancel: cancel}
-	c.pending[e.hash] = pending
-	c.mu.Unlock()
+		if !force && cached.state != nil {
+			fresh := cached.err == nil && c.clock().Sub(cached.when).Milliseconds() < e.options.StaleTimeMs
+			if c.initial || fresh {
+				e.remember(cached)
+				c.mu.Unlock()
+				return read[T](cached.state, cached.err)
+			}
+		}
 
-	value, err := e.options.Query(child, client)
+		if c.pending == nil {
+			c.pending = make(map[string]*flight)
+		}
+		child, cancel := context.WithCancel(ctx)
+		pending := &flight{done: make(chan struct{}), cancel: cancel, abandoned: true}
+		c.pending[e.hash] = pending
+		c.mu.Unlock()
+
+		defer cancel()
+		return e.resolve(ctx, child, client, c, pending)
+	}
+}
+
+func (e Entry[T]) resolve(parent, ctx context.Context, client *data.Client, c *Cache, pending *flight) (*State[T], error) {
+	defer func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.pending[e.hash] == pending {
+			delete(c.pending, e.hash)
+		}
+		close(pending.done)
+	}()
+	value, err := e.options.Query(ctx, client)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	defer close(pending.done)
-	if c.pending[e.hash] == pending {
-		delete(c.pending, e.hash)
-	}
-	// A superseded loader may have ignored cancellation and returned success.
-	if cancelled := child.Err(); cancelled != nil {
-		pending.err = cancelled
+	// A superseded or cancelled loader may have ignored cancellation and returned success.
+	if cancelled := ctx.Err(); cancelled != nil {
+		pending.result.err = cancelled
+		pending.abandoned = parent.Err() != nil
 		return nil, cancelled
 	}
 
@@ -196,17 +261,9 @@ func (e Entry[T]) load(ctx context.Context, client *data.Client, force bool) (*S
 		state.Status = "error"
 		state.Error = &QueryError{Message: "Query failed"}
 	}
-	pending.state, pending.err = state, err
-	e.publish(state, err)
+	pending.result = e.publish(c, state, err)
+	pending.abandoned = false
 	return &state, err
-}
-
-// Fork creates a savepoint at a sequential component boundary. Published
-// values are immutable. In-flight work is never shared across boundaries.
-func (c *Cache) Fork() *Cache {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return &Cache{entries: maps.Clone(c.entries), now: c.now, initial: c.initial}
 }
 
 type Snapshot struct {
@@ -226,12 +283,13 @@ func (s State[T]) data() any {
 // Snapshot uses relative ages so browser and server clocks can differ.
 // The JS adapter hashes the original keys with Colada's own toCacheKey.
 func (c *Cache) Snapshot() []Snapshot {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := c.clock()
+	storage := c.storage()
+	storage.mu.Lock()
+	defer storage.mu.Unlock()
+	now := storage.clock()
 	var items []Snapshot
-	for _, hash := range slices.Sorted(maps.Keys(c.entries)) {
-		entry := c.entries[hash]
+	for _, hash := range slices.Sorted(maps.Keys(c.visible)) {
+		entry := c.visible[hash]
 		items = append(items, Snapshot{
 			Key:   slices.Clone(entry.key),
 			Data:  entry.state.data(),

@@ -12,14 +12,15 @@ import (
 )
 
 func renderPageIndex(out *ssr.Buffer) {
+	defer out.Finish()
 	RenderPageIndexWith(out, nil, nil, ssr.Scope{})
 }
 
 func RenderPageIndexWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	vPortfolio := view1.UsePortfolioStore(&out.Pinia)
-	var slot0 func(string)
+	var slot0 func(*ssr.Buffer, string)
 	out.WriteString("<!--[--><section class=\"summary\" aria-label=\"Performance\">")
-	slot0 = func(slotScope string) {
+	slot0 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("<div class=\"total-label\"")
 		out.WriteString(slotScope)
@@ -55,9 +56,9 @@ func RenderPageIndexWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scop
 		if vPortfolio.State.Model.Trend != nil {
 			out.WriteString("<div class=\"returns\"")
 			out.WriteString(slotScope)
-			var slot1 func(string)
+			var slot1 func(*ssr.Buffer, string)
 			out.WriteString(">")
-			slot1 = func(slotScope string) {
+			slot1 = func(out *ssr.Buffer, slotScope string) {
 				out.SlotContent()
 				out.WriteString("<i class=\"ico up\"")
 				out.WriteString(slotScope)
@@ -164,16 +165,16 @@ func RenderPageIndexWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scop
 	_integration1.VCard(out, _integration1.VCardProps{Variant: "flat"}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("panel balance")}}, ssr.Slots{
 		{Name: "default", Render: slot0},
 	})
-	var slot2 func(string)
-	slot2 = func(slotScope string) {
+	var slot2 func(*ssr.Buffer, string)
+	slot2 = func(out *ssr.Buffer, slotScope string) {
 		out.SlotContent()
 		out.WriteString("<div class=\"section-title\"")
 		out.WriteString(slotScope)
 		out.WriteString("><h2")
 		out.WriteString(slotScope)
-		var slot3 func(string)
+		var slot3 func(*ssr.Buffer, string)
 		out.WriteString(">Allocation</h2>")
-		slot3 = func(slotScope string) {
+		slot3 = func(out *ssr.Buffer, slotScope string) {
 			out.SlotContent()
 			out.WriteString("<i class=\"ico expand\"")
 			out.WriteString(slotScope)

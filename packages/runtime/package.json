@@ -15,11 +15,20 @@
   "files": [
     "dist/*.js",
     "dist/*.d.ts",
-    "vue/ClientOnly.go.vue"
+    "vue/ClientOnly.go.vue",
+    "vue/ErrorBoundary.go.vue"
   ],
   "exports": {
     "./macros": {
       "types": "./dist/macros.d.ts"
+    },
+    "./head": {
+      "types": "./dist/head.d.ts",
+      "default": "./dist/head.js"
+    },
+    "./errors": {
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
     },
     "./router": {
       "types": "./dist/router.d.ts",
@@ -41,7 +50,8 @@
       "types": "./dist/format.d.ts",
       "default": "./dist/format.js"
     },
-    "./ClientOnly.go.vue": "./vue/ClientOnly.go.vue"
+    "./ClientOnly.go.vue": "./vue/ClientOnly.go.vue",
+    "./ErrorBoundary.go.vue": "./vue/ErrorBoundary.go.vue"
   },
   "peerDependencies": {
     "@pinia/colada": "2.0.4",

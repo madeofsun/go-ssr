@@ -5,7 +5,7 @@ type GreetingInput = { target: string }
 type Greeting = { label: string }
 export const loadGreeting = defineQuery<GreetingInput, Greeting>('/api/greeting')
 
-const load = async (target: string): Promise<string> => {
+export const load = async (target: string): Promise<string> => {
   const result = await loadGreeting({ target })
   if (result.label === 'private loader error') throw Error('private loader error')
   return result.label

@@ -10,6 +10,7 @@ import (
 )
 
 func RenderApp(out *ssr.Buffer, props *view1.ReadingList) {
+
 	renderAppWith(out, props, nil, nil, ssr.Scope{})
 }
 

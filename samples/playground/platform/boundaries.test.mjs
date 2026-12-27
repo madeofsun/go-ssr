@@ -1083,3 +1083,22 @@ for (const side of ['server', 'client']) {
     )
   })
 }
+
+test('ErrorBoundary builds with the linked runtime in both Vue targets', async t => {
+  const page = `<script setup lang="ts">
+    import ErrorBoundary from '@go-ssr/runtime/ErrorBoundary.go.vue'
+  </script><template><ErrorBoundary><p>content</p>
+    <template #fallback="{ error, retry }">
+      <button @click="retry">Try again: {{ error.statusMessage }}</button>
+    </template>
+  </ErrorBoundary></template>`
+
+  for (const side of ['server', 'client']) {
+    const code = await bundle(t, side, {
+      [`entry-${side}.ts`]: "export { default } from './Page.go.vue'",
+      'Page.go.vue': page,
+    })
+    assert.match(code, /Try again:/)
+    assert.match(code, /useErrorBoundary/)
+  }
+})

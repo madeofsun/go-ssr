@@ -30,7 +30,7 @@ export const writeApplicationTypes = (root: URL, pages: Pages, plugins: PluginFi
   const contents = `import type { RouteNamedMap } from 'vue-router/auto-routes'
 
 export type RouteName = keyof RouteNamedMap
-export type LayoutName = ${union(pages.layouts)}
+export type LayoutName = ${union([...pages.layouts.keys()])}
 export type MiddlewareName = ${union(middleware)}
 export type Configuration = ${config}
 export type PageMetadata = {
@@ -53,6 +53,8 @@ ${services.join('\n')}
 declare module 'vue-router' {
   interface RouteMeta {
     layout?: LayoutName | false
+    key?: 'path' | 'fullPath' | false
+    keepAlive?: boolean
   }
 }
 `
