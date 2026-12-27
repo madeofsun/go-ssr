@@ -17,6 +17,7 @@ type NamedDestination = {
 
 type Destination = string | NamedDestination
 type Result = void | boolean | Destination
+export type Loader = (to: RouteLocation) => Promise<void>
 export type Middleware = (to: RouteLocation, from: RouteLocation | undefined) => Promise<Result>
 
 type Route = {
@@ -42,6 +43,10 @@ export const defineRouteMiddleware = (body: Middleware): Middleware => {
   return bindLoader(body as unknown as CompiledLoader<Parameters<Middleware>, Result>)
 }
 
+export const defineLoader = (body: Loader): Loader => {
+  return bindLoader(body as unknown as CompiledLoader<Parameters<Loader>, void>)
+}
+
 const values = (input: Route['params'] | Route['query']): Values => {
   const result = Object.create(null)
   for (const [key, raw] of Object.entries(input)) {
@@ -51,7 +56,7 @@ const values = (input: Route['params'] | Route['query']): Values => {
   return result
 }
 
-const location = (route: Route): RouteLocation => {
+export const routeLocation = (route: Route): RouteLocation => {
   const { name, path, fullPath, params, query } = route
   // Go's RawQuery omits a bare trailing '?'. Keep empty required
   // catch-all parameters distinct from absent optional parameters.
@@ -98,11 +103,11 @@ export const createNavigationGuard = ({ app, globals, resolve, signal }: GuardOp
     try {
       const first = to.redirectedFrom ?? to
       const seen = chains.get(first) ?? new Set()
-      const target = location(to)
+      const target = routeLocation(to)
       checkRedirect(seen, target.fullPath)
       seen.add(target.fullPath)
 
-      const previous = from.matched.length ? location(from) : undefined
+      const previous = from.matched.length ? routeLocation(from) : undefined
       // Merged to.meta would discard a parent layout's middleware.
       const rules = new Set([...globals, ...to.matched.flatMap(record => record.meta.middleware ?? [])])
       for (const rule of rules) {

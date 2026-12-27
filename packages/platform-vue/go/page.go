@@ -37,6 +37,8 @@ type Page struct {
 	errorPage    ErrorRenderer
 	setupPlugins func() (Services, []hydrationValue, error)
 	pluginState  []hydrationValue
+	loaders      []router.LoaderState
+	appContext   context.Context
 }
 
 func (p *Page) ClientOnly() {
@@ -87,10 +89,15 @@ func (p *Page) requestEnded() bool {
 // Navigate returns true only when the handler should continue to render.
 // OnError can translate navigation and setup failures to application statuses.
 func (p *Page) Navigate(client *data.Client) bool {
-	return p.navigate(client, func(path string) {
+	if !p.navigate(client, func(path string) {
 		p.w.Header().Set("Location", path)
 		p.w.WriteHeader(http.StatusFound)
-	})
+	}) {
+		return false
+	}
+
+	_, ok := p.runLoaders(nil)
+	return ok
 }
 
 func (p *Page) navigate(client *data.Client, redirect func(string)) bool {
@@ -111,6 +118,7 @@ func (p *Page) navigate(client *data.Client, redirect func(string)) bool {
 	}
 
 	ctx = p.Out.SetRequest(ctx, client)
+	p.appContext = ctx
 	decision, err := p.Out.Route.Navigate(ctx, p.r.URL.RawQuery)
 	if p.requestEnded() {
 		return false
@@ -129,6 +137,24 @@ func (p *Page) navigate(client *data.Client, redirect func(string)) bool {
 		redirect(decision.Path)
 	}
 	return false
+}
+
+func (p *Page) runLoaders(selected []string) ([]colada.Snapshot, bool) {
+	states, queries, err := p.Out.Route.RunLoaders(p.appContext, p.r.URL.RawQuery, selected)
+	if p.requestEnded() {
+		return nil, false
+	}
+	if errors.Is(err, router.ErrLoaderSelection) {
+		http.Error(p.w, "invalid loader selection", http.StatusBadRequest)
+		return nil, false
+	}
+	if err != nil {
+		p.fail(err)
+		return nil, false
+	}
+
+	p.loaders = states
+	return queries, true
 }
 
 // Render buffers the entire page so a failed setup never publishes partial state.

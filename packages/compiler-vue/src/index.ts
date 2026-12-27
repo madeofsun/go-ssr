@@ -1100,7 +1100,7 @@ const lower = (
     modules,
     models,
     imports,
-    pages?.routes,
+    pages,
     symbols,
     registry,
     readComponent,

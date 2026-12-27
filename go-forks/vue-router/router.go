@@ -21,6 +21,7 @@ type Record struct {
 	IndexChildren []string
 	ParentKeys    int
 	Middleware    []Middleware
+	Loader        Loader
 }
 
 type segment struct {

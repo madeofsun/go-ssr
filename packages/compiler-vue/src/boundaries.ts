@@ -229,10 +229,13 @@ export const checkSource = (
   requiredExtension?: string,
   graph?: ReturnType<typeof boundaryGraph>,
   integrations?: Pick<IntegrationRegistry, 'has'>,
+  importer = filename,
 ) => {
   // A new SFC may have lost its script entirely.
-  graph?.invalidate(filename)
-  return diagnose(filename, source, () => inspectSource(filename, source, requiredExtension, graph, integrations))
+  graph?.invalidate(importer)
+  return diagnose(importer, source, () =>
+    inspectSource(filename, source, requiredExtension, graph, integrations, importer),
+  )
 }
 
 const declarationName = stmt => {
@@ -241,7 +244,7 @@ const declarationName = stmt => {
   return id?.type === 'Identifier' ? id.name : undefined
 }
 
-const inspectSource = (filename, source, requiredExtension, graph, integrations) => {
+const inspectSource = (filename, source, requiredExtension, graph, integrations, importer) => {
   const native = nativeSource(filename)
   const vue = filename.endsWith('.vue')
 
@@ -417,7 +420,7 @@ const inspectSource = (filename, source, requiredExtension, graph, integrations)
         store,
       })
       projection = projected
-      graph?.inspect(filename, source, program, projected)
+      graph?.inspect(importer, source, program, projected)
       if (setup) initializers = setupEffects(program.body.filter(stmt => !projected.browser.has(stmt)))
 
       for (const stmt of program.body) {

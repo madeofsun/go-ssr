@@ -22,7 +22,9 @@ export const writeApplicationTypes = (root: URL, pages: Pages, plugins: PluginFi
     const key = JSON.stringify(name)
     return `    ${key}: ${provided([file])}[${key}]`
   })
-  const middleware = Object.keys(pages.modules).map(file => basename(file, '.go.ts'))
+  const middleware = Object.keys(pages.modules)
+    .filter(file => file.startsWith('src/middleware/'))
+    .map(file => basename(file, '.go.ts'))
   const metadata = pages.routes.map(route => `  ${JSON.stringify(route.name)}: ${JSON.stringify(route.meta ?? {})}`)
   const config = existsSync(new URL('go-ssr.config.ts', root))
     ? "typeof import('../go-ssr.config').default"

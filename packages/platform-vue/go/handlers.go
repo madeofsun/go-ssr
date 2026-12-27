@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 
+	"github.com/madeofsun/go-ssr/go-forks/colada"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/platform-vue/go/assets"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
@@ -146,15 +147,38 @@ func (options HandlerOptions) routeHandler(app clientBuild, plugins pluginPlan, 
 }
 
 type navigationResponse struct {
-	Data     any    `json:"data,omitempty"`
-	Redirect string `json:"redirect,omitempty"`
+	Data     any                  `json:"data,omitempty"`
+	Redirect string               `json:"redirect,omitempty"`
+	Queries  []colada.Snapshot    `json:"queries,omitempty"`
+	Loaders  []router.LoaderState `json:"loaders,omitempty"`
 }
 
 func (options HandlerOptions) serveNavigation(page *Page) {
+	if page.OnError == nil {
+		page.OnError = page.navigationError
+	}
+
+	var selected []string
+	if headers := page.r.Header.Values("X-Go-SSR-Loaders"); len(headers) != 0 {
+		if len(headers) != 1 || json.Unmarshal([]byte(headers[0]), &selected) != nil || len(selected) == 0 {
+			http.Error(page.w, "invalid loader selection", http.StatusBadRequest)
+			return
+		}
+	}
+
 	if !page.navigate(options.DataClient, func(path string) {
 		page.writeNavigation(navigationResponse{Redirect: path})
 	}) {
 		return
+	}
+
+	var queries []colada.Snapshot
+	if selected != nil {
+		var ok bool
+		queries, ok = page.runLoaders(selected)
+		if !ok {
+			return
+		}
 	}
 
 	var value any
@@ -170,7 +194,7 @@ func (options HandlerOptions) serveNavigation(page *Page) {
 		}
 	}
 
-	page.writeNavigation(navigationResponse{Data: value})
+	page.writeNavigation(navigationResponse{Data: value, Queries: queries, Loaders: page.loaders})
 }
 
 func (p *Page) writeNavigation(response navigationResponse) {

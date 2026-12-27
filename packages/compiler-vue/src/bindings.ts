@@ -1,4 +1,11 @@
-import { failure, member, sourceFile as sharedFile, type ModelTable, type SourceFile } from '@go-ssr/compiler/core'
+import {
+  expect,
+  failure,
+  member,
+  sourceFile as sharedFile,
+  type ModelTable,
+  type SourceFile,
+} from '@go-ssr/compiler/core'
 import type { ServiceType } from './plugins.js'
 
 export const serviceBinding = (services: ReadonlyMap<string, ServiceType>, key: string, node) => {
@@ -83,9 +90,21 @@ const bindings = {
   },
   property(owner, key) {
     const { type, code } = owner
-    if (type === 'router.Values') {
+    if (type === '*router.LoaderLocation') {
+      const fields = { name: 'Name', path: 'Path', fullPath: 'FullPath', params: 'Params', query: 'Query' }
+      if (!Object.hasOwn(fields, key)) throw new Error(`Unknown route field ${key}`)
+      const value = key === 'params' || key === 'query' ? 'router.LoaderValues' : 'string'
+      return member(owner, key, value, `${code}.${fields[key]}()`)
+    }
+    if (type === 'router.Values' || type === 'router.LoaderValues') {
       return member(owner, key, 'string|undefined', `${code}.Get(${JSON.stringify(key)})`)
     }
+  },
+  computedProperty(owner, key, evaluate) {
+    if (owner.type !== 'router.LoaderValues') return
+    if (key.type === 'StringLiteral') return bindings.property(owner, key.value)
+    const index = expect(evaluate(key, 'string'), 'string')
+    return { type: 'string|undefined', code: `${owner.code}.GetDynamic(${index})` }
   },
   callable(fn, scope) {
     return (

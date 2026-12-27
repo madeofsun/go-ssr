@@ -2,50 +2,53 @@ import { goPackages, compileBody, expect, expression, failure, requireNode } fro
 import { queryOperations } from './colada.js'
 import { destination, routerPackage } from './router.js'
 
-export const compileMiddleware = (fn, code, env, resolve) => {
+export const compileRouteHook = (fn, code, env, resolve, hook: 'loader' | 'middleware') => {
+  const loader = hook === 'loader'
+  const location = loader ? '*router.LoaderLocation' : '*router.Location'
   requireNode(
     fn?.type === 'ArrowFunctionExpression' &&
       fn.async &&
       !fn.typeParameters &&
       !fn.returnType &&
-      fn.params.length <= 2 &&
+      fn.params.length <= (loader ? 1 : 2) &&
       fn.params.every(p => p.type === 'Identifier' && !p.typeAnnotation && !p.optional),
     fn,
-    'Use defineRouteMiddleware(async (to, from) => { ... }) with inferred parameters and no next callback.',
+    loader
+      ? 'Use defineLoader(async to => { ... }) with an inferred parameter.'
+      : 'Use defineRouteMiddleware(async (to, from) => { ... }) with inferred parameters and no next callback.',
   )
 
   const scope = new Map(env.scope)
   if (env.routine) scope.set(env.routine, { type: 'routine' })
-  env.models.set('*router.Location', {
+  env.models.set(location, {
     name: 'string',
     path: 'string',
     fullPath: 'string',
-    params: 'router.Values',
-    query: 'router.Values',
+    params: loader ? 'router.LoaderValues' : 'router.Values',
+    query: loader ? 'router.LoaderValues' : 'router.Values',
   })
 
   fn.params.forEach((param, index) => {
-    requireNode(!scope.has(param.name), param, 'Use a distinct middleware parameter name')
-    const binding =
-      index === 0 ? { type: '*router.Location', code: 'to' } : { type: '*router.Location|undefined', code: 'from' }
+    requireNode(!scope.has(param.name), param, 'Use a distinct route hook parameter name')
+    const binding = index === 0 ? { type: location, code: 'to' } : { type: '*router.Location|undefined', code: 'from' }
     scope.set(param.name, binding)
   })
 
   env.imports.add('context')
   env.imports.add(goPackages.data)
   env.imports.add(routerPackage)
-  env.edits?.middleware(fn)
+  env.edits?.routeHook(fn)
 
   let next = 0
   const fresh = () => next++
 
-  const queries = queryOperations(env, fresh)
+  const queries = queryOperations(env, fresh, loader)
   const declareLocal = (item, scope, lines, sequential) => {
     if (queries.declare(item, scope, lines, sequential)) return true
     const id = item.id.name
     const factory = item.init.type === 'CallExpression' ? scope.get(item.init.callee.name) : undefined
 
-    if (factory?.type !== 'storeFactory') return false
+    if (loader || factory?.type !== 'storeFactory') return false
     requireNode(
       sequential && !item.id.typeAnnotation && !item.init.arguments.length && !item.init.typeParameters,
       item.init,
@@ -86,14 +89,25 @@ export const compileMiddleware = (fn, code, env, resolve) => {
     throw failure(node, 'Return a boolean, an internal path, a named route or nothing from middleware.')
   }
 
+  const finish = loader
+    ? (node, bindings, inner, evaluate) => {
+        const type = node && evaluate(node, undefined, bindings, inner).type
+        requireNode(
+          !node || type === 'undefined' || type === 'void',
+          node,
+          'A navigation loader populates the query cache and must return void.',
+        )
+      }
+    : decision
+
   const { body } = compileBody(fn, scope, { ...env, declareLocal }, resolve, fresh, undefined, {
-    result: '*router.Decision',
-    finish: decision,
+    result: loader ? 'void' : '*router.Decision',
+    finish,
     awaitCall: queries.awaitCall,
   })
 
-  env.declarations
-    .push(`func ${code}(ctx context.Context, client *data.Client, to, from *router.Location) (*router.Decision, error) {
+  const signature = loader ? 'to *router.LoaderLocation) error' : 'to, from *router.Location) (*router.Decision, error)'
+  env.declarations.push(`func ${code}(ctx context.Context, client *data.Client, ${signature} {
 ${body}
 }`)
 }

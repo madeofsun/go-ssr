@@ -39,10 +39,12 @@ import { capitalize } from '@vue/shared'
 import { MagicString, parse } from 'vue/compiler-sfc'
 import {
   bindOutlets,
-  middlewareName,
+  routeHook,
+  routeHookName,
   routerPackage,
   routeTable,
   type ComponentSource,
+  type Pages,
   type PreparedComponent,
 } from './router.js'
 import { bindStore, compileStore, storeRefs } from './pinia.js'
@@ -50,57 +52,60 @@ import { serviceBinding, sourceFile } from './bindings.js'
 import type { ServiceType } from './plugins.js'
 import { boundaryGraph, checkSource, clientOnly, errorBoundary, routerModule } from './boundaries.js'
 import { queryModule, setupQuery, suspenseQueryModule } from './colada.js'
-import { compileMiddleware } from './middleware.js'
+import { compileRouteHook } from './middleware.js'
 import { loaderEdits, type TransformResult } from './transforms.js'
 import { watchParts } from './safety.js'
 
-const sharedModule = (filename, source, common) => {
-  const middleware = filename.startsWith('src/middleware/')
-  let defineMiddleware: string | undefined
+const sharedModule = (filename, source, common, importer = filename) => {
+  const hook = routeHook(filename)
+  const middleware = hook === 'middleware'
+  const api = middleware ? 'defineRouteMiddleware' : 'defineLoader'
+  const declaration = `export default ${api}(async (${middleware ? 'to, from' : 'to'}) => { ... })`
+  let defineHook: string | undefined
   let compiled = false
 
   const result = compileModule(filename, source, common, (node, env, exports) => {
-    if (queryModule(node, env, exports, middleware)) return true
-    if (middleware && node.type === 'ImportDeclaration' && node.source.value === routerModule) {
+    if (queryModule(node, env, exports, hook)) return true
+    if (hook && node.type === 'ImportDeclaration' && node.source.value === routerModule) {
       const [spec] = node.specifiers
       check(
         node.specifiers.length === 1 &&
           spec.type === 'ImportSpecifier' &&
           spec.imported.type === 'Identifier' &&
-          spec.imported.name === 'defineRouteMiddleware' &&
+          spec.imported.name === api &&
           spec.importKind !== 'type' &&
           node.importKind !== 'type',
-        'Import defineRouteMiddleware directly',
+        `Import ${api} directly`,
         node,
       )
-      defineMiddleware = spec.local.name
+      defineHook = spec.local.name
       return true
     }
 
-    if (middleware && node.type === 'ExportDefaultDeclaration') {
+    if (hook && node.type === 'ExportDefaultDeclaration') {
       const call = node.declaration
       check(
-        defineMiddleware &&
+        defineHook &&
           call.type === 'CallExpression' &&
           call.callee.type === 'Identifier' &&
-          call.callee.name === defineMiddleware &&
+          call.callee.name === defineHook &&
           !call.typeParameters &&
           call.arguments.length === 1,
-        'Export default defineRouteMiddleware(async (to, from) => { ... })',
+        `Use ${declaration}`,
         node,
       )
-      const code = middlewareName(filename)
-      check(!env.functions.has(code), 'Conflicting middleware name ' + code, node)
+      const code = routeHookName(filename)
+      check(!env.functions.has(code), 'Conflicting route hook name ' + code, node)
       env.functions.add(code)
-      compileMiddleware(call.arguments[0], code, env, t => typeOf(t, env.types))
+      compileRouteHook(call.arguments[0], code, env, t => typeOf(t, env.types), hook)
       compiled = true
       return true
     }
 
-    if (node.type === 'ImportDeclaration' && (env.store || (middleware && node.source.value.startsWith('.')))) {
+    if (node.type === 'ImportDeclaration' && (env.store || (hook && node.source.value.startsWith('.')))) {
       if (node.source.value === 'pinia' || node.source.value === 'vue') return true
       if (node.source.value === formatModule) return false
-      const target = path.join(path.dirname(filename), node.source.value)
+      const target = path.join(path.dirname(importer), node.source.value)
       const file = target.endsWith('.ts') ? target : target + '.ts'
       const module = env.modules.get(file) ?? env.dependency?.(file)
       check(node.specifiers.length, 'Use named imports', node)
@@ -109,19 +114,23 @@ const sharedModule = (filename, source, common) => {
         check(spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier', 'Use named imports', spec)
         const value = module?.get(spec.imported.name)
         const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
-        const middlewareHelper =
-          middleware && ['storeFactory', 'function', 'queryFactory', 'async'].includes(value?.type)
+        const hookHelper =
+          hook &&
+          ((middleware && value?.type === 'storeFactory') ||
+            ['function', 'queryFactory', 'async'].includes(value?.type))
 
         if (typeOnly && typeof value === 'string') {
           env.types.set(spec.local.name, value)
-        } else if (!typeOnly && middlewareHelper) {
+        } else if (!typeOnly && hookHelper) {
           env.scope.set(spec.local.name, value)
         } else {
           throw failure(
             spec,
-            middleware
-              ? 'Import a registered store, shared query, loader or presentation helper.'
-              : 'Import a record with import type. Load server data with a shared Colada query.',
+            hook === 'loader'
+              ? 'Import a shared query, loader or presentation helper.'
+              : middleware
+                ? 'Import a registered store, shared query, loader or presentation helper.'
+                : 'Import a record with import type. Load server data with a shared Colada query.',
           )
         }
       }
@@ -138,13 +147,21 @@ const sharedModule = (filename, source, common) => {
     return false
   })
 
-  if (middleware && !compiled) {
-    throw new Error(`${filename}: export default defineRouteMiddleware(async (to, from) => { ... })`)
+  if (hook && !compiled) {
+    throw new Error(`${filename}: ${declaration}`)
   }
   return result
 }
 
-export const transformLoaders = (filename, source, output = source, read, routes, registry?: IntegrationRegistry) => {
+export const transformLoaders = (
+  filename,
+  source,
+  output = source,
+  read,
+  routes,
+  registry?: IntegrationRegistry,
+  importer = filename,
+) => {
   const edits = loaderEdits(output, filename)
   const records = new Map()
   const modules = new Map()
@@ -152,8 +169,8 @@ export const transformLoaders = (filename, source, output = source, read, routes
   // Vite transforms one module at a time. Resolve the same typed dependencies
   // as the standalone compiler without evaluating the imported JS.
   const dependency = file => {
-    if (!read || !file.startsWith('src/') || !file.endsWith('.go.ts') || file.startsWith('src/middleware/')) return
-    if (modules.has(file)) throw new Error('Circular middleware dependency ' + file)
+    if (!read || !file.startsWith('src/') || !file.endsWith('.go.ts') || routeHook(file)) return
+    if (modules.has(file)) throw new Error('Circular route hook dependency ' + file)
     modules.set(file, null)
     const { source, store } = checkSource(file, read(file), 'ts', undefined, registry)
     const result = sharedModule(file, source, { ...common, ...sourceFile(records), store })
@@ -170,7 +187,7 @@ export const transformLoaders = (filename, source, output = source, read, routes
     symbols: moduleSymbols(true),
     registry,
   }
-  sharedModule(filename, source, { ...common, ...sourceFile(records), edits })
+  sharedModule(filename, source, { ...common, ...sourceFile(records), edits }, importer)
   return edits.result()
 }
 
@@ -641,12 +658,22 @@ const componentGraph = (entries: Record<string, ComponentSource>, read?: (filena
     names.set(filename, name)
   }
 
+  const moduleDirectories = [...sources.values()]
+    .filter(source => source.outputFilename && !source.filename.startsWith('src/'))
+    .map(source => path.dirname(source.filename))
+
   const resolveComponent = (filename: string, local: string) => {
     const known = names.get(filename)
     if (known) return known
     if (!read) throw new Error(`Expected a registered component import: ${local} from ${filename}`)
 
-    validateSourcePath(filename, ['vue'])
+    const external =
+      !filename.startsWith('src/') &&
+      moduleDirectories.some(directory => {
+        const child = path.relative(directory, filename)
+        return child !== '..' && !child.startsWith('../')
+      })
+    validateSourcePath(external ? 'src/' + path.basename(filename) : filename, ['vue'])
     const source = read(filename)
     const stem = path
       .basename(filename, '.go.vue')
@@ -659,7 +686,8 @@ const componentGraph = (entries: Record<string, ComponentSource>, read?: (filena
     while (sources.has(name) || reserved.has(name)) name = base + suffix++
 
     names.set(filename, name)
-    sources.set(name, { filename, source })
+    const outputFilename = external ? `src/go-ssr/components/${name}.go.vue` : filename
+    sources.set(name, { filename, source, outputFilename })
     return name
   }
 
@@ -671,7 +699,7 @@ export const prepareScripts = (
   modules: Record<string, string>,
   models,
   imports,
-  routes,
+  pages: Pages | undefined,
   symbols: ModuleSymbols,
   registry: IntegrationRegistry,
   readComponent?: (filename: string) => string,
@@ -680,6 +708,7 @@ export const prepareScripts = (
   const files = new Map()
   const shared = new Map()
   const common = { imports, functions: new Set(), modules: shared, symbols, registry }
+  let routes = pages?.routes
   if (routes) {
     const unit = sourceFile(models)
     files.set('src/pages', unit)
@@ -694,11 +723,12 @@ export const prepareScripts = (
   }
 
   const stores: (ModuleSource & { store: object })[] = []
-  const middleware: ModuleSource[] = []
+  const hooks: (ModuleSource & { importer: string })[] = []
   const graph = boundaryGraph()
 
   for (const [file, original] of Object.entries(modules)) {
-    const { source, store, routes: records } = checkSource(file, original, 'ts', graph, registry)
+    const importer = pages?.hookSources?.get(file) ?? file
+    const { source, store, routes: records } = checkSource(file, original, 'ts', graph, registry, importer)
     const unit = sourceFile(models)
     files.set(file, unit)
     if (records) {
@@ -708,8 +738,8 @@ export const prepareScripts = (
       unit.declarations.push(routeTable(routes, components))
     } else if (store) {
       stores.push({ file, source, store, unit })
-    } else if (file.startsWith('src/middleware/')) {
-      middleware.push({ file, source, unit })
+    } else if (routeHook(file)) {
+      hooks.push({ file, source, unit, importer })
     } else {
       shared.set(file, sharedModule(file, source, { ...common, ...unit }))
     }
@@ -718,9 +748,9 @@ export const prepareScripts = (
   for (const { file, source, store, unit } of stores) {
     shared.set(file, sharedModule(file, source, { ...common, ...unit, store }))
   }
-  for (const { file, source, unit } of middleware) {
-    if (!routes) throw new Error(`${file}: middleware requires a page tree`)
-    sharedModule(file, source, { ...common, ...unit, routes })
+  for (const { file, source, unit, importer } of hooks) {
+    if (!routes) throw new Error(`${file}: route hooks require a page tree`)
+    sharedModule(file, source, { ...common, ...unit, routes }, importer)
   }
 
   const prepared: Record<string, PreparedComponent> = {}

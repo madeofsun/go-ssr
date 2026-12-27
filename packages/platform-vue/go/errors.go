@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -11,11 +12,24 @@ import (
 // ErrorRenderer receives a fresh buffer without the failed page's application state.
 type ErrorRenderer func(*ssr.Buffer, int, string)
 
-func (p *Page) renderError(cause error) {
-	public := apperror.Public(cause)
+func publicError(cause error) apperror.Error {
 	if errors.Is(cause, ErrBlocked) {
-		public = apperror.New(http.StatusNotFound, "Not Found")
+		return apperror.New(http.StatusNotFound, "Not Found")
 	}
+	return apperror.Public(cause)
+}
+
+func (p *Page) navigationError(w http.ResponseWriter, cause error) {
+	public := publicError(cause)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(public.StatusCode)
+	if p.r.Method != http.MethodHead {
+		json.NewEncoder(w).Encode(map[string]apperror.Error{"error": public})
+	}
+}
+
+func (p *Page) renderError(cause error) {
+	public := publicError(cause)
 
 	script, err := jsonScript("app-error", public)
 	if err != nil {

@@ -185,7 +185,12 @@ const evaluate = (
       }
     }
     case 'MemberExpression': {
-      if (node.computed) break
+      if (node.computed) {
+        if (!models.bindings?.computedProperty) break
+        const property = models.bindings.computedProperty(sub(node.object), node.property, sub)
+        if (property) return read(property)
+        break
+      }
       const key = node.property.name
       if (
         key === 'SSR' &&

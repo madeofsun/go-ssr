@@ -38,8 +38,7 @@ export const vueGoBoundaries = (options: IntegrationOptions = {}): Plugin<Bounda
   const local = (id?: string) => {
     if (!id || !path.isAbsolute(id)) return
     const source = path.relative(root, clean(id))
-    if (plugins.has(source)) return source
-    if (middleware.has(source)) return middleware.get(source)
+    if (plugins.has(source) || middleware.has(source)) return source
     if (id.includes('/node_modules/')) return
     // Linked workspace packages can be outside the Vite app root.
     return source
@@ -96,8 +95,10 @@ export const vueGoBoundaries = (options: IntegrationOptions = {}): Plugin<Bounda
       widgets.delete(file)
     },
     transform(code, id) {
-      const file = local(id)
-      if (!file || id.includes('?') || !/\.(?:vue|[cm]?[jt]s)$/.test(file)) return
+      const importer = local(id)
+      if (!importer || id.includes('?')) return
+      const file = middleware.get(importer) ?? importer
+      if (!/\.(?:vue|[cm]?[jt]s)$/.test(file)) return
       checkTarget(id)
       if ((file.startsWith('src/plugins/') && file.endsWith('.go.ts')) || plugins.has(file)) {
         sharedPlugin(file, code)
@@ -109,8 +110,8 @@ export const vueGoBoundaries = (options: IntegrationOptions = {}): Plugin<Bounda
         clientImports: browserDeps,
         store,
         routes,
-      } = checkSource(file, code, undefined, graph, registry)
-      if (target === 'client') clientImports.set(file, browserDeps)
+      } = checkSource(file, code, undefined, graph, registry, importer)
+      if (target === 'client') clientImports.set(importer, browserDeps)
       const input = target === 'client' ? clientSource : source
 
       if (file.endsWith('.go.vue')) {
@@ -136,6 +137,7 @@ export const vueGoBoundaries = (options: IntegrationOptions = {}): Plugin<Bounda
             },
             pageRoutes,
             registry,
+            importer,
           ) ?? (input !== code ? { code: input, map: null } : undefined)
         )
       }

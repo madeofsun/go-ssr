@@ -40,6 +40,7 @@ type Metadata = { [name: string]: MetadataValue }
 type Route = {
   meta?: Metadata
   layout?: string
+  loader?: string
   name: string
   pattern: string
   file: string
@@ -60,6 +61,7 @@ type RankedRoute = Route & {
 export type Pages = {
   layouts: ReadonlyMap<string, string>
   modules: Record<string, string>
+  hookSources?: ReadonlyMap<string, string>
   components: Record<string, ComponentSource>
   routes: RankedRoute[]
 }
@@ -273,7 +275,7 @@ const pageMetadata = (node, fields?: Map<string, unknown>): Metadata => {
     if (typeof name !== 'string' || name === '__proto__' || Object.hasOwn(values, name) || fields?.has(name)) {
       throw failure(value, `Invalid or duplicate page metadata key ${name}`)
     }
-    if (fields && name === 'middleware') fields.set(name, value)
+    if (fields && ['middleware', 'loader'].includes(name)) fields.set(name, value)
     else values[name] = metadataValue(value)
   }
   return values
@@ -281,7 +283,7 @@ const pageMetadata = (node, fields?: Map<string, unknown>): Metadata => {
 
 // Vue Router extracts the macro from the original SFC for the JS build.
 // Resolve direct imports without executing any application code.
-const pageMacro = (filename, setup, modules, blocks) => {
+const pageMacro = (filename, setup, hooks: ReadonlyMap<string, string>, blocks) => {
   if (!setup) return
   const { program } = babelParse(setup.content, { sourceType: 'module', plugins: ['typescript'] })
   const calls = program.body.flatMap(n =>
@@ -314,35 +316,41 @@ const pageMacro = (filename, setup, modules, blocks) => {
     throw failure(config.get('meta'), 'Use a boolean for page keepAlive')
   }
 
+  const directImport = (id, directory: string) => {
+    const decl =
+      id?.type === 'Identifier' &&
+      program.body.find(
+        (n): n is Extract<typeof n, { type: 'ImportDeclaration' }> =>
+          n.type === 'ImportDeclaration' &&
+          n.importKind !== 'type' &&
+          n.specifiers.length === 1 &&
+          n.specifiers[0].type === 'ImportDefaultSpecifier' &&
+          n.specifiers[0].local.name === id.name,
+      )
+    const file = decl && hooks.get(path.join(path.dirname(filename), decl.source.value.replace(/\.ts$/, '') + '.ts'))
+    if (
+      !file ||
+      !decl.source.value.startsWith('.') ||
+      !file.startsWith('src/' + directory + '/') ||
+      file.endsWith('.global.go.ts')
+    ) {
+      throw failure(
+        id,
+        `Import ${directory === 'loaders' ? 'a navigation loader' : 'named middleware'} directly from src/${directory}/*.go.ts`,
+      )
+    }
+
+    imports.set(id.name, file)
+    return file
+  }
   const list = special.get('middleware')
   if (list) {
     if (list.type !== 'ArrayExpression') throw failure(list, 'Use a static middleware array')
-    for (const id of list.elements) {
-      const decl =
-        id?.type === 'Identifier' &&
-        program.body.find(
-          (n): n is Extract<typeof n, { type: 'ImportDeclaration' }> =>
-            n.type === 'ImportDeclaration' &&
-            n.importKind !== 'type' &&
-            n.specifiers.length === 1 &&
-            n.specifiers[0].type === 'ImportDefaultSpecifier' &&
-            n.specifiers[0].local.name === id.name,
-        )
-      const file = decl && path.join(path.dirname(filename), decl.source.value.replace(/\.ts$/, '') + '.ts')
-      if (
-        !file ||
-        !decl.source.value.startsWith('.') ||
-        !Object.hasOwn(modules, file) ||
-        file.endsWith('.global.go.ts')
-      ) {
-        throw failure(id ?? list, 'Import named middleware directly from src/middleware/*.go.ts')
-      }
-
-      imports.set(id.name, file)
-    }
+    for (const id of list.elements) directImport(id ?? list, 'middleware')
   }
 
-  return { imports, meta }
+  const loader = special.has('loader') ? directImport(special.get('loader'), 'loaders') : undefined
+  return { imports, meta, loader }
 }
 
 export type RouteResources = {
@@ -365,21 +373,36 @@ const discover = (root: string, dir: string, extension: string, registered?: Rea
   return files
 }
 
-const scanMiddleware = (root: string, registered?: ReadonlyMap<string, string>) => {
-  const files = discover(root, 'middleware', '.go.ts', registered)
+const scanRouteHooks = (
+  root: string,
+  dir: 'middleware' | 'loaders',
+  hooks: Map<string, string>,
+  registered?: ReadonlyMap<string, string>,
+) => {
+  const files = discover(root, dir, '.go.ts', registered)
   const modules: Record<string, string> = {}
+  const pattern =
+    dir === 'middleware' ? /^[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\.global)?\.go\.ts$/ : /^[a-zA-Z0-9][a-zA-Z0-9_-]*\.go\.ts$/
   for (const name of [...files.keys()].sort()) {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\.global)?\.go\.ts$/.test(name)) {
-      throw new Error(`Invalid middleware filename ${name}`)
-    }
-    modules['src/middleware/' + name] = readFileSync(path.join(root, files.get(name)!), 'utf8')
+    if (!pattern.test(name)) throw new Error(`Invalid ${dir} filename ${name}`)
+    const source = files.get(name)!
+    const file = 'src/' + dir + '/' + name
+    if (hooks.has(source)) throw new Error(`Route hook source registered twice: ${source}`)
+    hooks.set(source, file)
+    modules[file] = readFileSync(path.join(root, source), 'utf8')
   }
   return modules
 }
 
-export const middlewareName = (file: string) => {
+export const routeHook = (file: string) => {
+  if (file.startsWith('src/middleware/')) return 'middleware'
+  if (file.startsWith('src/loaders/')) return 'loader'
+}
+
+export const routeHookName = (file: string) => {
   const stem = path.basename(file, '.go.ts')
-  return 'Middleware' + stem.replace(/(^|[-_.]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())
+  const prefix = routeHook(file) === 'loader' ? 'RouteLoader' : 'Middleware'
+  return prefix + stem.replace(/(^|[-_.]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())
 }
 
 // Keep the build plugin's optional bundler types out of application declarations.
@@ -398,7 +421,6 @@ const componentPart = (part: string) =>
   part.replace(/(^|[-_]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())
 
 export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resources?: RouteResources): Pages => {
-  const modules = scanMiddleware(root, resources?.middleware)
   const layouts = new Map<string, string>()
   const layoutComponents = new Map<string, string>()
   for (const [file, source] of discover(root, 'layouts', '.go.vue', resources?.layouts)) {
@@ -409,6 +431,11 @@ export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resour
     if (previous) throw new Error(`Conflicting layout names ${previous} and ${file}`)
     layoutComponents.set(component, file)
     layouts.set(name, source)
+  }
+  const hooks = new Map<string, string>()
+  const modules = {
+    ...scanRouteHooks(root, 'middleware', hooks, resources?.middleware),
+    ...scanRouteHooks(root, 'loaders', hooks),
   }
   const registeredPages = new Map<string, string>()
   for (const [name, source] of resources?.pages ?? []) {
@@ -458,7 +485,7 @@ export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resour
       if (components[component]) {
         throw new Error(`Conflicting page component name with ${components[component].filename}`)
       }
-      const macro = pageMacro(filename, descriptor.scriptSetup, modules, blocks)
+      const macro = pageMacro(file, descriptor.scriptSetup, hooks, blocks)
       const layoutName = macro?.meta?.layout
       let layout: string | undefined
       if (layoutName !== undefined && layoutName !== false) {
@@ -471,12 +498,13 @@ export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resour
           source: readFileSync(path.join(root, filename), 'utf8'),
         }
       }
-      components[component] = { filename, source, macro: macro?.imports }
+      components[component] = { filename: file, outputFilename: filename, source, macro: macro?.imports }
       if (!page.name) throw new Error('Expected a named page')
       addRoute(routes, {
         name: page.name,
         meta: macro?.meta,
         layout,
+        loader: macro?.loader,
         pattern: page.fullPath,
         component,
         file: filename,
@@ -492,25 +520,34 @@ export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resour
   if (!routes.length) throw new Error('Expected at least one *.go.vue page under src/pages')
   const ordered = rank(routes, records)
   const globals = Object.keys(modules).filter(name => name.endsWith('.global.go.ts'))
-  const rules = new Map(ordered.map(r => [r.name, [...(components[r.component].macro?.values() ?? [])]]))
+  const rules = new Map(
+    ordered.map(r => [
+      r.name,
+      [...(components[r.component].macro?.values() ?? [])].filter(file => routeHook(file) === 'middleware'),
+    ]),
+  )
   for (const r of ordered) {
     r.middleware = [...new Set([...globals, ...r.ancestors.flatMap(name => rules.get(name)!), ...rules.get(r.name)!])]
   }
-  return { routes: ordered, components, modules, layouts }
+  // Registered names determine Go symbols and ordering. Relative imports belong to the source file.
+  const hookSources = new Map([...hooks].map(([source, file]) => [file, source]))
+  return { routes: ordered, components, modules, layouts, hookSources }
 }
 
 export const routeTable = (routes, components) => {
   const strings = items => `[]string{${items.map(quote).join(', ')}}`
   const records = routes.map(
-    ({ name, component, file, segments, pattern, ancestors, index, indexChildren, parentKeys, middleware }) => {
-      if (components[component]?.filename !== file) {
+    ({ name, component, file, segments, pattern, ancestors, index, indexChildren, parentKeys, middleware, loader }) => {
+      const source = components[component]
+      if ((source?.outputFilename ?? source?.filename) !== file) {
         throw new Error(`Unregistered route component ${component} from ${file}`)
       }
       const fields = [`Name: ${quote(name)}`, `Pattern: ${quote(pattern)}`, `Segments: ${strings(segments)}`]
       if (ancestors.length) fields.push(`Ancestors: ${strings(ancestors)}`)
       if (middleware?.length) {
-        fields.push(`Middleware: []router.Middleware{${middleware.map(middlewareName).join(', ')}}`)
+        fields.push(`Middleware: []router.Middleware{${middleware.map(routeHookName).join(', ')}}`)
       }
+      if (loader) fields.push(`Loader: ${routeHookName(loader)}`)
       if (index) fields.push('Index: true')
       if (indexChildren.length) fields.push(`IndexChildren: ${strings(indexChildren)}`)
       if (parentKeys) fields.push(`ParentKeys: ${parentKeys}`)

@@ -271,5 +271,88 @@ The consumer fixture registers `src/Error.go.vue` as `errorPage` with `defineApp
 `statusCode: number` and `statusMessage: string` as props. Keep this component
 independent of application plugins and page data. Go renders it with a fresh
 buffer and the browser hydrates it without rerunning failed navigation or setup.
-Unhandled internal errors display a generic message. A host-provided
-`Page.OnError` takes precedence.
+Unhandled internal errors display a generic message.
+
+The Go navigation handler returns the same HTTP status and public fields as
+JSON in `{ "error": { "statusCode": 403, "statusMessage": "Access denied" } }`.
+A host-provided `Page.OnError` takes precedence. For a custom response, the
+browser uses the message only when the JSON error status matches the HTTP
+status. Other response bodies stay out of the error page.
+
+## Navigation loaders
+
+Use a navigation loader when a route needs several shared Colada queries. The
+Go host runs the loader before it renders the initial document. On later
+navigations, the browser requests every affected loader in one HTTP call.
+Independent loaders run concurrently. Queries for the same key share the
+request's cache, including across nested layouts and page setup.
+
+Declare one loader per file under `src/loaders/`. Import shared factories
+created with `defineQueryOptions()`, then use `cache.refresh(cache.ensure(options))`
+to read each query.
+
+```ts
+// src/loaders/product.go.ts
+import { useQueryCache } from '@pinia/colada'
+import { defineLoader } from '@go-ssr/runtime/router'
+import { productOptions, shippingOptions } from '../queries/product.go'
+
+export default defineLoader(async to => {
+  const id = to.params.id
+  if (id === undefined) return
+
+  const currency = to.query.currency ?? 'USD'
+  const cache = useQueryCache()
+  const product = await cache.refresh(cache.ensure(productOptions({ id, currency })))
+  if (product.status !== 'success') return
+
+  await cache.refresh(cache.ensure(shippingOptions({ warehouse: product.data.warehouse })))
+})
+```
+
+Register the loader on its page or parent page record. Components read the
+same keys through `useQuery()` or `useSuspenseQuery()`. A page can also use those
+queries directly when it needs no navigation loader.
+
+```vue
+<script setup lang="ts">
+import product from '../loaders/product.go'
+
+definePage({ name: 'product', meta: { loader: product } })
+</script>
+```
+
+Set `navigationEndpoint` in `defineApp()` to the Go host's mount prefix. Mount
+`Handlers.Navigation` at that prefix and strip it before the handler receives
+the request. Apply the same host access checks to `Handlers.Document` and
+`Handlers.Navigation`.
+
+```ts
+const app = defineApp({ root: App, routes, middleware, navigationEndpoint: '/navigation' })
+```
+
+```go
+mux.Handle("/navigation/", http.StripPrefix("/navigation", handlers.Navigation))
+mux.Handle("/", handlers.Document)
+```
+
+The Go handler validates the selected names against the destination's matched
+records. It runs the route's full middleware chain even when the browser
+requests only a child loader. Loader modules can use shared read-only helpers
+and Colada queries. Return `void` and handle optional query failures with
+`Routine.result()` or `try` and `catch`. The browser receives a generic query
+error alongside the successful query snapshots if the loader handles a query
+failure.
+
+The compiler records route reads when the Go loader runs. A read of
+`to.query.currency` tracks the key even when it is absent. A dynamic lookup
+such as `to.query[key]` tracks the entire query collection. `to.name`, `to.path`,
+and `to.fullPath` track those fields. `to.fullPath` includes the query string.
+Changing an unobserved input such as `tab` skips the data request. Each
+successful run replaces the previous dependencies, so branch changes can
+change the keys that cause a rerun.
+
+Call `await app.refreshLoader('product')` to run the loader on that active route
+record again. Call `await app.refreshRoute()` to rerun all active loaders in one
+request. Use ordinary Colada invalidation after a mutation to refetch the
+invalidated queries without running the route loaders again.

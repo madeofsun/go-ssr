@@ -1,7 +1,7 @@
 import { generate } from '../dist/generate.js'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -222,6 +222,153 @@ test('module pages, middleware and layouts share application discovery and confl
   assert.match(await readFile(new URL('.go-ssr/application.d.ts', root), 'utf8'), /LayoutName = "account"/)
   await writeFile(new URL('src/pages/login.go.vue', root), '<template><p>Other</p></template>')
   await assert.rejects(generate(project), /src\/pages\/login.go.vue and account\/sign-in.go.vue/)
+})
+
+test('module pages resolve siblings and named middleware from their real source directory', async t => {
+  const root = await fixture(t)
+  for (const dir of ['src/pages', 'account']) await mkdir(new URL(dir, root), { recursive: true })
+  await writeFile(
+    new URL('src/App.go.vue', root),
+    `<script setup lang="ts">import { RouterView } from 'vue-router'</script><template><RouterView /></template>`,
+  )
+  await writeFile(new URL('src/pages/Label.go.vue', root), '<template><p>Wrong label</p></template>')
+  await writeFile(new URL('account/Label.go.vue', root), '<template><p>Account label</p></template>')
+  await writeFile(
+    new URL('account/sign-in.go.vue', root),
+    `<script setup lang="ts">
+      import Label from './Label.go.vue'
+      import access from './guard.go'
+      definePage({ name: 'login', meta: { middleware: [access] } })
+    </script><template><Label /></template>`,
+  )
+  await writeFile(
+    new URL('account/guard.go.ts', root),
+    "import { defineRouteMiddleware } from '@go-ssr/runtime/router'\nexport default defineRouteMiddleware(async () => true)",
+  )
+  const account = defineModule({
+    name: 'account',
+    setup(_, ctx) {
+      ctx.addPage({ filename: 'login.go.vue', source: 'account/sign-in.go.vue' })
+      ctx.addMiddleware({ filename: 'access.go.ts', source: 'account/guard.go.ts' })
+    },
+  })
+
+  await generate({ root, extensions: [account()], importPath: 'example.com/demo/.go-ssr/go' })
+
+  const output = new URL('.go-ssr/go/', root)
+  const files = await readdir(output, { recursive: true })
+  const generated = await Promise.all(
+    files.filter(file => file.endsWith('.go')).map(file => readFile(new URL(file, output), 'utf8')),
+  )
+  assert.match(generated.join('\n'), /Account label/)
+  assert.match(await readFile(new URL('router.go', output), 'utf8'), /MiddlewareAccess/)
+  assert.match(await readFile(new URL('pages/login.vue.go', output), 'utf8'), /RenderPageLogin/)
+})
+
+test('named and global middleware resolve stores from the source directory in Go and Vite', async t => {
+  const root = await fixture(t)
+  for (const dir of ['src/pages', 'src/features/account', 'src/stores', 'stores']) {
+    await mkdir(new URL(dir, root), { recursive: true })
+  }
+  await symlink(new URL('../node_modules', import.meta.url), new URL('node_modules', root), 'junction')
+  await writeFile(new URL('src/App.go.vue', root), '<template><p>App</p></template>')
+  await writeFile(
+    new URL('src/pages/index.go.vue', root),
+    `<script setup lang="ts">
+      import access from '../features/account/guard.go'
+      definePage({ meta: { middleware: [access] } })
+    </script><template><p>Home</p></template>`,
+  )
+  const store = allowed => `import { defineStore } from 'pinia'
+    import { ref } from 'vue'
+    export const useAccountStore = defineStore('account', () => {
+      const allowed = ref(${allowed})
+      return { allowed }
+    })`
+  await writeFile(new URL('src/stores/account.go.ts', root), store(true))
+  await writeFile(new URL('stores/account.go.ts', root), store(false))
+  for (const name of ['guard', 'global']) {
+    await writeFile(
+      new URL(`src/features/account/${name}.go.ts`, root),
+      `import { defineRouteMiddleware } from '@go-ssr/runtime/router'
+      import { useAccountStore } from '../../stores/account.go'
+      export default defineRouteMiddleware(async () => {
+        const account = useAccountStore()
+        return account.allowed
+      })`,
+    )
+  }
+  const account = defineModule({
+    name: 'account',
+    setup(_, ctx) {
+      ctx.addMiddleware({ filename: 'access.go.ts', source: 'src/features/account/guard.go.ts' })
+      ctx.addMiddleware({ filename: 'access.global.go.ts', source: 'src/features/account/global.go.ts' })
+    },
+  })
+
+  const project = await generate({
+    root,
+    extensions: [account()],
+    modules: ['src/stores/account.go.ts'],
+    importPath: 'example.com/demo/.go-ssr/go',
+    vite: { clientEntry: '/entry-client.ts', precompress: false },
+  })
+
+  const workspace = fileURLToPath(new URL('../../../', import.meta.url))
+  await writeFile(
+    new URL('go.mod', root),
+    `module example.com/demo
+
+go 1.26.0
+require github.com/madeofsun/go-ssr v0.0.0
+replace github.com/madeofsun/go-ssr => ${JSON.stringify(workspace)}
+`,
+  )
+  await writeFile(
+    new URL('access_test.go', root),
+    `package demo
+
+import (
+	"testing"
+
+	middleware "example.com/demo/.go-ssr/go/middleware"
+	"github.com/madeofsun/go-ssr/go-forks/pinia"
+	"github.com/madeofsun/go-ssr/go-forks/vue-router"
+)
+
+func TestAccess(t *testing.T) {
+	ctx := router.WithApp(t.Context(), &router.App{Pinia: &pinia.Root{}})
+	for _, guard := range []router.Middleware{middleware.MiddlewareAccess, middleware.MiddlewareAccessGlobal} {
+		decision, err := guard(ctx, nil, nil, nil)
+		if err != nil || decision != nil {
+			t.Fatalf("expected access, got %v, %v", decision, err)
+		}
+	}
+}
+`,
+  )
+  execFileSync('go', ['test', '-mod=mod', '.'], { cwd: root })
+
+  await writeFile(
+    new URL('entry-client.ts', root),
+    `import { createPinia } from 'pinia'
+    import { Routine } from '@go-ssr/runtime/async'
+    import { middleware } from './.go-ssr/templates/registrations.client'
+    import access from './src/features/account/guard.go'
+    const ctx = Routine.createContext({ app: { pinia: createPinia() } })
+    export const decisions = Promise.all([access, middleware['access.global.go.ts']].map(guard => Routine.run(ctx, guard)))`,
+  )
+  const client = await build({
+    ...projectVite(project),
+    configFile: false,
+    logLevel: 'silent',
+    build: {
+      rollupOptions: { input: fileURLToPath(new URL('entry-client.ts', root)), preserveEntrySignatures: 'strict' },
+    },
+  })
+  const entry = client.output.find(file => file.isEntry)
+  const { decisions } = await import(new URL('dist/client/' + entry.fileName, root))
+  assert.deepEqual(await decisions, [true, true])
 })
 
 test('a generated shared plugin uses the current template on the first and subsequent runs', async t => {

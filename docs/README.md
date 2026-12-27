@@ -25,6 +25,8 @@ To try the toolkit in a working project, [run a sample](samples/running.md).
 
 ## Data
 
+- [Navigation loaders](vue/routing.md#navigation-loaders) coordinate matched page queries in one Go request.
+- [Browser mutations](data/queries.md#browser-mutations) submit typed writes from explicit user actions.
 - [Shared Pinia Colada queries](data/queries.md#shared-pinia-colada-queries) cover prefetching, hydration and refreshes.
 - [Typed HTTP queries](data/queries.md) explain how the Go server and Vue client share an API contract.
 - [Async loaders](data/loaders.md) cover [parallel requests](data/loaders.md#parallel-loaders), [deadlines](data/loaders.md#deadlines-and-delays) and [error recovery](data/loaders.md#recovering-from-loader-errors).

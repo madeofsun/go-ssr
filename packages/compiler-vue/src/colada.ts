@@ -156,10 +156,10 @@ const compileFactory = (item, env): QueryFactory => {
   return { type: 'queryFactory', code, params, result: loader.result }
 }
 
-export const queryModule = (node, env, exports, middleware) => {
+export const queryModule = (node, env, exports, hook) => {
   if (node.type === 'ImportDeclaration' && node.source.value === '@pinia/colada') {
     const [spec] = node.specifiers
-    const api = middleware ? 'useQueryCache' : 'defineQueryOptions'
+    const api = hook ? 'useQueryCache' : 'defineQueryOptions'
     check(
       !env.store &&
         node.importKind !== 'type' &&
@@ -167,7 +167,7 @@ export const queryModule = (node, env, exports, middleware) => {
         spec.type === 'ImportSpecifier' &&
         spec.importKind !== 'type' &&
         spec.imported.name === api,
-      `Import ${api} directly from @pinia/colada in a shared ${middleware ? 'guard' : 'query module'}`,
+      `Import ${api} directly from @pinia/colada in a shared ${hook ?? 'query module'}`,
       node,
     )
     env.scope.set(spec.local.name, { type: api })
@@ -219,7 +219,7 @@ const cacheCall = (call, scope) => {
   return { cache, method: property.name }
 }
 
-export const queryOperations = (env, fresh) => {
+export const queryOperations = (env, fresh, loader = false) => {
   const ensure = (call, scope) => {
     const op = cacheCall(call, scope)
     check(op?.method === 'ensure', 'Use cache.ensure(options) to obtain the query entry', call)
@@ -234,7 +234,11 @@ export const queryOperations = (env, fresh) => {
       const factory = init.callee.type === 'Identifier' && scope.get(init.callee.name)
       const op = cacheCall(init, scope)
       if (!op && factory?.type !== 'useQueryCache' && factory?.type !== 'queryFactory') return false
-      check(sequential && !id.typeAnnotation, 'Use query cache bindings only in sequential route middleware', item)
+      check(
+        (loader || sequential) && !id.typeAnnotation,
+        'Declare query cache bindings with inferred types in a navigation loader or sequential middleware',
+        item,
+      )
       if (factory?.type === 'useQueryCache') {
         check(!init.typeParameters && !init.arguments.length, 'Use useQueryCache() with the current app', init)
         env.edits?.bindPinia(init)
@@ -250,13 +254,19 @@ export const queryOperations = (env, fresh) => {
     awaitCall(call, scope) {
       const op = cacheCall(call, scope)
       if (!op) return
-      check(op.method === 'refresh' || op.method === 'fetch', 'Await cache.refresh(entry) or cache.fetch(entry)', call)
+      check(
+        op.method === 'refresh' || (!loader && op.method === 'fetch'),
+        loader
+          ? 'Await cache.refresh(entry) in a navigation loader'
+          : 'Await cache.refresh(entry) or cache.fetch(entry)',
+        call,
+      )
       const [arg] = call.arguments
       const entry = arg.type === 'Identifier' ? scope.get(arg.name) : ensure(arg, scope)
       check(arg.type !== 'Identifier' || entry?.type === 'queryEntry', 'Pass an entry from cache.ensure(options)', arg)
       env.edits?.cacheOperation(call)
       const type = `*colada.State[${goType(entry.result)}]`
-      env.models.set(type, { data: entry.result })
+      env.models.set(type, { data: entry.result, status: 'string' })
       return { type, code: `${entry.code}.${field(op.method)}(ctx, client)` }
     },
   }

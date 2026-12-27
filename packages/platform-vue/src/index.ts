@@ -11,7 +11,9 @@ import {
   type RouteRecordRaw,
   type RouterHistory,
 } from 'vue-router'
-import { createNavigationGuard, type Middleware } from '@go-ssr/runtime/router'
+import { createNavigationGuard, type Loader, type Middleware } from '@go-ssr/runtime/router'
+import { Routine } from '@go-ssr/runtime/async'
+import { loaderLocation, navigationLoaders, type LoaderState } from './navigation.js'
 import { colada } from './colada.js'
 import { publicError, type PublicError } from '@go-ssr/runtime/errors'
 import { provideSetup } from '@go-ssr/runtime/setup'
@@ -27,6 +29,7 @@ declare module 'vue-router' {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- Merge with Vue Router's RouteMeta.
   interface RouteMeta {
     middleware?: readonly Middleware[]
+    loader?: Loader
   }
 }
 
@@ -48,6 +51,7 @@ type QueryCache = {
   install(app: App): void
   storeIds: readonly string[]
   snapshot(): QuerySnapshot[]
+  merge(snapshots: readonly QuerySnapshot[]): void
   finishInitialNavigation(): void
 }
 
@@ -78,11 +82,21 @@ type Application = {
   errorPage?: Component
   routes: readonly RouteRecordRaw[]
   middleware: Record<string, Middleware>
+  navigationEndpoint?: string
   plugins?: Record<string, Plugin>
   install?: (app: App, ssr: boolean) => void
 }
 
-export const defineApp = ({ root, errorPage, routes, middleware, plugins = {}, install }: Application) => {
+export const defineApp = ({
+  root,
+  errorPage,
+  routes,
+  middleware,
+  navigationEndpoint,
+  plugins = {},
+  install,
+}: Application) => {
+  let browser: ReturnType<typeof navigationLoaders> | undefined
   const browserPlan = planPlugins(plugins)
   const shared = Object.entries(plugins).filter(([file]) => !file.endsWith('.client.ts'))
   const serverPlan =
@@ -111,15 +125,24 @@ export const defineApp = ({ root, errorPage, routes, middleware, plugins = {}, i
     const plugins = await runPlugins(ssr ? serverPlan : browserPlan, { ssr, signal, pinia, seed: pluginState })
     const router = createRouter({ routes, history, strict: true, sensitive: true })
     const app = { pinia, router }
-    router.beforeEach(
-      createNavigationGuard({
-        app,
-        globals,
-        signal,
-        // A redirect supplies its own params, independent of the previous route.
-        resolve: target => router.resolve(target as RouteLocationRaw, START_LOCATION),
-      }),
-    )
+    const guard = createNavigationGuard({
+      app,
+      globals,
+      signal,
+      // A redirect supplies its own params, independent of the previous route.
+      resolve: target => router.resolve(target as RouteLocationRaw, START_LOCATION),
+    })
+    if (ssr) {
+      router.beforeEach(guard)
+    } else {
+      browser = navigationLoaders(
+        router,
+        navigationEndpoint,
+        readState<LoaderState[]>('loader-state'),
+        queries.merge,
+        guard,
+      )
+    }
 
     const failure = shallowRef<PublicError>()
     const showError = (error: unknown) => {
@@ -162,6 +185,16 @@ export const defineApp = ({ root, errorPage, routes, middleware, plugins = {}, i
 
   const navigate = async (target: RouteLocationRaw, options: NavigationOptions = {}) => {
     const navigation = await createNavigation(createMemoryHistory(), true, options)
+    navigation.router.beforeResolve(async to => {
+      const loaders = to.matched.flatMap(record => (record.meta.loader ? [record.meta.loader] : []))
+      if (!loaders.length) return
+      const ctx = Routine.createContext({ signal: options.signal, app: navigation })
+      try {
+        await Promise.all(loaders.map(loader => Routine.run(ctx, loader, loaderLocation(to))))
+      } finally {
+        ctx.cancel()
+      }
+    })
     const failure = await navigation.router.push(target)
     return { ...navigation, failure }
   }
@@ -197,7 +230,17 @@ export const defineApp = ({ root, errorPage, routes, middleware, plugins = {}, i
     app.mount('#app')
   }
 
-  return { navigate, mount }
+  const refreshLoader = async (name: string) => {
+    if (!browser) throw new Error('Mount the application before refreshing loaders')
+    await browser.refresh(name)
+  }
+
+  const refreshRoute = async () => {
+    if (!browser) throw new Error('Mount the application before refreshing loaders')
+    await browser.refresh()
+  }
+
+  return { navigate, mount, refreshLoader, refreshRoute }
 }
 
 export const readState = <T>(id: string): T | undefined => {

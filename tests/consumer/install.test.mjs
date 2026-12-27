@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { chromium } from 'playwright'
 import { startRegistry } from '../../scripts/local-registry.mjs'
@@ -145,13 +146,17 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   assert.equal(navigation.headers.get('cache-control'), 'no-store')
   assert.deepEqual(await navigation.json(), { data: { path: '/' } })
   assert.equal((await fetch(origin + '/?preview=1', { headers: auth })).status, 404)
-  assert.equal((await fetch(origin + '/navigation/?preview=1', { headers: auth })).status, 404)
+  const blockedNavigation = await fetch(origin + '/navigation/?preview=1', { headers: auth })
+  assert.equal(blockedNavigation.status, 404)
+  assert.deepEqual(await blockedNavigation.json(), { error: { statusCode: 404, statusMessage: 'Not Found' } })
 
-  for (const prefix of ['', '/navigation']) {
-    const denied = await fetch(origin + prefix + '/?denied=1', { headers: auth })
-    assert.equal(denied.status, 403)
-    assert.equal((await denied.text()).trim(), 'Access denied')
-  }
+  const denied = await fetch(origin + '/?denied=1', { headers: auth })
+  assert.equal(denied.status, 403)
+  assert.equal((await denied.text()).trim(), 'Access denied')
+
+  const deniedNavigation = await fetch(origin + '/navigation/?denied=1', { headers: auth })
+  assert.equal(deniedNavigation.status, 403)
+  assert.deepEqual(await deniedNavigation.json(), { error: { statusCode: 403, statusMessage: 'Access denied' } })
 
   const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
   t.after(() => browser.close())
@@ -176,11 +181,116 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   assert.deepEqual(errors, [])
 })
 
+const checkProductLoaders = async (t, page, origin, nativeRequests, browserRequests) => {
+  const calls = []
+  page.on('request', request => {
+    if (request.url().startsWith(origin + '/navigation/')) {
+      calls.push(JSON.parse(request.headers()['x-go-ssr-loaders']).sort())
+    }
+  })
+  nativeRequests.length = 0
+  browserRequests.length = 0
+
+  const result = await page.goto(origin + '/products/1')
+  assert.equal(result.status(), 200)
+  const html = await result.text()
+  assert.match(html, /id="loader-state"/)
+  assert.match(html, /<p>from 1<\/p>/)
+  await page.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
+  assert.deepEqual(nativeRequests.sort(), ['1', 'catalog', 'from 1USD'])
+  assert.deepEqual(calls, [])
+  assert.deepEqual(browserRequests, [])
+
+  const step = async (path, selected, reads, layoutReads = []) => {
+    nativeRequests.length = 0
+    calls.length = 0
+    const start = performance.now()
+    assert.deepEqual(await navigate(page, path), [false, path])
+    const elapsed = performance.now() - start
+    assert.deepEqual(calls, selected.length ? [selected] : [])
+    assert.deepEqual(nativeRequests.sort(), reads.sort())
+    if (layoutReads.length) await page.getByRole('heading', { name: 'from browser layout' }).waitFor()
+    assert.deepEqual(browserRequests, layoutReads)
+    return elapsed
+  }
+
+  await step('/products/1?tab=details', [], [])
+  const chained = await step('/products/1?currency=EUR', ['product'], ['1', 'from 1EUR'])
+  const combined = await step(
+    '/products/2?currency=JPY&region=asia',
+    ['catalog', 'product'],
+    ['2', 'from 2JPY', 'asia'],
+  )
+  await page.getByText('from 2', { exact: true }).waitFor()
+  const independent = await step('/products/local', ['catalog', 'product'], ['local', 'catalog'])
+  await step('/products/local?currency=CHF', [], [])
+  t.diagnostic(
+    `Browser navigation in ms (one round trip each), dependent pair ${chained.toFixed(1)}, independent pair ${independent.toFixed(1)}, both loaders with three reads ${combined.toFixed(1)}`,
+  )
+
+  await step('/products/3?currency=CHF', ['product'], ['3', 'from 3CHF'])
+  await step('/products/3?currency=GBP', ['product'], ['3', 'from 3GBP'])
+  calls.length = 0
+  await page.evaluate(() => window.refreshProduct())
+  await page.evaluate(() => window.refreshActive())
+  assert.deepEqual(calls, [['product'], ['catalog', 'product']])
+
+  const slowRequest = page.waitForRequest('**/navigation/products/slow')
+  const slow = navigate(page, '/products/slow')
+  await slowRequest
+  assert.deepEqual(await navigate(page, '/products/latest'), [false, '/products/latest'])
+  const [superseded] = await slow
+  assert.equal(superseded, true)
+  await page.getByText('from latest', { exact: true }).waitFor()
+  assert.equal(new URL(page.url()).pathname, '/products/latest')
+  assert.deepEqual(browserRequests, [])
+
+  const checkSetup = async (target, layoutReads) => {
+    await step('/slowsetup/' + target, ['slowsetup'], [target], layoutReads)
+    await page.locator('body[data-query-ready="' + target + '"]').waitFor()
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+    assert.deepEqual(browserRequests, layoutReads)
+    const accepted = await page.locator('#accepted').innerText()
+    assert.equal(accepted.trim(), target === 'Error' ? 'error' : 'success from catalog')
+
+    browserRequests.length = 0
+    await page.evaluate(key => window.refreshGreeting(key), target)
+    await page.evaluate(key => window.invalidateGreeting(key), target)
+    assert.deepEqual(browserRequests, [target, target])
+    browserRequests.length = 0
+  }
+
+  // Both success and failure must survive a suspended layout and a reused one.
+  await checkSetup('catalog', ['layout'])
+  await checkSetup('Error', [])
+  await page.goto(origin + '/products/local')
+  await page.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
+  await checkSetup('Error', ['layout'])
+  await checkSetup('catalog', [])
+
+  await step('/products/local', ['catalog', 'product'], ['catalog', 'local'])
+  const layout = Promise.withResolvers()
+  await page.route('**/api/greeting?target=layout', async route => {
+    await layout.promise
+    await route.fallback()
+  })
+  const started = page.waitForRequest('**/api/greeting?target=layout')
+  await step('/slowsetup/previous', ['slowsetup'], ['previous'])
+  await started
+  await step('/slowsetup/latest', ['slowsetup'], ['latest'])
+  layout.resolve()
+  await page.locator('body[data-query-ready="latest"]').waitFor()
+  await page.evaluate(() => new Promise(requestAnimationFrame))
+  assert.deepEqual(browserRequests, ['layout'])
+  assert.equal(await page.locator('#accepted').innerText(), 'success from latest')
+}
+
 test('an external Colada app hydrates settled queries once and follows reactive keys', async t => {
   const nativeRequests = []
-  const service = createServer((request, response) => {
+  const service = createServer(async (request, response) => {
     const target = new URL(request.url, 'http://localhost').searchParams.get('target')
     nativeRequests.push(target)
+    if (target === 'slow') await delay(500)
     response.setHeader('content-type', 'application/json')
     response.end(JSON.stringify({ label: target === 'Error' ? 'private loader error' : 'from ' + target }))
   })
@@ -287,6 +397,8 @@ test('an external Colada app hydrates settled queries once and follows reactive 
   assert.equal(await page.getByText('from inner', { exact: true }).count(), 1)
 
   assert.ok(await page.evaluate(() => window.initialParagraphs.every(node => node.isConnected)))
+
+  await checkProductLoaders(t, page, origin, nativeRequests, browserRequests)
   assert.deepEqual(errors, [])
 })
 

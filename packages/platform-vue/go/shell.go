@@ -90,6 +90,14 @@ func (s *shell) write(p *Page, pluginState map[string]json.RawMessage) error {
 		}
 	}
 
+	var loaders string
+	if len(p.loaders) > 0 {
+		loaders, err = jsonScript("loader-state", p.loaders)
+		if err != nil {
+			return errors.New("cannot prepare loader dependencies")
+		}
+	}
+
 	var setup string
 	if values := p.Out.SetupData(); values != nil {
 		setup, err = jsonScript("setup-data", values)
@@ -119,7 +127,7 @@ func (s *shell) write(p *Page, pluginState map[string]json.RawMessage) error {
 
 	p.w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	p.w.WriteHeader(p.Status)
-	fmt.Fprint(p.w, s.withHead(p), p.State.script, stores, queries, setup, plugins, s.mount, p.Out.String(), destinations.String(), s.tail)
+	fmt.Fprint(p.w, s.withHead(p), p.State.script, stores, queries, loaders, setup, plugins, s.mount, p.Out.String(), destinations.String(), s.tail)
 	return nil
 }
 

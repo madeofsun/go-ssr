@@ -43,7 +43,7 @@ export const loaderEdits = (source, filename) => {
         js.overwrite(fn.body.end, decl.end, end)
       }
     },
-    middleware(fn) {
+    routeHook(fn) {
       const args = [ctx, ...fn.params.map(p => p.name)].join(', ')
       js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async (${args}) => `)
     },
