@@ -151,15 +151,11 @@ test('generator exits unsuccessfully with one plain diagnostic and preserves une
   )
 })
 
-test('relative assets identify the original path and the embedded public directory', () => {
-  const source = '<template>\n  <img src="./logo.svg">\n</template>'
-  const components = { Page: { filename: 'Page.go.vue', source } }
-
-  const error = capture(() => compile({ packageName: 'demo', components }))
-
-  assert.deepEqual(error.start, { line: 2, column: 12 })
-  assert.match(error.reason, /\.\/logo\.svg/)
-  assert.match(error.hint, /public\/assets/)
+test('relative template assets use the Vite URL for the original source path', () => {
+  const source = '<template><img src="./logo.svg"></template>'
+  const components = { Page: { filename: 'src/Page.go.vue', source } }
+  const go = compile({ packageName: 'demo', components })
+  assert.ok(go.includes('out.AssetURL("/src/logo.svg", false)'))
 })
 
 test('setup variables cannot compile into the same Go local', () => {

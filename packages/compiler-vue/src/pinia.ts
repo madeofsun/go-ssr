@@ -1,5 +1,6 @@
 import {
   allows,
+  bindPattern,
   expect,
   expression,
   failure,
@@ -318,18 +319,10 @@ export const storeRefs = (id, init, env) => {
     throw failure(init, 'Destructure storeToRefs(store) into named bindings in setup.')
   }
 
-  for (const prop of id.properties) {
-    if (
-      prop.type !== 'ObjectProperty' ||
-      prop.computed ||
-      prop.key.type !== 'Identifier' ||
-      prop.value.type !== 'Identifier'
-    ) {
-      throw failure(prop, 'Use explicit storeToRefs fields without defaults or rest.')
-    }
-
-    const binding = storeMember(store, prop.key.name, prop)
-    env.scope.set(prop.value.name, { ref: binding })
-    env.members.set(prop.value.name, binding)
-  }
+  const members = new Map()
+  for (const name of store.store.keys()) members.set(name, { ref: storeMember(store, name, init) })
+  bindPattern(id, { members }, env, env.scope, (target, value) => {
+    env.scope.set(target.name, value)
+    env.members.set(target.name, value.ref ?? value)
+  })
 }

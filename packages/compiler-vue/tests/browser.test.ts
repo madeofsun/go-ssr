@@ -348,29 +348,14 @@ test('a browser-only async component keeps its import out of both server rendere
   assert.doesNotMatch(generate(source), /Editor/)
 })
 
-test('an async shared component uses the native renderer with its props and slots', () => {
-  const source = page(
-    "import { defineAsyncComponent } from 'vue'\nconst Panel = defineAsyncComponent(() => import('./Details.go.vue'))",
-    '<Panel label="Ready"><i>Content</i></Panel>',
-  )
-  const go = compile({
-    packageName: 'demo',
-    components: {
-      Page: { filename: 'Page.go.vue', source },
-      Details: {
-        filename: 'Details.go.vue',
-        source: page('defineProps<{label:string}>()', '<h2>{{ label }}</h2><slot/>'),
-      },
-    },
-  })
-
-  assert.match(go, /renderDetailsWith\(out, &DetailsProps\{Label:/)
-  assert.match(go, /"Ready"/)
-  assert.match(go, /Content/)
-  const { source: reference, clientSource } = project(source)
-  for (const output of [reference, clientSource]) {
-    assert.match(output, /import Panel from "\.\/Details\.go\.vue"/)
-    assert.doesNotMatch(output, /defineAsyncComponent\(/)
+test('async shared components cannot also be used in SSR markup or a fallback', () => {
+  const script = lazyWidget.replace('./Editor.vue', './Editor.go.vue')
+  for (const template of [
+    '<Editor/>',
+    '<ClientOnly><Editor/></ClientOnly><Editor/>',
+    '<ClientOnly><Editor/><template #fallback><Editor/></template></ClientOnly>',
+  ]) {
+    assert.throws(() => project(page(script, template)), /ClientOnly default slot/)
   }
 })
 

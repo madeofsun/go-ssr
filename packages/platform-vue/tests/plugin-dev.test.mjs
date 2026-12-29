@@ -102,7 +102,7 @@ var PluginLabel = platform.Plugin{Setup: func(ctx *platform.PluginContext) (plat
   writeFileSync(
     config,
     "import feature from './feature.ts'\n" +
-      readFileSync(config, 'utf8').replace('vite: {', "extensions: [feature], watch: ['feature.ts'], vite: {"),
+      readFileSync(config, 'utf8').replace('vite: {', "modules: [feature], watch: ['feature.ts'], vite: {"),
   )
   await checkFeature('feature', 'rgb(12, 34, 56)')
   changeFeature('updated')

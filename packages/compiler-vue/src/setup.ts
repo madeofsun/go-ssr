@@ -1,6 +1,8 @@
+import { assetImport, assetBinding } from './template.js'
 import { headModule, setupHead } from './head.js'
 import {
   applicationError,
+  bindPattern,
   importError,
   check,
   compileModule,
@@ -48,11 +50,11 @@ import {
   type PreparedComponent,
 } from './router.js'
 import { bindStore, compileStore, storeRefs } from './pinia.js'
-import { serviceBinding, sourceFile } from './bindings.js'
+import { sourceFile } from './bindings.js'
 import type { ServiceType } from './plugins.js'
 import { boundaryGraph, checkSource, clientOnly, errorBoundary, routerModule } from './boundaries.js'
-import { queryModule, setupQuery, suspenseQueryModule } from './colada.js'
-import { compileRouteHook } from './middleware.js'
+import { setupLoader, queryModule, setupQuery, suspenseQueryModule } from './colada.js'
+import { compileRouteHook, compileColadaLoader } from './middleware.js'
 import { loaderEdits, type TransformResult } from './transforms.js'
 import { watchParts } from './safety.js'
 import { asyncComponentImport } from './async-component.js'
@@ -63,12 +65,75 @@ const sharedModule = (filename, source, common, importer = filename) => {
   const api = middleware ? 'defineRouteMiddleware' : 'defineLoader'
   const declaration = `export default ${api}(async (${middleware ? 'to, from' : 'to'}) => { ... })`
   let defineHook: string | undefined
+  let coladaHook: string | undefined
   let compiled = false
 
   const result = compileModule(filename, source, common, (node, env, exports) => {
+    if (!hook && source.includes('$injections') && !env.scope.has('$injections')) {
+      env.scope.set('$injections', {
+        type: 'pluginServices',
+        services: common.services ?? common.injections?.() ?? new Map(),
+      })
+    }
     if (queryModule(node, env, exports, hook)) return true
+    if (hook === 'loader' && node.type === 'ImportDeclaration' && node.source.value === 'vue-router/experimental') {
+      const [spec] = node.specifiers
+      check(
+        node.specifiers.length === 1 &&
+          spec?.type === 'ImportSpecifier' &&
+          spec.imported.type === 'Identifier' &&
+          spec.imported.name === 'reroute',
+        'Import reroute by name',
+        node,
+      )
+      env.scope.set(spec.local.name, { type: 'reroute' })
+      return true
+    }
+    if (
+      hook === 'loader' &&
+      node.type === 'ImportDeclaration' &&
+      node.source.value === 'vue-router/experimental/pinia-colada'
+    ) {
+      const [spec] = node.specifiers
+      check(
+        node.specifiers.length === 1 &&
+          spec?.type === 'ImportSpecifier' &&
+          spec.imported.type === 'Identifier' &&
+          spec.imported.name === 'defineColadaLoader',
+        'Import defineColadaLoader by name',
+        node,
+      )
+      coladaHook = spec.local.name
+      return true
+    }
+    if (coladaHook && (node.type === 'ExportNamedDeclaration' || node.type === 'ExportDefaultDeclaration')) {
+      const decl = node.declaration
+      const item = decl?.type === 'VariableDeclaration' && decl.declarations[0]
+      const call = item ? item.init : decl
+      if (call?.type === 'CallExpression' && call.callee.type === 'Identifier' && call.callee.name === coladaHook) {
+        const name = item && item.id.type === 'Identifier' ? item.id.name : undefined
+        const code = routeHookName(filename + (name ? '#' + name : ''))
+        check(!env.functions.has(code), 'Conflicting loader name ' + code, node)
+        env.functions.add(code)
+        const loader = compileColadaLoader(call, code, env)
+        exports.set(name ?? 'default', loader)
+        if (name) env.scope.set(name, loader)
+        compiled = true
+        return true
+      }
+    }
     if (hook && node.type === 'ImportDeclaration' && node.source.value === routerModule) {
       const [spec] = node.specifiers
+      if (
+        hook === 'loader' &&
+        node.specifiers.length === 1 &&
+        spec.type === 'ImportSpecifier' &&
+        spec.imported.type === 'Identifier' &&
+        spec.imported.name === 'routeLocation'
+      ) {
+        env.scope.set(spec.local.name, { type: 'routeLocation' })
+        return true
+      }
       check(
         node.specifiers.length === 1 &&
           spec.type === 'ImportSpecifier' &&
@@ -118,6 +183,7 @@ const sharedModule = (filename, source, common, importer = filename) => {
         const hookHelper =
           hook &&
           ((middleware && value?.type === 'storeFactory') ||
+            (hook === 'loader' && value?.type === 'coladaLoader') ||
             ['function', 'queryFactory', 'async'].includes(value?.type))
 
         if (typeOnly && typeof value === 'string') {
@@ -162,6 +228,7 @@ export const transformLoaders = (
   routes,
   registry?: IntegrationRegistry,
   importer = filename,
+  injections?: () => ReadonlyMap<string, ServiceType>,
 ) => {
   const edits = loaderEdits(output, filename)
   const records = new Map()
@@ -180,6 +247,7 @@ export const transformLoaders = (
   }
 
   const common = {
+    injections,
     modules,
     dependency,
     routes,
@@ -239,6 +307,14 @@ const readImport = (node, env, original: string) => {
   for (const spec of node.specifiers) {
     const name = spec.local.name
     const typeOnly = node.importKind === 'type' || spec.importKind === 'type'
+    if (assetImport(source)) {
+      check(!typeOnly && spec.type === 'ImportDefaultSpecifier', 'Import assets by default', spec)
+      const binding = assetBinding(env.filename, source)
+      env.scope.set(name, binding)
+      env.members.set(name, binding)
+      if (source.endsWith('?preload')) env.locals.push({ statement: binding.code })
+      continue
+    }
     if (source.endsWith('.vue')) {
       check(
         !typeOnly && /^\.\.?\//.test(source) && spec.type === 'ImportDefaultSpecifier',
@@ -251,13 +327,18 @@ const readImport = (node, env, original: string) => {
     check(spec.type === 'ImportSpecifier', 'Expected named imports')
     const symbol = spec.imported.name
     if (source === '@go-ssr/platform-vue') {
-      check(!typeOnly && symbol === 'usePluginServices', 'Import usePluginServices by name', spec)
-      env.apis.set(name, symbol)
-      env.scope.set(name, { type: 'usePluginServices', services: env.services })
-      continue
+      if (!typeOnly && env.routes && name === symbol && ['Page', 'Layout'].includes(symbol)) {
+        env.router.add(name)
+        continue
+      }
+      throw failure(spec, 'Import Page or Layout by name in a routed app')
     }
     if (source === headModule) {
-      check(!typeOnly && symbol === 'useHead', 'Import useHead by name', spec)
+      check(
+        !typeOnly && ['useHead', 'useHeadSafe', 'useSeoMeta'].includes(symbol),
+        'Import an Unhead composable by name',
+        spec,
+      )
       env.apis.set(name, symbol)
       continue
     }
@@ -366,17 +447,22 @@ const immediateWatch = (call, env) => {
 // the component instance across awaits in the browser and reference SSR.
 export const transformSetup = (filename: string, source: string, output = source): TransformResult | undefined => {
   const block = parse(source, { filename }).descriptor.scriptSetup
-  if (!block || !/await|useHead/.test(block.content)) return
+  if (!block || !/await|useHead|useQuery|loaders\//.test(block.content)) return
   const js = new MagicString(output)
   let prefix = '__vueGoSetup'
   while (output.includes(prefix)) prefix += '_'
   const statements = script(block.content, block.loc.start)
+  const loaders = new Set<string>()
+  const queries = new Set<string>()
   const suspenseQueries = new Set<string>()
   const headCalls = new Set<string>()
   for (const statement of statements) {
     if (statement.type !== 'ImportDeclaration') continue
+    const hook = routeHook(path.join(path.dirname(filename), statement.source.value))
     for (const spec of statement.specifiers) {
       if (spec.type !== 'ImportSpecifier' || spec.imported.type !== 'Identifier') continue
+      if (hook === 'loader') loaders.add(spec.local.name)
+      if (statement.source.value === '@pinia/colada' && spec.imported.name === 'useQuery') queries.add(spec.local.name)
       if (statement.source.value === suspenseQueryModule && spec.imported.name === 'useSuspenseQuery') {
         suspenseQueries.add(spec.local.name)
       }
@@ -385,6 +471,8 @@ export const transformSetup = (filename: string, source: string, output = source
   }
 
   let usesSetup = false
+  let usesLoader = false
+  let usesQueries = false
   for (const statement of statements) {
     if (statement.type === 'ExpressionStatement') {
       const call = statement.expression
@@ -401,12 +489,38 @@ export const transformSetup = (filename: string, source: string, output = source
     }
     if (statement.type !== 'VariableDeclaration') continue
     for (const { id, init } of statement.declarations) {
-      if (init?.type !== 'AwaitExpression') continue
+      if (
+        id.type === 'ObjectPattern' &&
+        init?.type === 'CallExpression' &&
+        init.callee.type === 'Identifier' &&
+        loaders.has(init.callee.name) &&
+        !init.arguments.length
+      ) {
+        if (!usesLoader) {
+          js.appendLeft(
+            block.loc.start.offset,
+            `import { useLoaderResult as ${prefix}Loader } from '${suspenseQueryModule}'\n`,
+          )
+          usesLoader = true
+        }
+        js.overwrite(init.start!, init.end!, `${prefix}Loader(${init.callee.name})`)
+        continue
+      }
+      const query =
+        init?.type === 'CallExpression' && init.callee.type === 'Identifier' && queries.has(init.callee.name)
+      if (!query && init?.type !== 'AwaitExpression') continue
       // Query-only components still reserve a position before yielding to a sibling.
       if (!usesSetup) {
         usesSetup = true
         js.appendLeft(block.loc.start.offset, `import { useSetup as ${prefix}Use } from '@go-ssr/runtime/setup'\n`)
         js.appendLeft(statement.start!, `const ${prefix} = ${prefix}Use(${JSON.stringify(filename)})\n`)
+      }
+
+      if (init.type === 'CallExpression') {
+        usesQueries = true
+        js.appendLeft(init.start!, `${prefix}.query(`)
+        js.appendLeft(init.end!, ')')
+        continue
       }
 
       const call = init.argument
@@ -430,6 +544,7 @@ export const transformSetup = (filename: string, source: string, output = source
       )
     }
   }
+  if (usesQueries) js.appendLeft(block.loc.end.offset, `\n;${prefix}.finishQueries()\n`)
   if (js.hasChanged()) {
     return { code: js.toString(), map: js.generateMap({ source: filename, hires: true, includeContent: true }) }
   }
@@ -502,28 +617,11 @@ const setupValue = (expr, api, env, declared) => {
   return initializer(expr, declared, env, env.scope)
 }
 
-const bindServices = (id, call, env) => {
-  check(id && !call.arguments.length, 'Bind usePluginServices() to a constant', call)
-  const bind = (name, value) => {
-    env.scope.set(name, value)
-    env.members.set(name, value)
-  }
-  if (id.type === 'Identifier') {
-    bind(id.name, { type: 'pluginServices', services: env.services })
-    return
-  }
-  check(id.type === 'ObjectPattern', 'Destructure plugin services by name', id)
-  for (const prop of id.properties) {
-    check(
-      prop.type === 'ObjectProperty' &&
-        !prop.computed &&
-        prop.key.type === 'Identifier' &&
-        prop.value.type === 'Identifier',
-      'Destructure plugin services by name',
-      prop,
-    )
-    bind(prop.value.name, serviceBinding(env.services, prop.key.name, prop))
-  }
+const bindSetupPattern = (id, source, env) => {
+  bindPattern(id, source, env, env.scope, (target, value) => {
+    env.scope.set(target.name, value)
+    env.members.set(target.name, value.ref ?? value)
+  })
 }
 
 const setupDeclaration = (node, env) => {
@@ -550,21 +648,24 @@ const setupDeclaration = (node, env) => {
   const name = id?.name
   const callee = init.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name
   const api = env.apis.get(callee)
-  if (api === 'usePluginServices') return bindServices(id, init, env)
-  if (api === 'useHead') {
+  if (init.type === 'Identifier' && init.name === '$injections')
+    return bindSetupPattern(id, env.scope.get('$injections'), env)
+  if (['useHead', 'useHeadSafe', 'useSeoMeta'].includes(api)) {
     check(!id, 'Use useHead directly in setup', node)
-    return setupHead(init, env)
+    return setupHead(init, env, api)
   }
   const factory = env.scope.get(callee)
 
-  if (api === 'useQuery') return setupQuery(id, init, env)
-  check(api !== 'useSuspenseQuery', 'Await useSuspenseQuery directly in shared setup', init)
-  if (init.type === 'AwaitExpression') {
-    if (!env.async) {
-      env.async = true
+  if (factory?.type === 'coladaLoader') return setupLoader(id, init, env, factory)
+  if (api === 'useQuery' || init.type === 'AwaitExpression') {
+    if (!env.async && !env.prefetch.length) {
       env.locals.push({ statement: `defer out.EnterSetup(${JSON.stringify(env.filename)})()` })
     }
-
+    if (api === 'useQuery') return setupQuery(id, init, env)
+  }
+  check(api !== 'useSuspenseQuery', 'Await useSuspenseQuery directly in shared setup', init)
+  if (init.type === 'AwaitExpression') {
+    env.async = true
     const call = init.argument
     if (
       call.type === 'CallExpression' &&
@@ -582,16 +683,26 @@ const setupDeclaration = (node, env) => {
     return
   }
   if (factory?.type === 'storeFactory') return bindStore(factory, id, init, env)
-  check(!id || id.type === 'Identifier', 'Destructuring is unsupported')
+  check(!id || id.type === 'Identifier' || !api, 'Destructure a value or a supported ref source', id)
 
   if (api === 'watch') {
     check(!name, 'Watch handles are unsupported')
     return immediateWatch(init, env)
   }
 
-  if (callee === 'defineProps') return defineProps(init, name, env)
+  if (callee === 'defineProps') {
+    defineProps(init, name, env)
+    if (id?.type === 'ObjectPattern') bindSetupPattern(id, { type: env.props, code: 'props' }, env)
+    return
+  }
   if (callee === 'defineOptions') return defineOptions(init, name, env)
 
+  if (id && ['ArrayPattern', 'ObjectPattern'].includes(id.type) && !api) {
+    const value = setupValue(init, undefined, env, undefined)
+    const local = 'pattern' + env.locals.length
+    env.locals.push({ statement: `${local} := ${value.code}\n_ = ${local}` })
+    return bindSetupPattern(id, { type: value.type, code: local }, env)
+  }
   check(name, 'Only const declarations and defineProps are allowed in setup')
   const code = 'v' + env.declareLocalName(name, id)
   if (init.type === 'AwaitExpression') return awaitSetup(init, id, code, env)
@@ -643,6 +754,7 @@ const setupDeclaration = (node, env) => {
     check(!isLiteral(type), 'Declare a base type for a null or undefined initializer')
     rhs = expect(value, type)
     binding = constant(type, code, !api && !annotation && value)
+    if (!api && init.type === 'StringLiteral') binding.literalKey = init.value
     if (api === 'ref') binding.uninitialized = value.type === 'undefined'
     if (api === 'computed') {
       binding.code += '()'
@@ -717,7 +829,7 @@ export const prepareScripts = (
 ) => {
   const files = new Map()
   const shared = new Map()
-  const common = { imports, functions: new Set(), modules: shared, symbols, registry }
+  const common = { imports, services, functions: new Set(), modules: shared, symbols, registry }
   let routes = pages?.routes
   if (routes) {
     const unit = sourceFile(models)
@@ -760,7 +872,7 @@ export const prepareScripts = (
   }
   for (const { file, source, unit, importer } of hooks) {
     if (!routes) throw new Error(`${file}: route hooks require a page tree`)
-    sharedModule(file, source, { ...common, ...unit, routes }, importer)
+    shared.set(file, sharedModule(file, source, { ...common, ...unit, routes }, importer))
   }
 
   const prepared: Record<string, PreparedComponent> = {}
@@ -777,7 +889,7 @@ export const prepareScripts = (
     const { descriptor, errors } = parse(spec.source, { filename: spec.filename })
     if (errors.length) throw errors[0]
     const setup = descriptor.scriptSetup
-    if (descriptor.script || (setup && (setup.lang !== 'ts' || setup.src))) {
+    if ((descriptor.script && !spec.exportsLoaders) || (setup && (setup.lang !== 'ts' || setup.src))) {
       throw new Error(`${spec.filename}: expected inline <script setup lang="ts">`)
     }
     if (!setup) {
@@ -796,7 +908,10 @@ export const prepareScripts = (
         return false
       }
 
-      return stmt.type !== 'ImportDeclaration' || !spec.macro.has(stmt.specifiers[0]?.local.name)
+      if (stmt.type !== 'ImportDeclaration') return true
+      const registered = spec.macro.get(stmt.specifiers[0]?.local.name)
+      if (!registered) return true
+      return stmt.specifiers[0]?.type === 'ImportSpecifier' && routeHook(registered) === 'loader'
     })
     const env = {
       props: undefined as string | undefined,
@@ -821,9 +936,14 @@ export const prepareScripts = (
       children: new Map<string, string>(),
       integrated: new Map<string, IntegratedComponent>(),
       selectors: new Map(),
+      prefetch: [] as string[],
+      head: [] as string[],
       locals: [],
     }
 
+    const injections = { type: 'pluginServices', services }
+    env.scope.set('$injections', injections)
+    env.members.set('$injections', injections)
     for (const node of statements) {
       diagnose(
         spec.filename,
@@ -851,6 +971,8 @@ export const prepareScripts = (
         props,
         members,
         locals,
+        prefetch: env.prefetch,
+        head: env.head,
         children,
         inheritAttrs,
         integrated,

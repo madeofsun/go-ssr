@@ -3,7 +3,7 @@ import test from 'node:test'
 import { h } from 'vue'
 import { defineApp } from '@go-ssr/platform-vue'
 import { renderPage } from '@go-ssr/platform-vue/server'
-import { useHead } from '@go-ssr/runtime/head'
+import { useHead } from '@unhead/vue'
 
 for (const delayed of ['first', 'second']) {
   test(`reference SSR keeps head entries in tree order when the ${delayed} subtree finishes last`, async () => {
@@ -29,7 +29,7 @@ for (const delayed of ['first', 'second']) {
 
     const { head } = await renderPage(await app.navigate('/'))
 
-    assert.equal(head.title, 'second')
-    assert.deepEqual(head.meta, [{ name: 'description', content: 'second' }])
+    assert.match(head.headTags, /<title>second<\/title>/)
+    assert.match(head.headTags, /<meta name="description" content="second">/)
   })
 }

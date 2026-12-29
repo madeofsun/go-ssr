@@ -4,8 +4,21 @@ import { createSSRApp, h, Suspense } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createPinia } from 'pinia'
 import { useQuery } from '@pinia/colada'
+import { defineColadaLoader } from 'vue-router/experimental/pinia-colada'
 import { bindLoader, runQueryLoader } from '@go-ssr/runtime/async'
-import { colada, useSuspenseQuery } from '../dist/colada.js'
+import { colada, useLoaderResult, useSuspenseQuery } from '../dist/colada.js'
+
+test('reference SSR reads empty browser-only loader refs without starting a request', async () => {
+  const useBrowser = defineColadaLoader(() => assert.fail('unexpected browser loader'), { server: false })
+  const app = createSSRApp({
+    setup() {
+      const { data, error, isLoading } = useLoaderResult(useBrowser)
+      return () => h('p', `${data.value} / ${error.value} / ${isLoading.value}`)
+    },
+  })
+
+  assert.equal(await renderToString(app), '<p>undefined / null / false</p>')
+})
 
 for (const status of ['success', 'error']) {
   test(`SSR shares one ${status} result between regular and Suspense queries`, async () => {
@@ -53,28 +66,28 @@ for (const status of ['success', 'error']) {
   })
 }
 
-test('browser credentials apply only to the selected declaration at the same path', async t => {
-  const { allowSameOriginCredentials, defineQuery } = await import('@go-ssr/runtime/data')
+test('one app can authorize a declaration without affecting another app or endpoint', async t => {
+  const { requestStrategyKey, defineQuery } = await import('@go-ssr/runtime/data')
   const personal = defineQuery('/api/summary')
   const publicQuery = defineQuery('/api/summary')
-  assert.throws(() => allowSameOriginCredentials(personal), /require a browser/)
-
-  globalThis.window = {}
-  t.after(() => {
-    delete globalThis.window
-  })
+  const a = createSSRApp({})
+  const b = createSSRApp({})
+  a.provide(requestStrategyKey, ({ endpoint }) =>
+    endpoint === personal ? { credentials: 'same-origin', headers: { 'X-Profile': 'current' } } : undefined,
+  )
   const requests = []
   t.mock.method(globalThis, 'fetch', async (_, options) => {
-    requests.push([options.credentials, options.headers['X-Profile'], options.mode, options.redirect])
+    requests.push([options.credentials, options.headers['X-Profile']])
     return Response.json({})
   })
-
-  allowSameOriginCredentials(personal, { 'X-Profile': 'current' })
-  await personal({})
-  await publicQuery({})
-
+  await Promise.all([
+    a.runWithContext(() => personal({})),
+    b.runWithContext(() => personal({})),
+    a.runWithContext(() => publicQuery({})),
+  ])
   assert.deepEqual(requests, [
-    ['same-origin', 'current', 'same-origin', 'error'],
-    ['omit', undefined, 'same-origin', 'error'],
+    ['same-origin', 'current'],
+    ['omit', undefined],
+    ['omit', undefined],
   ])
 })

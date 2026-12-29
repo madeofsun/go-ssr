@@ -159,9 +159,8 @@ for (const [script, error] of [
   ['const value = store.increment()', /cannot verify/],
   ['const value = store', /named Pinia state/],
   ['const value = useCounter(1)', /active store/],
-  ['const { count } = store', /Destructuring is unsupported/],
+  ['const { count } = store', /named Pinia state/],
   ['const value = store.count++', /read-only/],
-  ["import { storeToRefs } from 'pinia'; const { ...rest } = storeToRefs(store)", /explicit storeToRefs/],
   ["import { storeToRefs } from 'pinia'; const { doubled } = storeToRefs(store); const x = doubled", /doubled.value/],
 ]) {
   test(`reject unsafe store access in setup: ${script}`, () => {

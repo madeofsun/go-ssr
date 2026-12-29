@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { compile } from '@go-ssr/compiler-vue'
+import { compile, vueGoBoundaries } from '@go-ssr/compiler-vue'
+import { compileScript, parse } from 'vue/compiler-sfc'
 
 const queries = `import { defineQueryOptions as options } from '@pinia/colada'
 export type Params = { name: string }
@@ -20,7 +21,7 @@ import { greeting as message } from './queries.go'`
 const setup = `${queryImports}
 const { data: text }=read(message({ name:'world' }))`
 
-const generate = (source = queries, script = setup) =>
+const generate = (source = queries, script = setup, template = '<p>{{ text }}</p>') =>
   compile({
     packageName: 'main',
     modules: { 'src/queries.go.ts': source },
@@ -28,12 +29,22 @@ const generate = (source = queries, script = setup) =>
       App: {
         filename: 'src/App.go.vue',
         exported: true,
-        source: '<script setup lang="ts">' + script + '</script><template><p>{{ text }}</p></template>',
+        source: '<script setup lang="ts">' + script + '</script><template>' + template + '</template>',
       },
     },
   })
 
-test('setup consumes a shared query without a second setup-data copy', t => {
+test('a query at the end of script setup closes before the replay finishes', () => {
+  const vite = vueGoBoundaries()
+  vite.configResolved({ root: '/app', build: {} })
+  const source = `<script setup lang="ts">${setup}</script><template>{{ text }}</template>`
+
+  const { code } = vite.transform(source, '/app/src/App.go.vue')
+  const { descriptor } = parse(code)
+  assert.doesNotThrow(() => compileScript(descriptor, { id: 'app' }))
+})
+
+test('only the cold instance records a pending marker without copying query data', t => {
   const dir = mkdtempSync(join(tmpdir(), 'vue-colada-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'render.go')
@@ -48,10 +59,10 @@ test('setup consumes a shared query without a second setup-data copy', t => {
  out.SetRequest(context.Background(),nil)
  RenderApp(&out)
  RenderApp(&out)
- fmt.Print(out.String(),len(out.QueryCache().Snapshot()),len(out.SetupData()))
+ fmt.Print(out.String(),len(out.QueryCache().Snapshot()),len(out.SetupData()),out.SetupData()["/0@src/App.go.vue:?0"])
  }`,
   )
-  assert.equal(execFileSync('go', ['run', file, runner], { encoding: 'utf8' }), '<p>world</p><p>world</p>1 0')
+  assert.equal(execFileSync('go', ['run', file, runner], { encoding: 'utf8' }), '<p>world</p><p>world</p>1 1 true')
 })
 
 test('a reactive options getter reads the current props during Go rendering', () => {
@@ -89,7 +100,7 @@ for (const [before, after, reason] of [
 test('reject unsupported query result bindings', () => {
   assert.throws(
     () => generate(queries, setup.replace('data: text', 'refetch: text')),
-    /Destructure data, status, error/,
+    /Unknown destructuring field refetch/,
   )
 })
 test('cold setup can guard a pending record before dereferencing data', () => {
@@ -105,8 +116,8 @@ test('cold setup can guard a pending record before dereferencing data', () => {
       },
     },
   })
-  assert.match(code, /vText != nil/)
-  assert.match(code, /vText.Name/)
+  assert.match(code, /query\d+data != nil/)
+  assert.match(code, /query\d+data.Name/)
 })
 
 const suspenseSetup = `${queryImports.replace("useQuery as read } from '@pinia/colada'", "useSuspenseQuery as read } from '@go-ssr/platform-vue/colada'")}
@@ -115,4 +126,29 @@ const { data: text, status, error, asyncStatus, isLoading, isPending } = await r
 test('an awaited shared query requires Suspense', () => {
   assert.throws(() => generate(queries, suspenseSetup), /Wrap async setup in a <Suspense> ancestor/)
   assert.throws(() => generate(queries, suspenseSetup.replace('await read', 'read')), /Await useSuspenseQuery/)
+})
+
+test('setup captures pending before the template sees the successful query', t => {
+  const script = `${queryImports}
+    import {useHead,useSeoMeta,useHeadSafe} from '@unhead/vue'
+    const {data, ...remaining} = read(message({name:'world'}))
+    const initial = remaining.status.value
+    useHead({title:()=>remaining.status.value})
+    useSeoMeta({description:remaining.status.value,ogImage:['one','two']})
+    useHeadSafe({htmlAttrs:{lang:'en'}})`
+  const dir = mkdtempSync(join(tmpdir(), 'query-timing-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'render.go')
+  const runner = join(dir, 'main.go')
+  writeFileSync(file, generate(queries, script, '<p>{{ initial }} / {{ remaining.status.value }}</p>'))
+  writeFileSync(
+    runner,
+    `package main
+  import ("context";"fmt"; "github.com/madeofsun/go-ssr/packages/runtime/go/ssr")
+  func main(){var out ssr.Buffer;out.SetRequest(context.Background(),nil);RenderApp(&out);head:=out.ResolveHead();fmt.Print(out.String(),*head.Title,head.Tags,head.HTMLAttrs["lang"])}`,
+  )
+  assert.equal(
+    execFileSync('go', ['run', file, runner], { encoding: 'utf8' }),
+    '<p>pending / success</p>success<meta name="description" content="pending"><meta property="og:image" content="one"><meta property="og:image" content="two">en',
+  )
 })

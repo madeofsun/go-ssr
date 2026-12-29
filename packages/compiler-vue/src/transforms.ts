@@ -57,6 +57,15 @@ export const loaderEdits = (source, filename) => {
         `({ signal: ${prefix}Signal }) => ${queryLoader}(${prefix}Signal, ${call.callee.name}${arg ? ', ' : ''}`,
       )
     },
+    nestedQuery(fn, call) {
+      sharedQuery = true
+      js.overwrite(fn.start, fn.body.extra?.parenStart ?? fn.body.start, `async ({signal: ${prefix}Signal}) => `)
+      js.overwrite(
+        call.start,
+        call.arguments[0]?.extra?.parenStart ?? call.arguments[0]?.start ?? call.end - 1,
+        `${queryLoader}(${prefix}Signal, ${call.callee.name}${call.arguments.length ? ', ' : ''}`,
+      )
+    },
     cacheOperation(call) {
       cacheOperation = true
       const { object, property } = call.callee

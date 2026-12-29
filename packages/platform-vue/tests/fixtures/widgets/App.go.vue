@@ -2,7 +2,7 @@
 import { defineAsyncComponent } from 'vue'
 import ClientOnly from '@go-ssr/runtime/ClientOnly.go.vue'
 
-const Counter = defineAsyncComponent(() => import('./Counter.go.vue'))
+import Counter from './Counter.go.vue'
 const Editor = defineAsyncComponent(() => import('./Editor.vue'))
 </script>
 

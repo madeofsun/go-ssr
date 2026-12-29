@@ -252,3 +252,18 @@ func TestScopedReadRetriesWhenTheLoadingSiblingIsCancelled(t *testing.T) {
 		}
 	})
 }
+
+func TestNestedQueryRejectsItsOwnPendingKey(t *testing.T) {
+	cache := NewRequestCache()
+	var entry Entry[string]
+	entry = Ensure(cache, Options[string]{Key: []string{"same"}, Query: func(ctx context.Context, client *data.Client) (string, error) {
+		_, err := entry.Refresh(ctx, client)
+		return "", err
+	}})
+
+	_, err := entry.Refresh(t.Context(), nil)
+
+	if !errors.Is(err, ErrRecursiveQuery) {
+		t.Fatal(err)
+	}
+}

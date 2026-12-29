@@ -20,9 +20,10 @@ const maxBodyBytes = 2 << 20
 
 // Client can be shared across requests. It holds no user state or response cache.
 type Client struct {
-	origin     url.URL
-	http       *http.Client
-	resultHook func(context.Context, string, any) error
+	origin         url.URL
+	http           *http.Client
+	requestHeaders func(context.Context, string) http.Header
+	resultHook     func(context.Context, string, any) error
 }
 
 func validOrigin(u *url.URL) bool {
@@ -44,6 +45,12 @@ func NewClient(origin string, timeout time.Duration) (*Client, error) {
 		},
 	}
 	return &Client{origin: *u, http: client}, nil
+}
+
+// WithRequestHeaders selects outgoing headers using only the current request context.
+func (client Client) WithRequestHeaders(selectHeaders func(context.Context, string) http.Header) *Client {
+	client.requestHeaders = selectHeaders
+	return &client
 }
 
 // WithResultHook returns a separate client that applies host policy to each
@@ -87,6 +94,13 @@ func request[T any](ctx context.Context, client *Client, method, path string, pa
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, err
+	}
+	if client.requestHeaders != nil {
+		for name, values := range client.requestHeaders(ctx, path) {
+			for _, value := range values {
+				req.Header.Add(name, value)
+			}
+		}
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +21,23 @@ type asset struct {
 }
 
 // New reads only the build index. Asset bytes stay in the embedded filesystem.
-func New(client fs.FS) (http.Handler, error) {
+type Handler struct {
+	http.Handler
+	public []string
+}
+
+// Mount registers each public file exactly, leaving other application paths to the host.
+func (h *Handler) Mount(mux *http.ServeMux) {
+	if h == nil {
+		return
+	}
+	mux.Handle("/__static/", h)
+	for _, name := range h.public {
+		mux.Handle((&url.URL{Path: name}).EscapedPath(), h)
+	}
+}
+
+func New(client fs.FS) (*Handler, error) {
 	raw, err := fs.ReadFile(client, "asset-index.json")
 	if err != nil {
 		return nil, fmt.Errorf("read embedded asset index: %w", err)
@@ -32,7 +49,16 @@ func New(client fs.FS) (http.Handler, error) {
 	}
 
 	files := http.FS(client)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	result := &Handler{}
+	for name := range index {
+		if !strings.HasPrefix(name, "/__static/") {
+			if !strings.HasPrefix(name, "/") || !fs.ValidPath(name[1:]) || name == "/." || strings.HasPrefix(name, "/__data/") {
+				return nil, fmt.Errorf("invalid public file %q", name)
+			}
+			result.public = append(result.public, name)
+		}
+	}
+	result.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Path
 		entry, ok := index[name]
 		if !ok {
@@ -88,7 +114,8 @@ func New(client fs.FS) (http.Handler, error) {
 		w.Header().Set("ETag", `"`+tag+`"`)
 		// Use the original name for MIME detection, including on .br and .gz.
 		http.ServeContent(w, r, name, time.Time{}, file)
-	}), nil
+	})
+	return result, nil
 }
 
 func encodingWeight(item string) (string, float64) {

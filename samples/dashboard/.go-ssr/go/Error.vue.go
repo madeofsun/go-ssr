@@ -8,8 +8,8 @@ import (
 )
 
 type ErrorProps struct {
-	StatusCode    float64 `json:"statusCode"`
-	StatusMessage string  `json:"statusMessage"`
+	Status  float64 `json:"status"`
+	Message string  `json:"message"`
 }
 
 func RenderError(out *ssr.Buffer, props *ErrorProps) {
@@ -21,16 +21,16 @@ func renderErrorWith(out *ssr.Buffer, props *ErrorProps, attrs ssr.Attrs, slots 
 	out.WriteString("<main")
 	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{{Name: "class", Value: ssr.ClassString("portfolio-error")}}, attrs), scopeIDs)
 	out.WriteString("><strong>Verdant · ")
-	out.Text(ssr.NumberString(props.StatusCode))
+	out.Text(ssr.NumberString(props.Status))
 	out.WriteString("</strong><h1>")
-	out.Text(props.StatusMessage)
+	out.Text(props.Message)
 	out.WriteString("</h1>")
-	if props.StatusCode >= float64(500) {
+	if props.Status >= float64(500) {
 		out.WriteString("<p>We couldn’t load your portfolio. Try again in a moment.</p>")
 	} else {
 		out.WriteString("<p>Check the address or return to your portfolio.</p>")
 	}
-	if props.StatusCode >= float64(500) {
+	if props.Status >= float64(500) {
 		out.WriteString("<a href=\"\">Try again</a>")
 	} else {
 		out.WriteString("<!---->")

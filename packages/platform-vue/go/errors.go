@@ -10,7 +10,7 @@ import (
 )
 
 // ErrorRenderer receives a fresh buffer without the failed page's application state.
-type ErrorRenderer func(*ssr.Buffer, int, string)
+type ErrorRenderer func(*ssr.Buffer, apperror.Error)
 
 func publicError(cause error) apperror.Error {
 	if errors.Is(cause, ErrBlocked) {
@@ -22,7 +22,7 @@ func publicError(cause error) apperror.Error {
 func (p *Page) navigationError(w http.ResponseWriter, cause error) {
 	public := publicError(cause)
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(public.StatusCode)
+	w.WriteHeader(public.Status)
 	if p.r.Method != http.MethodHead {
 		json.NewEncoder(w).Encode(map[string]apperror.Error{"error": public})
 	}
@@ -37,9 +37,9 @@ func (p *Page) renderError(cause error) {
 		return
 	}
 
-	fallback := &Page{w: p.w, r: p.r, shell: p.shell, Status: public.StatusCode, State: State{script: script}}
-	fallback.Out.SetRequest(p.r.Context(), nil)
+	fallback := &Page{w: p.w, r: p.r, shell: p.shell, Status: public.Status, State: State{script: script}}
+	fallback.Out.SetRequest(ssr.WithAssetURLs(p.r.Context(), p.shell.assetURLs), nil)
 	fallback.Render(func(out *ssr.Buffer) {
-		p.errorPage(out, public.StatusCode, public.StatusMessage)
+		p.errorPage(out, public)
 	})
 }

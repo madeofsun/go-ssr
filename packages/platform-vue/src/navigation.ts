@@ -1,11 +1,5 @@
-import {
-  isNavigationFailure,
-  loadRouteLocation,
-  NavigationFailureType,
-  START_LOCATION,
-  type RouteLocation as VueRoute,
-  type Router,
-} from 'vue-router'
+import type { RequestStrategy } from '@go-ssr/runtime/data'
+import { loadRouteLocation, START_LOCATION, type RouteLocation as VueRoute, type Router } from 'vue-router'
 import { routeLocation, type createNavigationGuard, type RouteLocation } from '@go-ssr/runtime/router'
 import { createError } from '@go-ssr/runtime/errors'
 import type { QuerySnapshot } from './index.js'
@@ -32,12 +26,27 @@ type LoaderResponse = {
   loaders?: LoaderState[]
   queries?: QuerySnapshot[]
   redirect?: string
+  cancelled?: boolean
+}
+
+type MatchedRecord = VueRoute['matched'][number]
+type RegisteredLoader = NonNullable<MatchedRecord['meta']['loaders']>[number]
+export const nativeLoaders = (record: MatchedRecord) => {
+  const loaders = new Set(record.meta.loaders)
+  for (const mod of Object.values(record.mods ?? {})) {
+    if (!mod || typeof mod !== 'object') continue
+    for (const value of Object.values(mod)) {
+      const loader = value as RegisteredLoader
+      if (typeof loader === 'function' && typeof loader._?.getEntry === 'function') loaders.add(loader)
+    }
+  }
+  return [...loaders].filter(loader => loader._.options.server !== false)
 }
 
 const loaderNames = ({ matched }: Pick<VueRoute, 'matched'>) => {
   const names: string[] = []
   for (const record of matched) {
-    if (!record.meta.loader) continue
+    if (!record.meta.loader && !nativeLoaders(record).length) continue
     if (typeof record.name !== 'string') throw new Error('Navigation loaders require named route records')
     names.push(record.name)
   }
@@ -75,35 +84,46 @@ const statusMessages: Record<number, string> = {
 }
 
 const navigationError = async (response: Response) => {
-  const statusCode = response.status
+  const status = response.status
   if (response.headers.get('content-type')?.split(';')[0] === 'application/json') {
     const body = await response.json().catch(() => undefined)
     const error = body?.error
-    if (error?.statusCode === statusCode && typeof error.statusMessage === 'string') {
-      return createError({ statusCode, statusMessage: error.statusMessage })
+    if (error?.status === status && typeof error.message === 'string') {
+      return createError({
+        status,
+        message: error.message,
+        statusText: typeof error.statusText === 'string' ? error.statusText : undefined,
+      })
     }
   }
 
   // A host can reject the request before it reaches the navigation handler.
-  return createError({ statusCode, statusMessage: statusMessages[statusCode] ?? 'Navigation failed' })
+  return createError({ status, message: statusMessages[status] ?? 'Navigation failed' })
 }
 
-const request = async (endpoint: string | undefined, fullPath: string, names: string[], signal: AbortSignal) => {
+const request = async (
+  endpoint: string | undefined,
+  fullPath: string,
+  names: string[],
+  signal: AbortSignal,
+  strategy?: RequestStrategy,
+) => {
   if (!endpoint) throw new Error('Set navigationEndpoint to the mounted Go navigation handler')
   const selected = JSON.stringify(names).replace(
     /[^\x20-\x7e]/g,
     c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
   )
+  const policy = strategy?.({ endpoint: { path: endpoint }, path: endpoint + fullPath, intent: 'Navigation' })
   const response = await fetch(endpoint + fullPath, {
     signal,
-    credentials: 'same-origin',
+    credentials: policy?.credentials ?? 'omit',
     redirect: 'error',
     mode: 'same-origin',
-    headers: { Accept: 'application/json', 'X-Go-SSR-Loaders': selected },
+    headers: { ...policy?.headers, Accept: 'application/json', 'x-route-loaders': selected },
   })
   if (!response.ok) throw await navigationError(response)
   const data = (await response.json()) as LoaderResponse
-  if (data.redirect) return data
+  if (data.redirect || data.cancelled) return data
   const received = new Set(data.loaders?.map(item => item.name))
   if (received.size !== names.length || names.some(name => !received.has(name))) {
     throw new Error('Navigation response is missing selected loaders')
@@ -131,6 +151,8 @@ export const navigationLoaders = (
   seed: LoaderState[] | undefined,
   merge: (queries: QuerySnapshot[]) => void,
   guard?: ReturnType<typeof createNavigationGuard>,
+  strategy?: RequestStrategy,
+  stage?: (snapshots: readonly QuerySnapshot[], signal: AbortSignal) => void,
 ) => {
   if (
     endpoint !== undefined &&
@@ -142,15 +164,12 @@ export const navigationLoaders = (
   const active = new Map(seed?.map(({ name, dependencies }) => [name, dependencies]))
   const redirects = new WeakMap<VueRoute, Set<string>>()
   let initial: RouteLocation | undefined
-  let leaving: ReturnType<Router['push']> | string | undefined
   let navigating: Pending | undefined
-  let refreshing: PendingRead | undefined
 
   // A mutation may finish after the request starts but before its route
   // module is ready. Carry updates only on that read, through publication.
   const updatePending = (update: QueryUpdate) => {
-    const read = navigating ?? refreshing
-    read?.updates?.push(update)
+    navigating?.updates?.push(update)
   }
 
   const publish = (data: LoaderResponse, read: PendingRead) => {
@@ -166,7 +185,6 @@ export const navigationLoaders = (
   const supersede = () => {
     navigating?.controller.abort()
     navigating = undefined
-    refreshing?.controller.abort()
   }
 
   // Leave guards precede beforeEach, and duplicate destinations skip it.
@@ -176,17 +194,13 @@ export const navigationLoaders = (
     to => {
       const result = navigate(to)
       supersede()
-      leaving = result
-      return result.finally(() => {
-        if (leaving === result) leaving = undefined
-      })
+      return result
     }
   router.push = observe(router.push)
   router.replace = observe(router.replace)
-  router.options.history.listen(path => {
+  router.options.history.listen(() => {
     if (!router.listening) return
     supersede()
-    leaving = path
   })
 
   // Vue Router reports only the terminal location of a redirect chain,
@@ -205,6 +219,16 @@ export const navigationLoaders = (
       if (controller.signal.aborted) return
       if (decision !== undefined) return decision
 
+      // A lazy page can register loaders through its module exports alone.
+      if (
+        to.matched.some(
+          record =>
+            !record.meta.loader && !record.meta.loaders?.length && typeof record.components?.default === 'function',
+        )
+      ) {
+        await loadRouteLocation(to)
+        if (controller.signal.aborted) return
+      }
       const names = loaderNames(to)
       const target = loaderLocation(to)
       if (from === START_LOCATION) initial ??= target
@@ -214,10 +238,13 @@ export const navigationLoaders = (
         return !deps || changed(deps, target, previous)
       })
 
-      if (!selected.length) return
+      if (!selected.length) {
+        if (names.length) stage?.([], controller.signal)
+        return
+      }
 
       attempt.updates = []
-      attempt.response = request(endpoint, target.fullPath, selected, controller.signal).catch(error => {
+      attempt.response = request(endpoint, target.fullPath, selected, controller.signal, strategy).catch(error => {
         attempt.error = error
         return undefined
       })
@@ -236,6 +263,7 @@ export const navigationLoaders = (
     if (attempt.controller.signal.aborted) return
     if (attempt.error) throw attempt.error
     if (!data) return
+    if (data.cancelled) return false
     if (data.redirect) {
       const seen = redirects.get(attempt.origin) ?? new Set<string>()
       seen.add(loaderLocation(to).fullPath)
@@ -244,13 +272,10 @@ export const navigationLoaders = (
       return data.redirect
     }
     attempt.data = data
+    if (data.queries) stage?.(data.queries, attempt.controller.signal)
   })
 
-  const finish = (to: VueRoute, failure?: unknown) => {
-    // History has no promise to settle. A cancelled push may target the
-    // same URL as a newer traversal, but still owns its own guard attempt.
-    const cancelled = isNavigationFailure(failure, NavigationFailureType.cancelled)
-    if (!cancelled && leaving === (to.redirectedFrom ?? to).fullPath) leaving = undefined
+  const finish = (to: VueRoute) => {
     const attempt = attemptFor(to)
     if (!attempt) return
     navigating = undefined
@@ -259,7 +284,7 @@ export const navigationLoaders = (
   }
 
   router.afterEach((to, _, failure) => {
-    const attempt = finish(to, failure)
+    const attempt = finish(to)
     if (failure) return
     const names = new Set(loaderNames(to))
     for (const name of active.keys()) {
@@ -269,32 +294,5 @@ export const navigationLoaders = (
   })
   router.onError((_, to) => finish(to))
 
-  const refresh = async (name?: string) => {
-    if (leaving !== undefined || navigating) return
-    const to = router.currentRoute.value
-    const names = loaderNames(to)
-    if (name !== undefined && !names.includes(name)) throw new Error(`No active navigation loader for ${name}`)
-    const selected = name === undefined ? names : [name]
-    if (!selected.length) return
-
-    refreshing?.controller.abort()
-    const controller = new AbortController()
-    const read: PendingRead = { controller, updates: [] }
-    refreshing = read
-    try {
-      const data = await request(endpoint, loaderLocation(to).fullPath, selected, controller.signal)
-      if (controller.signal.aborted || router.currentRoute.value !== to) return
-      if (data.redirect) {
-        await router.push(data.redirect)
-      } else {
-        publish(data, read)
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) throw error
-    } finally {
-      if (refreshing === read) refreshing = undefined
-    }
-  }
-
-  return { refresh, updatePending }
+  return { updatePending }
 }

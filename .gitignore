@@ -5,3 +5,4 @@ dist/
 .DS_Store
 samples/portfolio-service/var/
 **/.go-ssr/application.d.ts
+**/.go-ssr/assets.d.ts

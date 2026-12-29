@@ -1,5 +1,6 @@
 import {
   type AsyncBinding,
+  bindPattern,
   type script,
   check,
   constant,
@@ -29,7 +30,7 @@ type Options = {
   result: string
 }
 
-const inputs = (call, target: AsyncBinding | QueryFactory, scope, env) => {
+export const inputs = (call, target: AsyncBinding | QueryFactory, scope, env) => {
   check(
     !call.typeParameters && call.arguments.length === target.params.length,
     `Expected ${target.params.length} argument(s) to ${call.callee.name}`,
@@ -41,7 +42,13 @@ const inputs = (call, target: AsyncBinding | QueryFactory, scope, env) => {
   })
 }
 
-const readOptions = (body: Expression) => {
+type QueryFields = {
+  key: Extract<Expression, { type: 'ArrayExpression' }>
+  query: Expression | undefined
+  staleTime: number
+}
+
+export const queryFields = (body: Expression): QueryFields => {
   check(body.type === 'ObjectExpression', 'Return a literal { key, query, staleTime } from defineQueryOptions', body)
   const options = new Map<string, Expression>()
   for (const property of body.properties) {
@@ -70,7 +77,11 @@ const readOptions = (body: Expression) => {
     'Use a nonnegative integer staleTime in milliseconds',
     stale,
   )
-  const query = options.get('query')
+  return { key, query: options.get('query'), staleTime: stale?.value ?? 5000 }
+}
+
+const readOptions = (body: Expression) => {
+  const { key, query, staleTime } = queryFields(body)
   check(
     query?.type === 'ArrowFunctionExpression' &&
       !query.params.length &&
@@ -84,7 +95,7 @@ const readOptions = (body: Expression) => {
     query ?? body,
   )
   // Pinia Colada 2 defaults to five seconds.
-  return { key, query, call: query.body, name: query.body.callee.name, staleTime: stale?.value ?? 5000 }
+  return { key, query, call: query.body, name: query.body.callee.name, staleTime }
 }
 
 const compileFactory = (item, env): QueryFactory => {
@@ -194,7 +205,7 @@ export const queryModule = (node, env, exports, hook) => {
   return true
 }
 
-const queryOptions = (node, scope, env): Options => {
+export const queryOptions = (node, scope, env): Options => {
   if (node.type === 'Identifier') {
     const value = scope.get(node.name)
     check(value?.type === 'queryOptions', 'Expected shared query options', node)
@@ -285,6 +296,27 @@ const setupOptions = (node: Expression, env) => {
   return queryOptions(node.body, env.scope, env)
 }
 
+export const setupLoader = (id, call, env, loader) => {
+  check(id?.type === 'ObjectPattern' && call.arguments.length === 0, 'Destructure the loader result in setup', call)
+  env.imports.add(goPackages.colada)
+  env.models.set('*colada.QueryError', { message: 'string' })
+  const code = 'loader' + env.locals.length
+  const data = loader.server ? loader.result : union([loader.result, 'undefined'])
+  const read = loader.server || loader.result.startsWith('*') ? code + '.Data' : code + '.OptionalData()'
+  env.locals.push({
+    statement: `${code} := ssr.LoaderResult[${goType(loader.result)}](out,${JSON.stringify(loader.code)})\n_ = ${code}`,
+  })
+  const members = new Map([
+    ['data', { ref: constant(data, read) }],
+    ['error', { ref: constant('*colada.QueryError|null', code + '.Error') }],
+    ['isLoading', { ref: constant('bool', 'false') }],
+  ])
+  bindPattern(id, { members }, env, env.scope, (target, value) => {
+    env.scope.set(target.name, value)
+    env.members.set(target.name, value.ref ?? value)
+  })
+}
+
 export const setupQuery = (id, call, env, suspense = false) => {
   const api = suspense ? 'await useSuspenseQuery' : 'useQuery'
   check(
@@ -306,36 +338,27 @@ export const setupQuery = (id, call, env, suspense = false) => {
     ],
     ['status', { type: 'string', value: (state: string) => `${state}.Status` }],
     ['error', { type: '*colada.QueryError|null', value: (state: string) => `${state}.Error` }],
-    ['isPending', { type: 'bool', value: () => 'false' }],
+    ['isPending', { type: 'bool', value: (state: string) => state + '.Status == "pending"' }],
     ['isLoading', { type: 'bool', value: () => 'false' }],
     ['asyncStatus', { type: 'string', value: () => '"idle"' }],
   ])
-  const selected = new Set<string>()
   let state: string | undefined
-  for (const prop of id.properties) {
-    const field = fields.get(prop.key?.name)
-    check(
-      prop.type === 'ObjectProperty' &&
-        !prop.computed &&
-        prop.value.type === 'Identifier' &&
-        field &&
-        !selected.has(prop.key.name),
-      'Destructure data, status, error, isPending, isLoading or asyncStatus from the query',
-      prop,
-    )
-    selected.add(prop.key.name)
-    const { name } = prop.value
-    const code = 'v' + env.declareLocalName(name, prop.value)
+  const members = new Map()
+  const prefix = 'query' + env.locals.length
+  for (const [name, field] of fields) {
+    const code = prefix + name
     if (!state) {
-      state = 'query' + code.slice(1)
+      state = prefix
+      if (!suspense) env.prefetch ??= []
+      const read = suspense ? 'ssr.UseQuery(out, ' : 'ssr.PrefetchQuery(out, &pendingQueries, '
       env.locals.push({
-        statement: `${state} := ssr.UseQuery(out, ${options.code})
+        statement: `${state} := ${read}${options.code})
 if out.Err() != nil { return }
 _ = ${state}`,
       })
     }
 
-    if (prop.key.name === 'error') {
+    if (name === 'error') {
       env.imports.add(goPackages.colada)
       env.models.set('*colada.QueryError', { message: 'string' })
     }
@@ -343,8 +366,12 @@ _ = ${state}`,
       statement: `${code} := ${field.value(state)}
 _ = ${code}`,
     })
+    if (!suspense) env.prefetch.push(`${code} = ${field.value(state)}`)
     const binding = constant(field.type, code)
-    env.scope.set(name, { ref: binding })
-    env.members.set(name, binding)
+    members.set(name, { ref: binding })
   }
+  bindPattern(id, { members }, env, env.scope, (target, value) => {
+    env.scope.set(target.name, value)
+    env.members.set(target.name, value.ref ?? value)
+  })
 }

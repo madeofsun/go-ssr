@@ -85,7 +85,7 @@ const { data, status } = await useSuspenseQuery(() => portfolioQueryOptions({ pa
   for `query`. The optional literal `staleTime` is in milliseconds and defaults
   to 5000.
 - Both composables expose `data`, `status`, `error`, `isPending`, `isLoading`,
-  and `asyncStatus` in shared setup. Go renders after the query settles. An
+  and `asyncStatus` in shared setup. Setup continues with the current refs. Independent reads run concurrently before Go renders the component. An
   error sets `status` to `'error'` and exposes the public message `Query failed`.
   The query keeps previous data when a refresh fails.
 - A query refresh joins pending work for the same key. During SSR, a request
@@ -99,8 +99,10 @@ const { data, status } = await useSuspenseQuery(() => portfolioQueryOptions({ pa
   `toCacheKey` and `hydrateQueryCache` before the first guard. Each entry
   carries its relative age, so server and browser clocks can differ.
   Failed entries carry an error flag and any previous data.
-  Treat keys and results as public. Query data is separate from `setup-data`
-  and `pinia-state`.
+  Treat keys and results as public. For each cold `useQuery()` call,
+  `setup-data` records a pending marker. During hydration a setup snapshot
+  such as `const initial = status.value` still sees `pending`. The template
+  reads the settled refs. Only `colada-state` carries the query results.
 - Use [typed mutations](#browser-mutations) for writes and the Colada API for
   polling and cache invalidation. The
   [dashboard](../samples/dashboard.md) prefetches on initial navigation and
@@ -253,8 +255,7 @@ shows pending, retry and active query invalidation.
 
 A navigation response can still be in flight when a mutation succeeds.
 In browser setup, `usePendingQueryUpdates()` from `@go-ssr/platform-vue`
-returns a function that registers a synchronous edit on the current navigation
-or route refresh. The edit receives each query snapshot just before it enters
+returns a function that registers a synchronous edit on the current navigation. The edit receives each query snapshot just before it enters
 the cache. Check the key before editing. A canceled read discards its edits.
 Later reads and the current cache are unaffected. The dashboard applies
 acknowledged membership to both asset lists and revalidates the destination
@@ -266,14 +267,12 @@ The Go client constructs a fresh request to the configured origin. The
 incoming cookie, authorization, `Sec-Fetch-*` headers and raw URL stay on the
 host. By default, browser transport uses `credentials: 'omit'`, same-origin mode and a
 redirect error policy. Browsers can add their own Fetch Metadata headers.
-To enable same-origin browser credentials for specific declarations,
-call `allowSameOriginCredentials` from `@go-ssr/runtime/data` during browser
-startup. The [dashboard plugin](../../samples/dashboard/src/plugins/credentials.client.ts)
-opts in only when the host enables private accounts. The optional second
-argument adds request headers. Configuration follows the declaration object
-for its lifetime, so use separate declarations for anonymous calls to the
-same endpoint. Redirects still fail. Go never forwards incoming credentials
-to the service.
+Use `ctx.setRequestStrategy()` in a plugin to choose which browser requests
+receive credentials or additional headers. The strategy belongs to one app
+and receives the endpoint and intent, including navigation. The
+[dashboard plugin](../../samples/dashboard/src/plugins/credentials.client.ts)
+opts in for private accounts. In Go, use `WithRequestHeaders` to supply a
+request-scoped policy. Keep sensitive headers scoped to the intended service.
 
 The host owns endpoint validation, authentication, authorization and
 cross-site request policy. See the [local watchlist example](../samples/dashboard.md#private-watchlists-on-the-local-dashboard)

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import portfolioLoader from '../loaders/portfolio.go'
+import { usePortfolioLoader } from '../loaders/portfolio.go'
 import { storeToRefs } from 'pinia'
 import { VAvatar, VBtn, VCard, VTable } from 'vuetify/components'
 import { useDashboardActions } from '../composables/useDashboardActions.client'
 import { usePortfolioStore } from '../stores/portfolio.go'
 
 defineOptions({ inheritAttrs: false })
-definePage({ name: 'Transactions', meta: { layout: 'dashboard', loader: portfolioLoader } })
+definePage({ name: 'Transactions', meta: { layout: 'dashboard', loaders: [usePortfolioLoader] } })
 
 const portfolio = usePortfolioStore()
 const { model } = storeToRefs(portfolio)

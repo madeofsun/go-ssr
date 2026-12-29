@@ -1,14 +1,16 @@
 <script setup lang="ts">
 defineProps<{
-  statusCode: number
-  statusMessage: string
+  status: number
+  statusText?: string
+  message: string
 }>()
 </script>
 
 <template>
   <main>
-    <h1>{{ statusCode }}</h1>
-    <p>{{ statusMessage }}</p>
+    <h1>{{ status }}</h1>
+    <p>{{ message }}</p>
+    <small v-if="statusText !== undefined">{{ statusText }}</small>
     <a href="/">Home</a>
   </main>
 </template>

@@ -2,7 +2,7 @@ import type { CompilerIntegration } from '@go-ssr/compiler-vue'
 import { relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mergeConfig, type PluginOption, type UserConfig } from 'vite'
-import type { ProjectContext } from './project.js'
+import type { TemplateContext } from './project.js'
 
 export type ProjectResource = {
   filename: string
@@ -16,7 +16,7 @@ export type ProjectResources = {
   plugins: Map<string, string>
 }
 
-export type ModuleContext = ProjectContext & {
+export type ModuleContext = TemplateContext & {
   addPage(resource: ProjectResource): string
   addLayout(resource: ProjectResource): string
   addMiddleware(resource: ProjectResource): string
@@ -148,7 +148,7 @@ export const moduleResources = (root: URL, configured: readonly CompilerIntegrat
     viteConfig = mergeConfig(viteConfig, config)
   }
   return {
-    context(owner: string, templates: ProjectContext): ModuleContext {
+    context(owner: string, templates: TemplateContext): ModuleContext {
       return {
         ...templates,
         addPage: resource => register('pages', resource, owner),

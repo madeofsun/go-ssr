@@ -142,11 +142,7 @@ func dashboardWithClient(fixture loader, upstream *data.Client) (*http.ServeMux,
 	}
 
 	mux := http.NewServeMux()
-	if handlers.Assets != nil {
-		mux.Handle("/assets/", handlers.Assets)
-	}
-	mux.Handle("/api/navigation/client", http.NotFoundHandler())
-	mux.Handle("/api/navigation/", http.StripPrefix("/api/navigation", handlers.Navigation))
-	mux.Handle("/", handlers.Document)
+	mux.Handle("/__data/client", http.NotFoundHandler())
+	handlers.Mount(mux)
 	return mux, nil
 }

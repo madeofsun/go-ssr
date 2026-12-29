@@ -1,4 +1,5 @@
 import { useMutation } from '@pinia/colada'
+import { hasInjectionContext, inject, type InjectionKey } from 'vue'
 import { bindQuery } from './async.js'
 
 export type Query<Input, Output> = {
@@ -97,29 +98,32 @@ const checkPath = (path: string) => {
   }
 }
 
-// A browser may mount multiple apps. Only the opted-in declaration gets credentials,
-// even when another query uses the same URL.
-const credentialed = new WeakMap<object, Record<string, string>>()
+export type RequestStrategy = (request: {
+  endpoint: object
+  path: string
+  intent: 'Query' | 'Mutation' | 'Navigation'
+}) =>
+  | {
+      credentials?: 'omit' | 'same-origin'
+      headers?: Record<string, string>
+    }
+  | undefined
 
-export const allowSameOriginCredentials = (
-  endpoint: { readonly path: string },
-  headers: Record<string, string> = {},
-) => {
-  if (typeof window === 'undefined') throw new Error('Browser credentials require a browser')
-  checkPath(endpoint.path)
-  credentialed.set(endpoint, { ...headers })
-}
+export const requestStrategyKey: InjectionKey<RequestStrategy> = Symbol('request strategy')
+
+export const currentStrategy = () => (hasInjectionContext() ? inject(requestStrategyKey, undefined) : undefined)
 
 const request = async <Output extends object>(
-  endpoint: object,
+  endpoint: { readonly path: string },
   url: string,
   options: RequestOptions,
   intent: 'Query' | 'Mutation',
   contract?: EndpointContract,
+  strategy = currentStrategy(),
 ): Promise<Output> => {
   const { signal, body } = options
-  const authenticated = credentialed.get(endpoint)
-  const headers: Record<string, string> = { ...authenticated, Accept: 'application/json' }
+  const policy = strategy?.({ endpoint, path: endpoint.path, intent })
+  const headers: Record<string, string> = { ...policy?.headers, Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
 
   const response = await fetch(url, {
@@ -127,7 +131,7 @@ const request = async <Output extends object>(
     body,
     signal,
     cache: 'no-store',
-    credentials: authenticated ? 'same-origin' : 'omit',
+    credentials: policy?.credentials ?? 'omit',
     redirect: 'error',
     mode: 'same-origin',
     headers,
@@ -162,11 +166,16 @@ export function defineQuery<Input extends object, Output extends object>(
   const method = options?.method ?? 'GET'
   if (method !== 'GET' && method !== 'POST') throw new Error('Expected query method GET or POST')
 
-  const load = async (params: Input, signal?: AbortSignal, checkCancelled?: () => void): Promise<Output> => {
+  const load = async (
+    params: Input,
+    signal?: AbortSignal,
+    checkCancelled?: () => void,
+    app?: { strategy?: RequestStrategy },
+  ): Promise<Output> => {
     if (method === 'POST') {
       const body = jsonBody(params, contract)
       checkCancelled?.()
-      return request(endpoint, path, { body, signal }, 'Query', contract)
+      return request(endpoint, path, { body, signal }, 'Query', contract, app?.strategy)
     }
 
     const query = new URLSearchParams()
@@ -180,7 +189,7 @@ export function defineQuery<Input extends object, Output extends object>(
     const url = query.size ? path + '?' + query : path
     // URL encoding can exhaust the deadline before the timer callback runs.
     checkCancelled?.()
-    return request(endpoint, url, { signal }, 'Query', contract)
+    return request(endpoint, url, { signal }, 'Query', contract, app?.strategy)
   }
 
   const endpoint = Object.assign(bindQuery(load), { path })
@@ -195,10 +204,18 @@ export const defineMutation = <Input extends object, Output extends object>(
   const endpoint = {
     path,
     useMutation() {
+      const strategy = currentStrategy()
       const mutation = useMutation({
         mutation: async (params: Input, { signal }) => {
           if (typeof window === 'undefined') throw new Error('Mutations require a browser')
-          return request<Output>(endpoint, path, { signal, body: jsonBody(params, contract) }, 'Mutation', contract)
+          return request<Output>(
+            endpoint,
+            path,
+            { signal, body: jsonBody(params, contract) },
+            'Mutation',
+            contract,
+            strategy,
+          )
         },
       })
       return {

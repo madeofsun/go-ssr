@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import portfolioLoader from '../loaders/portfolio.go'
+import { usePortfolioLoader } from '../loaders/portfolio.go'
 import { storeToRefs } from 'pinia'
 import { VBtn, VCard, VChip } from 'vuetify/components'
 import AssetLedger from '../components/AssetLedger.go.vue'
 import { useDashboardActions } from '../composables/useDashboardActions.client'
 import { usePortfolioStore } from '../stores/portfolio.go'
 
-definePage({ name: 'Overview', meta: { layout: 'dashboard', loader: portfolioLoader } })
+definePage({ name: 'Overview', meta: { layout: 'dashboard', loaders: [usePortfolioLoader] } })
 
 const portfolio = usePortfolioStore()
 const { model, heldCount } = storeToRefs(portfolio)

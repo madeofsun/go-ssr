@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { build } from 'vite'
 import { h } from 'vue'
-import { defineApp, definePlugin, usePluginServices } from '@go-ssr/platform-vue'
+import { defineApp, definePlugin, getInjections } from '@go-ssr/platform-vue'
 import { defineRouteMiddleware } from '@go-ssr/runtime/router'
 import { renderPage } from '@go-ssr/platform-vue/server'
 import { app as piniaApp } from './fixtures/plugin-pinia.mjs'
@@ -17,54 +17,62 @@ const application = {
   middleware: {},
 }
 
-test('plugins order numeric prefixes, overlap opt-in setup and wait for providers', { timeout: 5000 }, async () => {
-  const first = Promise.withResolvers()
-  const second = Promise.withResolvers()
-  const started = []
-  const record = key =>
-    definePlugin({
-      setup() {
-        started.push(key)
+test(
+  'plugins order filenames alphabetically, overlap opt-in setup and wait for providers',
+  { timeout: 5000 },
+  async () => {
+    const first = Promise.withResolvers()
+    const second = Promise.withResolvers()
+    const started = []
+    const record = key =>
+      definePlugin({
+        setup() {
+          started.push(key)
+        },
+      })
+    const app = defineApp({
+      ...application,
+      plugins: {
+        '1-consumer.go.ts': definePlugin({
+          dependsOn: ['10-provider', '11-other'],
+          setup(ctx) {
+            assert.deepEqual({ ...ctx.injections }, { first: true, second: true })
+            started.push('consumer')
+          },
+        }),
+        '11-other.ts': definePlugin({
+          parallel: true,
+          async setup() {
+            started.push('other')
+            second.resolve()
+            await first.promise
+            return { provide: { second: true } }
+          },
+        }),
+        '10-provider.ts': definePlugin({
+          parallel: true,
+          async setup() {
+            started.push('provider')
+            first.resolve()
+            await second.promise
+            return { provide: { first: true } }
+          },
+        }),
+        '3-next.ts': record('3'),
+        '02-first.ts': record('2'),
+        'unprefixed.ts': record('unprefixed'),
       },
     })
-  const app = defineApp({
-    ...application,
-    plugins: {
-      '1-consumer.go.ts': definePlugin({
-        dependsOn: ['10-provider', '11-other'],
-        setup(ctx) {
-          assert.deepEqual({ ...ctx.services }, { first: true, second: true })
-          started.push('consumer')
-        },
-      }),
-      '11-other.ts': definePlugin({
-        parallel: true,
-        async setup() {
-          started.push('other')
-          second.resolve()
-          await first.promise
-          return { provide: { second: true } }
-        },
-      }),
-      '10-provider.ts': definePlugin({
-        parallel: true,
-        async setup() {
-          started.push('provider')
-          first.resolve()
-          await second.promise
-          return { provide: { first: true } }
-        },
-      }),
-      '3-next.ts': record('3'),
-      '02-first.ts': record('2'),
-      'unprefixed.ts': record('unprefixed'),
-    },
-  })
 
-  await app.navigate('/')
+    await app.navigate('/')
 
-  assert.deepEqual(started, ['2', '3', 'provider', 'other', 'consumer', 'unprefixed'])
-})
+    assert.deepEqual(
+      started.filter(name => name !== 'consumer'),
+      ['2', 'provider', 'other', '3', 'unprefixed'],
+    )
+    assert.ok(started.indexOf('consumer') > started.indexOf('other'))
+  },
+)
 
 test('plugin graph errors name the conflicting or blocked registrations', () => {
   const plugin = (name, dependsOn = []) => definePlugin({ name, dependsOn, setup() {} })
@@ -91,7 +99,7 @@ test('plugins initialize before route guards and stay isolated across concurrent
     routes: [{ path: '/', component: {}, beforeEnter: () => assert.equal(finished, 2) }],
     root: {
       setup() {
-        const { run } = usePluginServices()
+        const { run } = getInjections()
         return () => h('p', run)
       },
     },
@@ -221,3 +229,37 @@ test('Node SSR never initializes browser-only plugins', async () => {
 
   assert.deepEqual(calls, ['shared'])
 })
+
+test(
+  'digits sort as text and one provider can unblock its dependent while another runs',
+  { timeout: 3000 },
+  async () => {
+    const order = []
+    const background = Promise.withResolvers()
+    const app = defineApp({
+      ...application,
+      plugins: {
+        '2-auth.ts': definePlugin({
+          setup() {
+            order.push('auth')
+          },
+        }),
+        '10-theme.ts': definePlugin({
+          setup() {
+            order.push('theme')
+          },
+        }),
+        'background.ts': definePlugin({ parallel: true, setup: () => background.promise }),
+        'profile.ts': definePlugin({
+          dependsOn: ['user'],
+          setup() {
+            background.resolve()
+          },
+        }),
+        'user.ts': definePlugin({ parallel: true, setup() {} }),
+      },
+    })
+    await app.navigate('/')
+    assert.deepEqual(order, ['theme', 'auth'])
+  },
+)

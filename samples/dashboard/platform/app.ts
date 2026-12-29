@@ -13,9 +13,9 @@ export const createDashboard = (plugins: Record<string, Plugin>) =>
     plugins,
     routes: [
       ...routes,
-      { path: '/:pathMatch(.*)*', component: ErrorPage, props: { statusCode: 404, statusMessage: 'Not Found' } },
+      { path: '/:pathMatch(.*)*', component: ErrorPage, props: { status: 404, message: 'Not Found' } },
     ],
-    navigationEndpoint: '/api/navigation',
+    navigationEndpoint: '/__data',
     middleware: import.meta.glob<Middleware>('../src/middleware/*.global.go.ts', { eager: true, import: 'default' }),
     install: installVuetify,
   })

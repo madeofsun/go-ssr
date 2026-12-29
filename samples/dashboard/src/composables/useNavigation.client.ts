@@ -37,12 +37,12 @@ const comparisonSymbols = (value: LocationQuery[string] | undefined, initial?: P
   if (value === undefined) return []
   const symbols = typeof value === 'string' ? value.split(',', maxComparisons + 1) : []
   if (Array.isArray(value) || symbols.length > maxComparisons) {
-    throw createError({ statusCode: 400, statusMessage: 'choose up to three assets' })
+    throw createError({ status: 400, message: 'choose up to three assets' })
   }
 
   const unknown = initial && symbols.some(symbol => !initial.positions.some(item => item.symbol === symbol))
   if (!symbols.length || symbols.includes('') || new Set(symbols).size !== symbols.length || unknown) {
-    throw createError({ statusCode: 400, statusMessage: 'unknown or duplicate asset' })
+    throw createError({ status: 400, message: 'unknown or duplicate asset' })
   }
   return symbols
 }

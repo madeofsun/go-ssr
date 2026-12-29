@@ -34,8 +34,8 @@ const fixture = async t => {
   return { dir, root, compile }
 }
 
-const assetFileNames = 'assets/[name]-[hash][extname]'
-const chunkFileNames = 'assets/[name]-[hash].js'
+const assetFileNames = '__static/[name]-[hash][extname]'
+const chunkFileNames = '__static/[name]-[hash].js'
 for (const [mode, output] of Object.entries({
   default: {},
   string: { assetFileNames, chunkFileNames },
@@ -53,8 +53,8 @@ for (const [mode, output] of Object.entries({
       return [...page.styles, ...page.modules]
     })
     if (mode === 'callback') {
-      assert.ok(urls.some(url => url.startsWith('/assets/about-') && url.endsWith('.css')))
-      assert.ok(urls.some(url => url.startsWith('/assets/about.go-') && url.endsWith('.js')))
+      assert.ok(urls.some(url => url.startsWith('/__static/about-') && url.endsWith('.css')))
+      assert.ok(urls.some(url => url.startsWith('/__static/about.go-') && url.endsWith('.js')))
     }
 
     const probe = join(dir, 'probe.go')
@@ -72,7 +72,7 @@ import (
 	"github.com/madeofsun/go-ssr/packages/platform-vue/go/assets"
 )
 
-//go:embed dist/client
+//go:embed all:dist/client
 var files embed.FS
 
 func main() {
@@ -102,5 +102,8 @@ func main() {
 
 test('a route asset under a hidden directory fails the build with its filename', async t => {
   const { compile } = await fixture(t)
-  await assert.rejects(compile({ assetFileNames: () => 'assets/_private/[name].css' }), /assets\/_private\/[^/]+\.css/)
+  await assert.rejects(
+    compile({ assetFileNames: () => '__static/_private/[name].css' }),
+    /__static\/_private\/[^/]+\.css/,
+  )
 })

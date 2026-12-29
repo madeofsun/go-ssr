@@ -60,7 +60,7 @@ export const generate = async (
   }: GenerateOptions = {},
 ) => {
   const resolved = await resolveProject(project)
-  const { root, importPath, runtimeModule, modules = [], components, templates } = resolved
+  const { root, importPath, runtimeModule, sharedSources = [], components, templates } = resolved
   const plugins = discoverPlugins(resolved)
   const errorPage = existsSync(new URL('src/Error.go.vue', root))
   if (errorPage && components?.Error) throw new Error('Error is reserved for src/Error.go.vue')
@@ -78,7 +78,7 @@ export const generate = async (
   const read = (filename: string) => templates.get(filename) ?? readFileSync(new URL(filename, root), 'utf8')
   const pluginSources = new Set(plugins.browser.values())
   const shared = [
-    ...modules,
+    ...sharedSources,
     ...[...templates.keys()].filter(file => file.endsWith('.go.ts') && !pluginSources.has(file)),
   ]
   runGenerator(() => {

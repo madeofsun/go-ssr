@@ -127,8 +127,10 @@ or `v-model`. A missing optional string renders empty content.
   You are responsible for keeping the initial HTML consistent across targets.
   If a branch changes visible content, defer the browser update to a mounted hook
   to avoid a hydration mismatch.
-- Put static images in `public/assets/` and use URLs such as
-  `<img src="/assets/logo.svg">` in shared templates.
+- Import application assets through Vite or use relative template paths such
+  as `<img src="./logo.svg">`. Use `import hero from './hero.webp?preload'`
+  to preload an external file on pages that render the component. Inline
+  assets need no extra request.
 - Undeclared attributes fall through to a single root element or component.
   Multiple roots receive no automatic attributes. Use
   `defineOptions({ inheritAttrs: false })` with `v-bind="$attrs"` to choose

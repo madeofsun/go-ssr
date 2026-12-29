@@ -1,5 +1,6 @@
 import type { LoaderState } from './navigation.js'
-import { resolveHead } from '@go-ssr/runtime/head'
+import { createHead, renderSSRHead } from '@unhead/vue/server'
+import { orderHead } from './head.js'
 import { renderToString, type SSRContext } from 'vue/server-renderer'
 import type { Navigation, QuerySnapshot, RenderOptions } from './index.js'
 
@@ -16,7 +17,8 @@ type ServerRenderOptions = RenderOptions & {
 // Render with the same Pinia and router that already ran the route guards.
 export const renderPage = async (navigation: Navigation, options?: ServerRenderOptions) => {
   const context: SSRContext = {}
-  const html = await renderToString(navigation.create(true, options), context)
+  const head = orderHead(createHead({ disableDefaults: true, hooks: {} }))
+  const html = await renderToString(navigation.create(true, options).use(head), context)
   const plugins = await navigation.collectPluginState?.()
   const state: Hydration = {
     stores: { ...navigation.pinia.state.value },
@@ -25,22 +27,16 @@ export const renderPage = async (navigation: Navigation, options?: ServerRenderO
   for (const id of navigation.queries.storeIds) delete state.stores[id]
   options?.dehydrate?.(state)
   const { stores, queries } = state
+  const setup = context.pendingQueries ? { ...options?.setup, ...context.pendingQueries } : options?.setup
 
   return {
     html,
-    head: resolveHead(context.goSSRHead ?? []),
+    head: await renderSSRHead(head),
     stores,
     queries,
     teleports: context.teleports ?? {},
     stateScripts: (state?: unknown, loaders?: readonly LoaderState[]) =>
-      stateScripts(
-        options?.serializeStores === false ? undefined : stores,
-        state,
-        options?.setup,
-        queries,
-        plugins,
-        loaders,
-      ),
+      stateScripts(options?.serializeStores === false ? undefined : stores, state, setup, queries, plugins, loaders),
   }
 }
 

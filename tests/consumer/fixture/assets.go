@@ -7,7 +7,7 @@ import (
 	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 )
 
-//go:embed dist/client
+//go:embed all:dist/client
 var files embed.FS
 
 var client = platform.Embedded(files)

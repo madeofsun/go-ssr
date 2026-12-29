@@ -35,23 +35,61 @@ const serviceRead = (node, ctx?: string): string | undefined => {
     !services.computed &&
     services.object.type === 'Identifier' &&
     services.object.name === ctx &&
-    services.property.name === 'services'
+    services.property.name === 'injections'
   ) {
     return node.property.name
   }
 }
 
-export type ServiceType = 'string' | 'bool' | 'float64' | { from: string } | undefined
+type Scalar = 'string' | 'bool' | 'float64'
+export type ServiceType =
+  | Scalar
+  | { from: string }
+  | { fields: Map<string, ServiceType> }
+  | {
+      params: Scalar[]
+      result: Scalar
+    }
+  | undefined
+
+const scalar = (node): Scalar | undefined => {
+  switch (node?.type) {
+    case 'TSStringKeyword':
+    case 'StringLiteral':
+    case 'TemplateLiteral':
+      return 'string'
+    case 'TSNumberKeyword':
+    case 'NumericLiteral':
+      return 'float64'
+    case 'TSBooleanKeyword':
+    case 'BooleanLiteral':
+      return 'bool'
+  }
+}
 
 const serviceType = (node, ctx?: string): ServiceType => {
-  if (node?.type === 'StringLiteral') return 'string'
-  if (node?.type === 'NumericLiteral') return 'float64'
-  if (node?.type === 'BooleanLiteral') return 'bool'
+  if (scalar(node)) return scalar(node)
+  if (node?.type === 'ObjectExpression' || node?.type === 'TSTypeLiteral') {
+    const members = new Map<string, ServiceType>()
+    for (const field of node.properties ?? node.members) {
+      if (!field.key || field.computed) continue
+      members.set(
+        field.key.name ?? field.key.value,
+        serviceType(field.typeAnnotation?.typeAnnotation ?? field.value ?? field, ctx),
+      )
+    }
+    return { fields: members }
+  }
+  if (node && ['ArrowFunctionExpression', 'FunctionExpression', 'ObjectMethod', 'TSFunctionType'].includes(node.type)) {
+    const params = (node.params ?? node.parameters).map(param => scalar(param.typeAnnotation?.typeAnnotation))
+    const result = scalar(node.returnType?.typeAnnotation ?? node.typeAnnotation?.typeAnnotation ?? node.body)
+    if (result && params.every(Boolean)) return { params, result }
+  }
   const from = node && serviceRead(node, ctx)
   if (from) return { from }
 }
 
-// Keep the inferred TypeScript keys. Native consumers also need a known scalar type.
+// Keep the inferred TypeScript keys. Native consumers also need a known type.
 export const pluginServices = (source: string) => {
   const { program } = babelParse(source, { sourceType: 'module', plugins: ['typescript'] })
   const entry = program.body.find(node => node.type === 'ExportDefaultDeclaration')?.declaration
@@ -95,7 +133,7 @@ export const pluginServices = (source: string) => {
         if (id.type !== 'Identifier') continue
         // Paired plugins can restore scalar services from dynamic hydration data.
         const annotation = id.typeAnnotation?.typeAnnotation?.type
-        let type = binding(init)?.type
+        let type = serviceType(id.typeAnnotation?.typeAnnotation) ?? binding(init)?.type
         if (annotation === 'TSStringKeyword') type = 'string'
         if (annotation === 'TSNumberKeyword') type = 'float64'
         if (annotation === 'TSBooleanKeyword') type = 'bool'
@@ -129,7 +167,7 @@ export const pluginServices = (source: string) => {
       const key = item.key.name ?? item.key.value
       if (typeof key !== 'string') continue
       const type = binding(item.value)?.type
-      services.set(key, type ?? serviceType(resolve(item.value), ctx))
+      services.set(key, type ?? serviceType(item.type === 'ObjectMethod' ? item : resolve(item.value), ctx))
     }
     visiting.delete(provided)
   }
@@ -172,7 +210,7 @@ const valueCode = (node, ctx: string | undefined, locals: ReadonlyMap<string, st
       if (service) return `ctx.Service(${quote(service)})`
     }
   }
-  throw failure(node, 'Use literal plugin data or ctx.services.<name>. Use a paired Go plugin for other operations.')
+  throw failure(node, 'Use literal plugin data or ctx.injections.<name>. Use a paired Go plugin for other operations.')
 }
 
 const setupCode = setup => {

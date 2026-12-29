@@ -15,10 +15,18 @@ func RenderApp(out *ssr.Buffer, props *view1.ReadingList) {
 }
 
 func renderAppWith(out *ssr.Buffer, props *view1.ReadingList, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+	var slot0 func(*ssr.Buffer, string)
+	slot0 = func(out *ssr.Buffer, slotScope string) {
+		out.SlotContent()
+		switch out.Route.Name {
+		case "list", "shelf", "book", "progress", "notFound":
+			view2.RenderPageParamShelfWith(out, &view1.ReadingList{Books: props.Books}, nil, nil, ssr.Scope{Slotted: slotScope})
+		default:
+			out.WriteString("<!---->")
+		}
+	}
 	switch out.Route.Name {
-	case "list", "shelf", "book", "progress", "notFound":
-		view2.RenderPageParamShelfWith(out, &view1.ReadingList{Books: props.Books}, scopeIDs.Apply(attrs), nil, ssr.Scope{})
 	default:
-		out.WriteString("<!---->")
+		slot0(out, "")
 	}
 }

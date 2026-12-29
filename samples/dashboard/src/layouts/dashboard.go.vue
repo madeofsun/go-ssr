@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { usePluginServices } from '@go-ssr/platform-vue'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { VAvatar, VBtn as DashboardButton } from 'vuetify/components'
@@ -12,7 +11,7 @@ import { useNavigation } from '../composables/useNavigation.client'
 import { useChartTooltip } from '../composables/useChartTooltip.client'
 import { download } from '../utils/dashboard.client'
 
-const { accountName, accountInitials } = usePluginServices()
+const { accountName, accountInitials } = $injections
 
 const DashboardDialog = defineAsyncComponent(() => import('../components/DashboardDialog.vue'))
 

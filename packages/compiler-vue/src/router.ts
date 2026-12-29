@@ -17,6 +17,7 @@ export type ComponentSource = {
   exported?: boolean
   bindings?: Record<string, string>
   macro?: Map<string, string>
+  exportsLoaders?: boolean
 }
 
 export type PreparedComponent = ComponentSource & {
@@ -43,6 +44,7 @@ type Route = {
   meta?: Metadata
   layout?: string
   loader?: string
+  loaders?: string[]
   name: string
   pattern: string
   file: string
@@ -277,7 +279,7 @@ const pageMetadata = (node, fields?: Map<string, unknown>): Metadata => {
     if (typeof name !== 'string' || name === '__proto__' || Object.hasOwn(values, name) || fields?.has(name)) {
       throw failure(value, `Invalid or duplicate page metadata key ${name}`)
     }
-    if (fields && ['middleware', 'loader'].includes(name)) fields.set(name, value)
+    if (fields && ['middleware', 'loader', 'loaders'].includes(name)) fields.set(name, value)
     else values[name] = metadataValue(value)
   }
   return values
@@ -318,16 +320,18 @@ const pageMacro = (filename, setup, hooks: ReadonlyMap<string, string>, blocks) 
     throw failure(config.get('meta'), 'Use a boolean for page keepAlive')
   }
 
-  const directImport = (id, directory: string) => {
+  const directImport = (id, directory: string, named = false) => {
     const decl =
       id?.type === 'Identifier' &&
       program.body.find(
         (n): n is Extract<typeof n, { type: 'ImportDeclaration' }> =>
           n.type === 'ImportDeclaration' &&
           n.importKind !== 'type' &&
-          n.specifiers.length === 1 &&
-          n.specifiers[0].type === 'ImportDefaultSpecifier' &&
-          n.specifiers[0].local.name === id.name,
+          n.specifiers.some(
+            spec =>
+              spec.local.name === id.name &&
+              (spec.type === 'ImportDefaultSpecifier' || (named && spec.type === 'ImportSpecifier')),
+          ),
       )
     const file = decl && hooks.get(path.join(path.dirname(filename), decl.source.value.replace(/\.ts$/, '') + '.ts'))
     if (
@@ -343,6 +347,8 @@ const pageMacro = (filename, setup, hooks: ReadonlyMap<string, string>, blocks) 
     }
 
     imports.set(id.name, file)
+    const spec = decl.specifiers.find(spec => spec.local.name === id.name)
+    if (spec?.type === 'ImportSpecifier' && spec.imported.type === 'Identifier') return file + '#' + spec.imported.name
     return file
   }
   const list = special.get('middleware')
@@ -352,7 +358,11 @@ const pageMacro = (filename, setup, hooks: ReadonlyMap<string, string>, blocks) 
   }
 
   const loader = special.has('loader') ? directImport(special.get('loader'), 'loaders') : undefined
-  return { imports, meta, loader }
+  const array = special.get('loaders')
+  if (array && (array.type !== 'ArrayExpression' || loader))
+    throw failure(array, 'Use one loaders array in page metadata')
+  const loaders = array ? [...new Set<string>(array.elements.map(id => directImport(id, 'loaders', true)))] : undefined
+  return { imports, meta, loader, loaders }
 }
 
 export type RouteResources = {
@@ -402,7 +412,8 @@ export const routeHook = (file: string) => {
 }
 
 export const routeHookName = (file: string) => {
-  const stem = path.basename(file, '.go.ts')
+  const [filename, name] = file.split('#')
+  const stem = path.basename(filename, '.go.ts') + (name ? '_' + name : '')
   const prefix = routeHook(file) === 'loader' ? 'RouteLoader' : 'Middleware'
   return prefix + stem.replace(/(^|[-_.]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())
 }
@@ -421,6 +432,27 @@ type RouteNode = {
 
 const componentPart = (part: string) =>
   part.replace(/(^|[-_]+)([a-zA-Z0-9])/g, (_, prefix, letter) => letter.toUpperCase())
+
+// Vue Router discovers named exports on a lazy page module. Read only direct
+// loader re-exports here so that scanning pages never evaluates user code.
+const exportedLoaders = (block, filename: string, hooks: ReadonlyMap<string, string>) => {
+  if (!block) return []
+  const loaders: string[] = []
+  const { program } = babelParse(block.content, { sourceType: 'module', plugins: ['typescript'] })
+  for (const node of program.body) {
+    if (node.type !== 'ExportNamedDeclaration' || !node.source || node.exportKind === 'type' || !node.specifiers.length)
+      throw failure(node, 'Use direct named loader re-exports in the page module script')
+    const source = path.join(path.dirname(filename), node.source.value.replace(/\.ts$/, '') + '.ts')
+    const file = hooks.get(source)
+    if (!file || routeHook(file) !== 'loader') throw failure(node, 'Re-export a shared loader from src/loaders')
+    for (const spec of node.specifiers) {
+      if (spec.type !== 'ExportSpecifier' || spec.exportKind === 'type')
+        throw failure(spec, 'Use a named loader export')
+      loaders.push(file + '#' + spec.local.name)
+    }
+  }
+  return loaders
+}
 
 export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resources?: RouteResources): Pages => {
   const layouts = new Map<string, string>()
@@ -488,7 +520,10 @@ export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resour
         throw new Error(`Conflicting page component name with ${components[component].filename}`)
       }
       const macro = pageMacro(file, descriptor.scriptSetup, hooks, blocks)
-      const layoutName = macro?.meta?.layout
+      const exported = exportedLoaders(descriptor.script, file, hooks)
+      const loaders = [...new Set([...(macro?.loaders ?? []), ...exported])]
+      if (loaders.length && macro?.loader) throw new Error('Use loaders for all navigation reads on this page')
+      const layoutName = macro?.meta?.layout ?? (layouts.has('default') ? 'default' : undefined)
       let layout: string | undefined
       if (layoutName !== undefined && layoutName !== false) {
         if (typeof layoutName !== 'string' || !layouts.has(layoutName)) throw new Error(`Unknown layout ${layoutName}`)
@@ -500,13 +535,20 @@ export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resour
           source: readFileSync(path.join(root, filename), 'utf8'),
         }
       }
-      components[component] = { filename: file, outputFilename: filename, source, macro: macro?.imports }
+      components[component] = {
+        filename: file,
+        outputFilename: filename,
+        source,
+        macro: macro?.imports,
+        exportsLoaders: exported.length > 0,
+      }
       if (!page.name) throw new Error('Expected a named page')
       addRoute(routes, {
         name: page.name,
         meta: macro?.meta,
         layout,
         loader: macro?.loader,
+        loaders: loaders.length ? loaders : undefined,
         pattern: page.fullPath,
         component,
         file: filename,
@@ -539,7 +581,20 @@ export const fileRoutes = (root: string, tree: { children: RouteNode[] }, resour
 export const routeTable = (routes, components) => {
   const strings = items => `[]string{${items.map(quote).join(', ')}}`
   const records = routes.map(
-    ({ name, component, file, segments, pattern, ancestors, index, indexChildren, parentKeys, middleware, loader }) => {
+    ({
+      name,
+      component,
+      file,
+      segments,
+      pattern,
+      ancestors,
+      index,
+      indexChildren,
+      parentKeys,
+      middleware,
+      loader,
+      loaders,
+    }) => {
       const source = components[component]
       if ((source?.outputFilename ?? source?.filename) !== file) {
         throw new Error(`Unregistered route component ${component} from ${file}`)
@@ -550,6 +605,7 @@ export const routeTable = (routes, components) => {
         fields.push(`Middleware: []router.Middleware{${middleware.map(routeHookName).join(', ')}}`)
       }
       if (loader) fields.push(`Loader: ${routeHookName(loader)}`)
+      if (loaders?.length) fields.push(`Loader: router.Loaders(${loaders.map(routeHookName).join(', ')})`)
       if (index) fields.push('Index: true')
       if (indexChildren.length) fields.push(`IndexChildren: ${strings(indexChildren)}`)
       if (parentKeys) fields.push(`ParentKeys: ${parentKeys}`)

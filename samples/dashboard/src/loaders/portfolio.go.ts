@@ -1,10 +1,9 @@
-import { useQueryCache } from '@pinia/colada'
-import { defineLoader } from '@go-ssr/runtime/router'
+import { defineColadaLoader } from 'vue-router/experimental/pinia-colada'
+import { routeLocation } from '@go-ssr/runtime/router'
 import { portfolioQueryOptions } from '../core/portfolio.go'
 
-export default defineLoader(async to => {
-  const cache = useQueryCache()
+export const usePortfolioLoader = defineColadaLoader(destination => {
+  const to = routeLocation(destination)
   const range = to.query.range ?? '6M'
-  const query = portfolioQueryOptions({ page: to.name, range: range === '' ? '6M' : range })
-  await cache.refresh(cache.ensure(query))
+  return portfolioQueryOptions({ page: to.name, range: range === '' ? '6M' : range })
 })

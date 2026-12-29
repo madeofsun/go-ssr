@@ -33,7 +33,7 @@ test('the reference preview normalizes arrays and sends only public fields', asy
 })
 
 test('production builds isolate the browser widget and the server renderer', () => {
-  const assets = new URL('../samples/playground/dist/client/assets/', import.meta.url)
+  const assets = new URL('../samples/playground/dist/client/__static/', import.meta.url)
   const client = readdirSync(assets)
     .filter(name => name.endsWith('.js'))
     .map(name => readFileSync(new URL(name, assets), 'utf8'))

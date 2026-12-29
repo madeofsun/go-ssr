@@ -108,11 +108,10 @@ defineProps<{ listTitle: string }>()
 ## Load a component on demand
 
 In the shared script, pass a relative Vue file to
-`defineAsyncComponent(() => import('./Component.vue'))`. Use a `*.go.vue`
-file for shared markup. Go calls its native renderer. The reference build
-and browser import the component with its parent so its code is available
-when Vue starts hydrating. Use a plain `*.vue` file for a browser-only widget
-and render its tag inside `ClientOnly`.
+`defineAsyncComponent(() => import('./Component.vue'))`. Render async components only
+in the default slot of `ClientOnly`, including when the file ends in
+`.go.vue`. Import shared components statically for server-rendered markup.
+Lazy hydration is unsupported.
 
 ```vue
 <script setup lang="ts">

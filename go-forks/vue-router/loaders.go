@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/madeofsun/go-ssr/go-forks/colada"
@@ -12,6 +13,15 @@ import (
 	"github.com/madeofsun/go-ssr/packages/runtime/go/routine"
 	"golang.org/x/sync/errgroup"
 )
+
+// Reroute interrupts a loader before any of the navigation's results are published.
+type Reroute struct {
+	Path, Name string
+	Params     Params
+	Cancelled  bool
+}
+
+func (r *Reroute) Error() string { return "router: navigation interrupted by loader" }
 
 type Loader func(context.Context, *data.Client, *LoaderLocation) error
 
@@ -168,6 +178,22 @@ func (r *Route) RunLoaders(ctx context.Context, query string, selected []string)
 		})
 	}
 	if err := routine.Check(ctx, group.Wait()); err != nil {
+		var redirect *Reroute
+		if errors.As(err, &redirect) && !redirect.Cancelled {
+			target, err := r.redirectTarget(&Decision{Path: redirect.Path, Name: redirect.Name, Params: redirect.Params})
+			if err != nil {
+				return nil, nil, err
+			}
+			redirect = &Reroute{Path: target}
+			path, _, _ := strings.Cut(redirect.Path, "?")
+			if !validTarget(redirect.Path) || r.table.Match(path) == nil {
+				return nil, nil, ErrRedirect
+			}
+			if redirect.Path == location.FullPath {
+				return nil, nil, ErrLoop
+			}
+			return nil, nil, redirect
+		}
 		return nil, nil, err
 	}
 
@@ -175,4 +201,41 @@ func (r *Route) RunLoaders(ctx context.Context, query string, selected []string)
 		return states, nil, nil
 	}
 	return states, app.Queries.Snapshot(), nil
+}
+
+// Loaders combines one route's blocking reads in a common dependency scope.
+// Client-only definitions have a nil native implementation.
+func Loaders(all ...Loader) Loader {
+	loaders := slices.DeleteFunc(slices.Clone(all), func(l Loader) bool { return l == nil })
+	if len(loaders) == 0 {
+		return nil
+	}
+	return func(ctx context.Context, client *data.Client, to *LoaderLocation) error {
+		group, child := errgroup.WithContext(ctx)
+		for _, loader := range loaders {
+			group.Go(func() error { return loader(child, client, to) })
+		}
+		return group.Wait()
+	}
+}
+
+// LoadQuery retains the cache entry, so a component and its loader observe
+// the same query state even when middleware or a sibling also reads it.
+func LoadQuery[T any](ctx context.Context, client *data.Client, name string, options colada.Options[T]) error {
+	app := AppFrom(ctx)
+	entry := colada.Ensure(app.Queries, options)
+	app.loaderEntries.Store(name, entry)
+	_, err := entry.Refresh(ctx, client)
+	return err
+}
+
+func QueryState[T any](ctx context.Context, name string) colada.State[T] {
+	app := AppFrom(ctx)
+	if app != nil && app.loaderEntries != nil {
+		raw, _ := app.loaderEntries.Load(name)
+		if entry, ok := raw.(colada.Entry[T]); ok {
+			return entry.Current()
+		}
+	}
+	return colada.State[T]{Status: "pending"}
 }

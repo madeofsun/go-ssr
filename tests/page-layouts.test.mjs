@@ -22,7 +22,8 @@ import { stateScripts } from '@go-ssr/platform-vue/server'
 const sample = new URL('../samples/playground/', import.meta.url)
 const fromSample = createRequire(new URL('package.json', sample))
 const app = `<script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router'
+import { RouterLink } from 'vue-router'
+import { Layout, Page } from '@go-ssr/platform-vue'
 </script><template>
   <main>
     <nav>
@@ -32,7 +33,7 @@ import { RouterLink, RouterView } from 'vue-router'
       <RouterLink :to="{ name: 'saved' }">Saved</RouterLink>
       <RouterLink :to="{ name: 'outside' }">Outside</RouterLink>
     </nav>
-    <RouterView data-page />
+    <Layout><Page data-page /></Layout>
   </main>
 </template><style scoped>.catalog { padding: 1px; }</style>`
 const layout = `<script setup lang="ts">
@@ -44,7 +45,7 @@ const changes = ref(0)
 const item = `<script setup lang="ts">
 import { ref } from 'vue'
 import { loadItem } from '../../../item.go'
-definePage({ name: 'item', props: true, meta: { layout: 'catalog', key: 'path', access: { role: 'reader' } } })
+definePage({ name: 'item', props: true, meta: { layout: 'default', key: 'path', access: { role: 'reader' } } })
 const props = defineProps<{ id: string }>()
 const title = await loadItem(props.id)
 const changes = ref(0)
@@ -54,7 +55,7 @@ const changes = ref(0)
 const saved = `<script setup lang="ts">
 import { ref } from 'vue'
 import { loadItem } from '../../item.go'
-definePage({ name: 'saved', meta: { layout: 'catalog', key: 'fullPath', keepAlive: true } })
+definePage({ name: 'saved', meta: { layout: 'default', key: 'fullPath', keepAlive: true } })
 const title = await loadItem('saved')
 const changes = ref(0)
 </script><template><article><h1>{{ title }}</h1><button @click="changes++">Saved clicks {{ changes }}</button></article></template>`
@@ -80,13 +81,13 @@ const fixture = t => {
   symlinkSync(new URL('node_modules/', sample), join(directory, 'node_modules'), 'dir')
   write('package.json', '{"type":"module"}')
   write('src/App.go.vue', app)
-  write('src/layouts/catalog.go.vue', layout)
+  write('src/layouts/default.go.vue', layout)
   write('src/pages/(catalog)/items/[id].go.vue', item)
   write('src/pages/(catalog)/saved.go.vue', saved)
   write(
     'src/pages/(catalog)/index.go.vue',
     `<script setup lang="ts">
-    definePage({ name: 'catalog-index', meta: { layout: 'catalog' } })
+    definePage({ name: 'catalog-index' })
   </script><template><h1>Catalog</h1></template>`,
   )
   write('src/pages/outside.go.vue', outside)
@@ -113,7 +114,7 @@ const fixture = t => {
   return { root, write }
 }
 
-test('named layouts hydrate, preserve state across page keys, and restore cached pages through history', async t => {
+test('implicit and explicit default layouts hydrate, preserve state across page keys, and restore cached pages through history', async t => {
   const { root, write } = fixture(t)
   const { build } = await import(pathToFileURL(fromSample.resolve('vite')))
   const { compile } = await import(pathToFileURL(fromSample.resolve('@go-ssr/compiler-vue')))
@@ -185,7 +186,7 @@ func main() {
   )
   await page.route('http://layouts.test/**', async request => {
     const { pathname } = new URL(request.request().url())
-    if (pathname.startsWith('/assets/')) {
+    if (pathname.startsWith('/__static/')) {
       await request.fulfill({ path: new URL('dist/client' + pathname, root).pathname })
       return
     }

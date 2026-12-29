@@ -46,6 +46,16 @@ type Provided<T> = T extends { setup: (...args: never[]) => infer R }
 export type SharedContext = ${provided(shared)}
 export type BrowserContext = ${provided(browser)}
 
+declare global {
+  const $injections: Readonly<SharedContext>
+}
+
+declare module 'vue' {
+  interface ComponentCustomProperties {
+    readonly $injections: Readonly<SharedContext>
+  }
+}
+
 declare module '@go-ssr/platform-vue' {
   interface PluginServices {
 ${services.join('\n')}
@@ -60,6 +70,17 @@ declare module 'vue-router' {
   }
 }
 `
+  const assets = new URL('.go-ssr/assets.d.ts', root)
+  const declaration = `declare module '*?preload' {
+  const url: string
+  export default url
+}
+`
+  if (!existsSync(assets) || readFileSync(assets, 'utf8') !== declaration) {
+    if (check) throw new Error('Stale declaration: .go-ssr/assets.d.ts')
+    mkdirSync(new URL('.go-ssr/', root), { recursive: true })
+    writeFileSync(assets, declaration)
+  }
   const file = new URL('.go-ssr/application.d.ts', root)
   if (existsSync(file) && readFileSync(file, 'utf8') === contents) return
   if (check) throw new Error('Stale declaration: .go-ssr/application.d.ts')

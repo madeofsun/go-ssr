@@ -1088,8 +1088,8 @@ test('ErrorBoundary builds with the linked runtime in both Vue targets', async t
   const page = `<script setup lang="ts">
     import ErrorBoundary from '@go-ssr/runtime/ErrorBoundary.go.vue'
   </script><template><ErrorBoundary><p>content</p>
-    <template #fallback="{ error, retry }">
-      <button @click="retry">Try again: {{ error.statusMessage }}</button>
+    <template #error="{ error, clearBoundaryError }">
+      <button @click="clearBoundaryError">Try again: {{ error.message }}</button>
     </template>
   </ErrorBoundary></template>`
 

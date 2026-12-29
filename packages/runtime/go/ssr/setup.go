@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/madeofsun/go-ssr/go-forks/colada"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
@@ -38,6 +39,65 @@ func (b *Buffer) QueryCache() *colada.Cache {
 	return b.queries
 }
 
+// QueryBatch mirrors Vue server prefetch. Setup sees the cache as it stands.
+// Each component joins its independent reads before rendering the template.
+type QueryBatch []func() error
+
+func PrefetchQuery[T any](b *Buffer, batch *QueryBatch, options colada.Options[T]) *colada.State[T] {
+	if b.request == nil || b.request.ctx == nil {
+		b.Fail(errors.New("useQuery requires SetRequest"))
+		return &colada.State[T]{}
+	}
+	ctx, client := b.renderContext(), b.request.client
+	entry := colada.Ensure(b.QueryCache(), options)
+	current := entry.Current()
+	// The browser cache already holds the final result when setup runs again.
+	// Only cold reads need a marker, scoped to this instance and call site.
+	if current.Status == "pending" {
+		b.request.publish(b.request.path+":?"+strconv.Itoa(len(*batch)), true)
+	}
+	*batch = append(*batch, func() error {
+		state, err := entry.Refresh(ctx, client)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if state == nil {
+			return err
+		}
+		current = *state
+		return nil
+	})
+	return &current
+}
+
+func (batch QueryBatch) Resolve(b *Buffer) {
+	if len(batch) == 1 {
+		if err := batch[0](); err != nil {
+			b.Fail(err)
+		}
+		return
+	}
+	var group sync.WaitGroup
+	errs := make([]error, len(batch))
+	for i, read := range batch {
+		group.Go(func() {
+			defer func() {
+				if recover() != nil {
+					errs[i] = errRenderPanicked
+				}
+			}()
+			errs[i] = read()
+		})
+	}
+	group.Wait()
+	for _, err := range errs {
+		if err != nil {
+			b.Fail(err)
+			return
+		}
+	}
+}
+
 // UseQuery reads the request cache. Loader failures are query state; an
 // expired request or an invalid shared key still stops rendering.
 func UseQuery[T any](b *Buffer, options colada.Options[T]) colada.State[T] {
@@ -62,7 +122,7 @@ func UseQuery[T any](b *Buffer, options colada.Options[T]) colada.State[T] {
 	return *state
 }
 
-// EnterSetup assigns each async parent its own child sequence. Browser
+// EnterSetup assigns each query or async parent its own child sequence. Browser
 // siblings may finish awaiting in a different order than they were started.
 func (b *Buffer) EnterSetup(component string) func() {
 	s := b.request
@@ -75,6 +135,14 @@ func (b *Buffer) EnterSetup(component string) func() {
 	s.path = path + "/" + strconv.Itoa(next) + "@" + component
 	s.next = 0
 	return func() { s.path, s.next = path, next+1 }
+}
+
+type boundaryReporterKey struct{}
+
+// WithBoundaryReporter receives the original error on the server. Only the
+// sanitized fallback data is passed to the browser.
+func WithBoundaryReporter(ctx context.Context, report func(context.Context, error)) context.Context {
+	return context.WithValue(ctx, boundaryReporterKey{}, report)
 }
 
 type BoundarySlot struct {
@@ -124,6 +192,9 @@ func (b *Buffer) ErrorBoundary(content func(*Buffer, string), fallback func(*Buf
 		}
 
 		s.err, s.next = nil, 0
+		if report, _ := originalCtx.Value(boundaryReporterKey{}).(func(context.Context, error)); report != nil {
+			report(originalCtx, err)
+		}
 		public := apperror.Public(err)
 		s.publish(s.path+":!error", public)
 		b.Slot(BindSlot(fallback, &BoundarySlot{Error: &public}), "", nil)
@@ -201,4 +272,8 @@ func (b *Buffer) Fail(err error) {
 	} else if b.request.err == nil {
 		b.request.err = err
 	}
+}
+
+func LoaderResult[T any](out *Buffer, name string) colada.State[T] {
+	return router.QueryState[T](out.renderContext(), name)
 }

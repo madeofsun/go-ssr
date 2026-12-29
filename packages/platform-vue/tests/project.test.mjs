@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { generate } from '../dist/generate.js'
-import { defineProject, resolveProject } from '../dist/project.js'
+import { defineModule, defineProject, resolveProject } from '../dist/project.js'
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url))
 const tsc = join(workspace, 'node_modules/typescript/bin/tsc')
@@ -52,13 +52,18 @@ replace github.com/madeofsun/go-ssr => ${JSON.stringify(workspace)}
   const project = defineProject({
     root,
     importPath,
-    setup(ctx) {
-      ctx.addTemplate({
-        filename: 'label.go.ts',
-        contents: async () => `export const title = (): string => ${JSON.stringify(await readFile(input, 'utf8'))}`,
-      })
-      ctx.addTypeTemplate({ filename: 'label.d.ts', contents: 'type Greeting = "First"' })
-    },
+    modules: [
+      defineModule({
+        name: 'labels',
+        setup(_, ctx) {
+          ctx.addTemplate({
+            filename: 'label.go.ts',
+            contents: async () => `export const title = (): string => ${JSON.stringify(await readFile(input, 'utf8'))}`,
+          })
+          ctx.addTypeTemplate({ filename: 'label.d.ts', contents: 'type Greeting = "First"' })
+        },
+      })(),
+    ],
   })
   await generate(project, { typesOnly: true })
   execFileSync(process.execPath, [tsc, '--noEmit'], { cwd: root })
@@ -91,9 +96,14 @@ test('project rejects templates that escape the output directory or conflict by 
   await assert.rejects(
     resolveProject({
       root,
-      setup(ctx) {
-        ctx.addTemplate({ filename: '../escaped.ts', contents: '' })
-      },
+      modules: [
+        defineModule({
+          name: 'invalid',
+          setup(_, ctx) {
+            ctx.addTemplate({ filename: '../escaped.ts', contents: '' })
+          },
+        })(),
+      ],
     }),
     /Invalid template filename: \.\.\/escaped\.ts/,
   )
@@ -148,8 +158,8 @@ import type { SharedContext } from './.go-ssr/application'
 declare const shared: SharedContext
 export default definePlugin({
   setup(ctx) {
-    const answer: number = ctx.services.answer
-    const enabled: boolean = ctx.services.enabled
+    const answer: number = ctx.injections.answer
+    const enabled: boolean = ctx.injections.enabled
     const values: typeof shared = { answer, enabled }
     const sameAnswer: number = shared.answer
   }

@@ -26,7 +26,7 @@ func Vite(shell io.Reader) Client { return Client{vite: shell} }
 
 type clientBuild struct {
 	shell  *shell
-	assets http.Handler
+	assets *assets.Handler
 	dev    bool
 }
 
@@ -75,7 +75,14 @@ func (c Client) load() (clientBuild, error) {
 type Handlers struct {
 	Document   http.Handler
 	Navigation http.Handler
-	Assets     http.Handler
+	Assets     *assets.Handler
+}
+
+// Mount installs the default routes. Hosts can also wrap each handler separately.
+func (h Handlers) Mount(mux *http.ServeMux) {
+	h.Assets.Mount(mux)
+	mux.Handle("/__data/", http.StripPrefix("/__data", h.Navigation))
+	mux.Handle("/", h.Document)
 }
 
 // HandlerOptions configures the shared route lifecycle and its two responses.
@@ -84,6 +91,8 @@ type HandlerOptions struct {
 	DataClient *data.Client
 	Plugins    []Plugin
 	ErrorPage  ErrorRenderer
+	// OnBoundaryError observes recovered failures before their details are sanitized.
+	OnBoundaryError func(context.Context, error)
 	// Prepare runs after a route matches and before its middleware. It may seed
 	// request-local state or write a response and return false to stop.
 	Prepare func(http.ResponseWriter, *http.Request, *Page) bool
@@ -140,6 +149,7 @@ func (options HandlerOptions) routeHandler(app clientBuild, plugins pluginPlan, 
 		page.navigation = navigation
 		if !navigation {
 			page.errorPage = options.ErrorPage
+			page.onBoundaryError = options.OnBoundaryError
 		}
 		if !page.Match(options.Match) {
 			return
@@ -161,15 +171,16 @@ func (options HandlerOptions) routeHandler(app clientBuild, plugins pluginPlan, 
 }
 
 type navigationResponse struct {
-	Data     any                  `json:"data,omitempty"`
-	Redirect string               `json:"redirect,omitempty"`
-	Queries  []colada.Snapshot    `json:"queries,omitempty"`
-	Loaders  []router.LoaderState `json:"loaders,omitempty"`
+	Cancelled bool                 `json:"cancelled,omitempty"`
+	Data      any                  `json:"data,omitempty"`
+	Redirect  string               `json:"redirect,omitempty"`
+	Queries   []colada.Snapshot    `json:"queries,omitempty"`
+	Loaders   []router.LoaderState `json:"loaders,omitempty"`
 }
 
 func (options HandlerOptions) serveNavigation(page *Page) {
 	var selected []string
-	if headers := page.r.Header.Values("X-Go-SSR-Loaders"); len(headers) != 0 {
+	if headers := page.r.Header.Values("x-route-loaders"); len(headers) != 0 {
 		if len(headers) != 1 || json.Unmarshal([]byte(headers[0]), &selected) != nil || len(selected) == 0 {
 			http.Error(page.w, "invalid loader selection", http.StatusBadRequest)
 			return

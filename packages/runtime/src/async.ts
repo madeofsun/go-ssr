@@ -281,12 +281,16 @@ export const runCacheOperation = async <T>(
   }).finally(() => ctx.throwIfCancelled())
 }
 
+// Associate the fetch with its owning cache before the loader starts.
+const queryApps = new WeakMap<AbortSignal, object>()
+export const scopeQuery = (signal: AbortSignal, app: object) => queryApps.set(signal, app)
+
 export const runQueryLoader = async <Args extends unknown[], T>(
   signal: AbortSignal,
   loader: Loader<Args, T>,
   ...args: Args
 ) => {
-  const ctx = createContext({ signal })
+  const ctx = createContext({ signal, app: queryApps.get(signal) })
   try {
     return await run(ctx, loader, ...args)
   } catch (error) {
@@ -297,10 +301,10 @@ export const runQueryLoader = async <Args extends unknown[], T>(
 
 // Direct browser calls can supply a signal. Compiled calls inherit the routine's signal.
 export const bindQuery = <Input, Output>(
-  load: (params: Input, signal?: AbortSignal, checkCancelled?: () => void) => Promise<Output>,
+  load: (params: Input, signal?: AbortSignal, checkCancelled?: () => void, app?: object) => Promise<Output>,
 ) => {
   return bindLoader<[params: Input, signal?: AbortSignal], Output>(
-    (ctx, params) => load(params, ctx[signal], ctx.throwIfCancelled),
+    (ctx, params) => load(params, ctx[signal], ctx.throwIfCancelled, ctx.app),
     load,
   )
 }

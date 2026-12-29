@@ -17,9 +17,7 @@ func New(client Client, handle func(http.ResponseWriter, *http.Request, *Page)) 
 	}
 
 	mux := http.NewServeMux()
-	if app.assets != nil {
-		mux.Handle("/assets/", app.assets)
-	}
+	app.assets.Mount(mux)
 	mux.Handle("/", app.pageHandler("go-ssr.document", nil, nil, handle))
 	return mux, nil
 }

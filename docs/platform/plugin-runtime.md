@@ -9,25 +9,24 @@ entry-point wiring.
 
 ## Setup order and services
 
-Plugins run in filename order. Numbered files come first, and prefixes sort as
-numbers. For example, `2-settings` runs before `10-theme`. A plugin's name
-comes from the filename stem, including any numeric prefix. Set `name` in
-TypeScript or `Name` in Go to use a stable name when renaming the file.
+Plugins start in alphabetical filename order among those ready to run.
+For example, `10-theme` sorts before `2-settings`. The filename stem is the
+default plugin name. Set `name` or Go's `Name` to keep it stable across renames.
 
-Use `dependsOn` in TypeScript or `DependsOn` in Go to name providers. The
-runtime waits for those plugins to finish and makes their services available
-before setup starts. Use `parallel: true` or `Parallel: true` for independent
-plugins. The runtime starts ready parallel plugins together until the next
-ready sequential plugin. Every plugin in that batch sees the services from
-previous batches. The next batch starts once the current batch finishes.
+Declare provider dependencies with `dependsOn` or Go's `DependsOn`. A parallel
+plugin lets the next independent plugin start immediately. Its dependents
+can start as soon as it finishes, even if another parallel plugin is busy.
+Setup sees injections from completed providers. Reading an undeclared
+dependency is possible if its provider already finished, so declare every
+provider you rely on.
 
 The runtime rejects duplicate names, missing dependencies and dependency
 cycles when configuring the app. It rejects duplicate service names during
 setup.
 
 A Vue plugin returns its services from `setup`. A consumer lists the provider
-in `dependsOn` and uses `ctx.services`. Vue components access the same services
-with `usePluginServices()` from `@go-ssr/platform-vue`.
+in `dependsOn` and uses `ctx.injections`. Vue components access the same services
+through `$injections` in setup and templates.
 
 ```ts
 import { definePlugin } from '@go-ssr/platform-vue'
@@ -36,13 +35,13 @@ export default definePlugin({
   name: 'theme',
   dependsOn: ['settings'],
   async setup(ctx) {
-    const theme = await ctx.services.settings.loadTheme()
+    const theme = await ctx.injections.settings.loadTheme()
     return { provide: { theme } }
   },
 })
 ```
 
-Shared `.go.ts` plugins can bind literals and `ctx.services.name` reads to local
+Shared `.go.ts` plugins can bind literals and `ctx.injections.name` reads to local
 constants, then publish those values or return them in a `provide` object.
 The type generator recognizes a literal object or a constant initialized with
 one. It infers each service's TypeScript type from the provider's return type.
@@ -53,19 +52,17 @@ spreads whose keys depend on running code.
 In `.go.vue` setup, use a named read or destructure the services you need.
 
 ```ts
-import { usePluginServices } from '@go-ssr/platform-vue'
-
-const services = usePluginServices()
-const { greeting } = usePluginServices()
-const count = services.count
+const { greeting } = $injections
+const count = $injections.count
+const label = $injections.user.name
+const price = $injections.formatPrice(100)
 ```
 
-Native rendering supports strings, booleans and numbers inferred from literals
-or forwarded services. For a paired plugin restoring dynamic data, declare
-a local constant with a scalar type such as `const accountName: string`
-and return it in `provide`. Paired Go providers must supply `string`, `bool` and
-`float64`, respectively. Missing or mismatched values fail the render.
-Keep objects and functions in plugins or ordinary Vue code. Browser-only
+Native rendering supports scalars, known object fields and typed functions
+with scalar arguments and results. Supply a matching Go function from a
+paired plugin. For example, `(value: number) => string` corresponds to
+`func(float64) string`. Use type annotations when restoring dynamic data.
+Missing or mismatched values fail the render. Browser-only
 providers contribute to `BrowserContext` and are unavailable to shared setup.
 
 A Go plugin returns a `platform.Services` map. Other plugins can read a value
@@ -74,7 +71,7 @@ native renderer can use `out.Service(name)` on its `*ssr.Buffer`. The embedded
 `context.Context` in `PluginContext` carries the host request's cancellation
 and values. Use `ctx.WithPinia(fn)` for short synchronous operations on the
 request's Pinia root. Run I/O outside that callback. If setup fails or
-panics, Go cancels the other plugins in the batch and waits for them to exit.
+panics, Go cancels the other running plugins and waits for them to exit.
 Pass the context to blocking operations so they can stop promptly.
 
 ## Select public hydration state

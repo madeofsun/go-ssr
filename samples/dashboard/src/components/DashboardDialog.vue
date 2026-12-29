@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { usePluginServices } from '@go-ssr/platform-vue'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
@@ -9,7 +8,7 @@ import AssetDetails from './dialogs/AssetDetails.vue'
 import AssetSearch from './dialogs/AssetSearch.vue'
 import TradeForm from './dialogs/TradeForm.vue'
 
-const { accountName, accountInitials } = usePluginServices()
+const { accountName, accountInitials } = $injections
 
 const { model: portfolio } = storeToRefs(usePortfolioStore())
 const dialog = defineModel<string>({ required: true })

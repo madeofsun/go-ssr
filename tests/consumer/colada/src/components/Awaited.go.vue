@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { useHead } from '@go-ssr/runtime/head'
+import { useHead } from '@unhead/vue'
 import { load } from '../core/greeting.go'
 
 const props = defineProps<{ target: string }>()

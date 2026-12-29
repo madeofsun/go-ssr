@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { ReadingList } from './core/reading.go'
-import { RouterView } from 'vue-router'
+import { Layout, Page } from '@go-ssr/platform-vue'
 
 defineProps<ReadingList>()
 </script>
 
 <template>
-  <RouterView :books="books" />
+  <Layout><Page :books="books" /></Layout>
 </template>

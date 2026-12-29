@@ -15,7 +15,7 @@ definePage({ name: 'siblings' })
     <ErrorBoundary>
       <Awaited target="inner" />
       <QueryDetails target="last" />
-      <template #fallback>Failed</template>
+      <template #error>Failed</template>
     </ErrorBoundary>
   </main>
 </template>

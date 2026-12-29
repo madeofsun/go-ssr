@@ -100,7 +100,7 @@ test('native documents load only the matched route assets before hydration', asy
 
       for (const request of requests) {
         const file = new URL(request.request.url).pathname
-        if (/^\/assets\/.*\.(js|css)$/.test(file)) {
+        if (/^\/__static\/.*\.(js|css)$/.test(file)) {
           assert.ok(expected.includes(file) || template.includes(`"${file}"`), file)
         }
       }

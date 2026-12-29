@@ -64,7 +64,7 @@ test('setup parameters and hoisted functions shadow globals before resolving ali
     export default { setup(ctx) {
       const reader = read
       function read() { return ctx.read('profile') }
-      return { provide: { ctx, reader, theme: ctx.services.theme } }
+      return { provide: { ctx, reader, theme: ctx.injections.theme } }
     }}
   `)
 

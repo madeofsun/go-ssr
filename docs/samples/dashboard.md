@@ -47,7 +47,7 @@ or [watchlist](http://127.0.0.1:4181/watchlist). With JavaScript enabled, Vue
 hydrates the page. Search, CSV export, watchlist edits and simulated trades
 run in the browser. Simulated trades reset on reload. Hiding balances only masks the UI.
 
-[App.go.vue](../../samples/dashboard/src/App.go.vue) renders the router outlet.
+[App.go.vue](../../samples/dashboard/src/App.go.vue) wraps `<Page>` in `<Layout>`.
 All [four pages](../../samples/dashboard/src/pages) select the same
 [dashboard layout](../../samples/dashboard/src/layouts/dashboard.go.vue).
 The header, rail and selected ticker survive route changes. Pages use
@@ -73,13 +73,13 @@ filter, privacy setting and selected symbols. The table and CSV export share its
 [Pinia stores](../vue/pinia.md) for how Go supplies the initial data.
 
 The dashboard uses the shared [Pinia Colada cache](../data/queries.md#shared-pinia-colada-queries).
-All four pages register the [portfolio loader](../../samples/dashboard/src/loaders/portfolio.go.ts).
+All four pages register the [portfolio loader](../../samples/dashboard/src/loaders/portfolio.go.ts) through `meta.loaders`. It uses Vue Router's `defineColadaLoader` and shares the same query options as the components.
 Go runs it before rendering and sends the entry keyed by
 `['portfolio', page, range]` with the document. Hydration reuses that data.
 The standalone client requests it on startup.
 
 Changing the page or range, including through Back and Forward, sends one
-request to `/api/navigation/` with the destination path and query. On Overview,
+request to `/__data/` with the destination path and query. On Overview,
 Go fetches the summary and chart in parallel. Other pages need only the summary.
 Filter and privacy changes skip this request. A newer navigation cancels
 the previous one. If a required read fails, the current page stays visible

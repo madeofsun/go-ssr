@@ -99,7 +99,7 @@ const component = (name, spec, components, models, imports, resolve, development
   const lines: string[] = []
   const contract = slotContract(name, models)
   const { setup } = spec
-  const { body, scopeID, location } = ssrBody(spec, development)
+  const { body, scopeID, location, assets } = ssrBody(spec, development)
   let current
 
   if (!setup) {
@@ -687,25 +687,40 @@ const component = (name, spec, components, models, imports, resolve, development
     const integrated = typeof reference === 'string' ? undefined : reference.contract
 
     if (!integrated && setup?.router.has(target)) {
-      if (target === 'RouterView') {
+      if (target === 'Layout') {
+        suspenseDepth++
+        const content = slotTable(
+          slots,
+          scope,
+          {
+            scoped: new Map(),
+            provide: table => table.get('default'),
+          },
+          key => {
+            if (key !== 'default') throw new Error('Layout requires a default slot')
+          },
+        )
+        if (!content) throw new Error('Layout requires a default slot')
+        emit('switch out.Route.Name {')
+        for (const group of viewCases(setup.routes, setup.outlets)) {
+          if (!group.layout) continue
+          emit(`case ${group.names.map(quote).join(', ')}:`)
+          const layout = resolve(group.layout)
+          const { args, inherited } = inputs({ type: 'NullLiteral' }, scope, group.layout)
+          const provided = layout.contract.provide([['default', content]])
+          renderChild(group.layout, args, inherited, provided, ids)
+        }
+        suspenseDepth--
+        emit(`default: ${content}(out, "")`)
+        return emit('}')
+      }
+      if (target === 'RouterView' || target === 'Page') {
         if (slots.type !== 'NullLiteral') throw new Error('RouterView slots are unsupported')
         emit('switch out.Route.Name {')
         for (const group of viewCases(setup.routes, setup.outlets)) {
           emit(`case ${group.names.map(quote).join(', ')}:`)
           suspenseDepth++
-          if (group.layout) {
-            const layout = resolve(group.layout)
-            const { args, inherited } = inputs({ type: 'NullLiteral' }, scope, group.layout)
-            const slotProps = layout.contract.dynamicType ?? layout.contract.scoped.get('default')?.type
-            emit(`pageSlot := func(out *ssr.Buffer, slotScope string${slotProps ? ', _ ' + slotProps : ''}) {`)
-            emit('out.SlotContent()')
-            child(node, scope, group.component, group.params, true)
-            emit('}')
-            const provided = layout.contract.provide([['default', 'pageSlot']])
-            renderChild(group.layout, args, inherited, provided, ids)
-          } else {
-            child(node, scope, group.component, group.params)
-          }
+          child(node, scope, group.component, group.params)
           suspenseDepth--
         }
 
@@ -744,8 +759,13 @@ const component = (name, spec, components, models, imports, resolve, development
       const groups = calls(props, '_mergeProps') ? props.arguments : [props]
       for (const group of groups) {
         if (group.type === 'NullLiteral' || identifier(group, '_attrs')) continue
-        if (group.type !== 'ObjectExpression' || properties(group).some(([key]) => key !== 'key' && key !== 'ref')) {
-          throw new Error('ErrorBoundary takes slots only')
+        if (
+          group.type !== 'ObjectExpression' ||
+          properties(group).some(
+            ([key]) => !['key', 'ref', 'onError', 'retryOnClient', 'retry-on-client'].includes(key),
+          )
+        ) {
+          throw new Error('ErrorBoundary accepts retry-on-client and @error')
         }
       }
 
@@ -756,11 +776,11 @@ const component = (name, spec, components, models, imports, resolve, development
         slots,
         scope,
         {
-          scoped: new Map([['fallback', { type: '*ssr.BoundarySlot' }]]),
-          provide: table => `${table.get('default') ?? 'nil'}, ${table.get('fallback') ?? 'nil'}`,
+          scoped: new Map([['error', { type: '*ssr.BoundarySlot' }]]),
+          provide: table => `${table.get('default') ?? 'nil'}, ${table.get('error') ?? 'nil'}`,
         },
         key => {
-          if (key !== 'default' && key !== 'fallback') throw new Error('Use #default or #fallback with ErrorBoundary')
+          if (key !== 'default' && key !== 'error') throw new Error('Use #default or #error with ErrorBoundary')
         },
       )
       suspenseDepth--
@@ -1044,7 +1064,7 @@ const component = (name, spec, components, models, imports, resolve, development
   }
 
   const ctx = setup ? { members: setup.members } : { type: name + 'Bindings', code: 'ctx' }
-  const scope = new Map([['_ctx', ctx]])
+  const scope = new Map<string, any>([['_ctx', ctx], ...assets])
 
   try {
     statements(body, scope)
@@ -1063,7 +1083,11 @@ const component = (name, spec, components, models, imports, resolve, development
     const locals = setup.locals.map(
       ({ binding, code, rhs, statement }) => statement ?? (binding.used ? `${code} := ${rhs}` : `_ = ${rhs}`),
     )
-    lines.splice(bodyStart, 0, ...locals)
+    if (setup.prefetch?.length) {
+      locals.unshift('var pendingQueries ssr.QueryBatch')
+      locals.push('pendingQueries.Resolve(out)', 'if out.Err() != nil { return }', ...setup.prefetch)
+    }
+    lines.splice(bodyStart, 0, ...locals, ...(setup.head ?? []))
   }
 
   lines.splice(
@@ -1105,8 +1129,8 @@ const lower = (
   const registry = integrationRegistry(options, nativeModules)
   const imports = new Set<string>()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))
-  models.set('*ssr.BoundarySlot', { error: '*apperror.Error', retry: 'function' })
-  models.set('*apperror.Error', { statusCode: 'int', statusMessage: 'string' })
+  models.set('*ssr.BoundarySlot', { error: '*apperror.Error', clearBoundaryError: 'function' })
+  models.set('*apperror.Error', { status: 'int', statusText: 'string', message: 'string' })
   const { files, prepared } = prepareScripts(
     components,
     modules,

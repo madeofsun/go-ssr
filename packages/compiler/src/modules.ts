@@ -252,6 +252,7 @@ export const compileModule = (filename: string, source: string, common: ModuleCo
           }
 
           value = pureFunction(fn, env, code)
+          if (value.needsBuffer) env.imports.add(goPackages.ssr)
           env.scope.set(name, value)
           env.declarations.push(`func ${code}${value.signature}`)
         }

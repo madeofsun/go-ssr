@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { publicError } from '@go-ssr/runtime/errors'
+import { createError, publicError } from '@go-ssr/runtime/errors'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { navigationLoaders } from '../dist/navigation.js'
 
@@ -10,12 +10,10 @@ test('navigation preserves public errors and hides other response bodies', async
     [404, 'Not Found'],
     [504, 'Gateway Timeout'],
   ]
-  const responses = cases.map(([status, statusMessage]) =>
-    Response.json({ error: { statusCode: status, statusMessage } }, { status }),
-  )
+  const responses = cases.map(([status, message]) => Response.json({ error: { status: status, message } }, { status }))
   responses.push(
     new Response('private response', { status: 403 }),
-    Response.json({ error: { statusCode: 404, statusMessage: 'private' } }, { status: 403 }),
+    Response.json({ error: { status: 404, message: 'private' } }, { status: 403 }),
     new Response('invalid JSON', { status: 403, headers: { 'Content-Type': 'application/json' } }),
   )
   t.mock.method(globalThis, 'fetch', async () => responses.shift())
@@ -31,7 +29,27 @@ test('navigation preserves public errors and hides other response bodies', async
 
   assert.deepEqual(
     failures.slice(0, cases.length),
-    cases.map(([statusCode, statusMessage]) => ({ statusCode, statusMessage })),
+    cases.map(([status, message]) => ({ status, message })),
   )
-  assert.deepEqual(failures.slice(cases.length), Array(3).fill({ statusCode: 403, statusMessage: 'Forbidden' }))
+  assert.deepEqual(failures.slice(cases.length), Array(3).fill({ status: 403, message: 'Forbidden' }))
+})
+
+test('server rendering joins public messages and browser rendering preserves the original cause', t => {
+  const cause = createError({ status: 403, message: 'Read only', cause: new Error('private upstream error') })
+  const error = createError({ status: 403, statusText: 'Forbidden', message: 'Edit denied', cause })
+
+  assert.deepEqual(publicError(error), { status: 403, statusText: 'Forbidden', message: 'Edit denied: Read only' })
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  t.after(() => {
+    if (previous) {
+      Object.defineProperty(globalThis, 'window', previous)
+    } else {
+      delete globalThis.window
+    }
+  })
+  Object.defineProperty(globalThis, 'window', { value: {}, configurable: true })
+  const client = publicError(error)
+  assert.equal(client.message, 'Edit denied')
+  assert.equal(client.cause, cause)
+  assert.equal(client.cause.cause, cause.cause)
 })

@@ -848,7 +848,7 @@ test('computed component selectors compile both prop contracts without a runtime
 
 test('explicit setup failures preserve only a public status and stop rendering', t => {
   const script = `import { createError as denied } from '@go-ssr/runtime/errors'
-    if (true) throw denied({ statusCode: 403, statusMessage: 'Access denied' })`
+    if (true) throw denied({ status: 403, message: 'Access denied' })`
   const go = generate(script, '<p>private</p>')
   const result = render(
     t,
@@ -962,10 +962,10 @@ test('ErrorBoundary replaces a failed subtree and its failed nested fallback', t
                 <p>discarded default</p>
                 <Teleport to="#status"><i>discarded target</i></Teleport>
                 <Bad/>
-                <template #fallback><p>discarded fallback</p><Bad/></template>
+                <template #error><p>discarded fallback</p><Bad/></template>
               </ErrorBoundary>
-              <template #fallback="{ error, retry }">
-                <button @click="retry">{{ error.statusCode }} {{ error.statusMessage }}</button>
+              <template #error="{ error, clearBoundaryError }">
+                <button @click="clearBoundaryError">{{ error.status }} {{ error.message }}</button>
               </template>
             </ErrorBoundary>
             <b>preserved sibling</b>
@@ -996,19 +996,99 @@ test('ErrorBoundary replaces a failed subtree and its failed nested fallback', t
 
   assert.equal(
     html,
-    '{"/0@ErrorBoundary:!error":{"statusCode":500,"statusMessage":"Internal Server Error"}}\n' +
+    '{"/0@ErrorBoundary:!error":{"status":500,"message":"Internal Server Error"}}\n' +
       '<main><!--[--><button>500 Internal Server Error</button><!--]--><b>preserved sibling</b></main>',
   )
 })
 
 test('shared setup rejects plugin services missing from the shared registry', () => {
-  const script = `import { usePluginServices } from '@go-ssr/platform-vue'`
+  const script = ''
   const message = /Unknown shared plugin service dialog/
 
-  assert.throws(
-    () => generate(script + '\nconst services = usePluginServices()', '<p>{{ services.dialog }}</p>'),
-    message,
+  assert.throws(() => generate(script + '\nconst services = $injections', '<p>{{ services.dialog }}</p>'), message)
+  assert.throws(() => generate(script + '\nconst dialog = $injections.dialog', '<p>{{ dialog }}</p>'), message)
+  assert.throws(() => generate(script + '\nconst { dialog } = $injections', '<p>{{ dialog }}</p>'), message)
+})
+
+test('setup and shared parameters support nested patterns, defaults, computed keys and rest', t => {
+  const go = generate(
+    `
+ import {describe} from './describe.go'
+ type Address={city:string,street?:string}
+ type Person={name:string, address:Address}
+ const person: Person={name:'N',address:{city:'I'}}
+ const key='address'
+ const { [key]:{city:town,street='main'}, ...rest }=person
+ const [first='a',,third='c',...tail]=['A','B']
+ const label=describe(['value'])`,
+    '<p>{{ rest.name }} {{ town }} {{ street }} {{ first }} {{ third }} {{ tail.length }} {{ label }}</p>',
+    { 'describe.go.ts': "export function describe([name='missing']: string[]){return name}" },
   )
-  assert.throws(() => generate(script + '\nconst dialog = usePluginServices().dialog', '<p>{{ dialog }}</p>'), message)
-  assert.throws(() => generate(script + '\nconst { dialog } = usePluginServices()', '<p>{{ dialog }}</p>'), message)
+  assert.equal(render(t, go, 'renderList(&out)'), '<p>N I main A c 0 value</p>')
+})
+
+test('injections and shared composables resolve against each render buffer', t => {
+  const services = new Map<string, any>([
+    ['user', { fields: new Map([['name', 'string']]) }],
+    ['price', { params: ['float64'], result: 'string' }],
+  ])
+  const go = compile({
+    packageName: 'main',
+    services,
+    modules: { 'label.go.ts': 'export function label(): string {return $injections.user.name}' },
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+ import {label} from './label.go'
+ const {user:{name}}=$injections
+ const text=label()
+ </script><template><p>{{name}} {{text}} {{ $injections.price(10) }}</p></template>`,
+      },
+    },
+  })
+  const calls = `for _,name:=range []string{"A","B"}{
+ out.SetRequest(ssr.WithServices(context.Background(),ssr.Services{"user":map[string]any{"name":name},"price":func(n float64)string{return name}}),nil)
+ renderList(&out)
+ }`
+  assert.equal(render(t, go, calls, 'import "context"'), '<p>A A A</p><p>B B B</p>')
+})
+
+test('a destructuring assignment can initialize fresh locals without permitting alias writes', t => {
+  const go = generate(
+    `
+ let first:string,last:string
+ ;[first='a',,last='c']=['A','B']
+ `,
+    '<p>{{first}} {{last}}</p>',
+  )
+  assert.equal(render(t, go, 'renderList(&out)'), '<p>A c</p>')
+  assert.throws(() => generate("const item={name:'N'}; [item.name]=['new']"), /read-only/)
+})
+
+test('dynamic record keys can miss and nullable values skip destructuring defaults', t => {
+  const go = generate(
+    `
+    type Names={short:string,long:string}
+    type Result={name:string}
+    const props=defineProps<{keyName:string,current:Result|null}>()
+    const names:Names={short:'A',long:'Alice'}
+    const {[props.keyName]:label='missing'}=names
+    const {current={name:'default'}}=props
+    const text=current===null?'null':current.name
+ `,
+    '<p>{{label}} {{text}}</p>',
+  )
+
+  assert.equal(
+    render(
+      t,
+      go,
+      `
+ renderList(&out,&ListProps{KeyName:"long"})
+ renderList(&out,&ListProps{KeyName:"absent",Current:&ListResult{Name:"present"}})
+ `,
+    ),
+    '<p>Alice null</p><p>missing present</p>',
+  )
 })

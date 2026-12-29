@@ -1,4 +1,5 @@
 import { inject, type InjectionKey } from 'vue'
+import type { RequestStrategy } from '@go-ssr/runtime/data'
 import type { Pinia } from 'pinia'
 
 import type { PluginServices } from './index.js'
@@ -11,7 +12,8 @@ export type PluginContext = {
   readonly ssr: boolean
   readonly signal: AbortSignal | undefined
   readonly pinia: Pinia
-  readonly services: Services
+  readonly injections: Services
+  setRequestStrategy(strategy: RequestStrategy): void
   read<T>(key: string): T | undefined
   publish(key: string, value: unknown): void
   afterRender(key: string, collect: Collector): void
@@ -30,9 +32,9 @@ export const definePlugin = <Result extends PluginResult>(plugin: Plugin<Result>
 
 export const servicesKey: InjectionKey<Services> = Symbol('go-ssr plugin services')
 
-export const usePluginServices = () => {
+export const getInjections = () => {
   const services = inject(servicesKey)
-  if (!services) throw new Error('usePluginServices requires an app created with defineApp')
+  if (!services) throw new Error('getInjections requires an app created with defineApp')
   return services
 }
 
@@ -42,11 +44,10 @@ type Registration = {
   plugin: Plugin
 }
 
-type PluginPlan = Registration[][]
+type PluginPlan = Registration[]
 
 const basename = (file: string) => file.split('/').at(-1)!
 const fileName = (file: string) => basename(file).replace(/(?:\.go\.ts|\.ts|\.go)$/, '')
-const prefix = (file: string) => /^\d+/.exec(basename(file))?.[0].replace(/^0+(?=\d)/, '')
 const compare = (a: string, b: string) => {
   if (a < b) return -1
   if (a > b) return 1
@@ -54,14 +55,6 @@ const compare = (a: string, b: string) => {
 }
 
 const compareFiles = (a: string, b: string) => {
-  const first = prefix(a)
-  const second = prefix(b)
-  if (first === undefined || second === undefined) {
-    if (first !== second) return first === undefined ? 1 : -1
-  } else {
-    const difference = first.length - second.length || compare(first, second)
-    if (difference) return difference
-  }
   return compare(fileName(a), fileName(b)) || compare(a, b)
 }
 
@@ -90,24 +83,13 @@ export const planPlugins = (plugins: Record<string, Plugin>): PluginPlan => {
   }
 
   const complete = new Set<string>()
-  const plan: PluginPlan = []
-  while (pending.length) {
-    const batch: Registration[] = []
-    for (const entry of pending) {
-      if (!(entry.plugin.dependsOn ?? []).every(dependency => complete.has(dependency))) continue
-      if (!entry.plugin.parallel && batch.length) break
-      batch.push(entry)
-      if (!entry.plugin.parallel) break
-    }
-    if (!batch.length) throw new Error(`Plugin dependency cycle blocks ${pending.map(entry => entry.name).join(', ')}`)
-
-    plan.push(batch)
-    for (const entry of batch) complete.add(entry.name)
-    for (let index = pending.length - 1; index >= 0; index--) {
-      if (complete.has(pending[index].name)) pending.splice(index, 1)
-    }
+  const remaining = [...pending]
+  while (remaining.length) {
+    const index = remaining.findIndex(entry => (entry.plugin.dependsOn ?? []).every(name => complete.has(name)))
+    if (index < 0) throw new Error(`Plugin dependency cycle blocks ${remaining.map(entry => entry.name).join(', ')}`)
+    complete.add(remaining.splice(index, 1)[0].name)
   }
-  return plan
+  return pending
 }
 
 type RegisteredValue = {
@@ -124,48 +106,44 @@ const snapshot = (key: string, value: unknown) => {
 type RunOptions = Pick<PluginContext, 'ssr' | 'signal' | 'pinia'> & { seed?: PublicState }
 
 export const runPlugins = async (plan: PluginPlan, { ssr, signal, pinia, seed }: RunOptions) => {
+  let strategy: RequestStrategy | undefined
   const provided: Record<string, unknown> = Object.create(null)
   const providers = new Map<string, string>()
   const hydration = new Map<string, RegisteredValue>()
   signal?.throwIfAborted()
 
-  for (const batch of plan) {
-    const services: Services = Object.freeze(Object.assign(Object.create(null), provided))
-    const results = await Promise.allSettled(
-      batch.map(async ({ name, plugin }) => {
-        const state = new Map<string, RegisteredValue>()
-        const register = (key: string, collect: Collector) => {
-          if (!key) throw new Error('Missing hydration key')
-          if (state.has(key)) throw new Error(`Duplicate hydration key ${JSON.stringify(key)}`)
-          state.set(key, { plugin: name, collect })
-        }
-        try {
-          const result = await plugin.setup({
-            ssr,
-            signal,
-            pinia,
-            services,
-            read: <T>(key: string) => (seed && Object.hasOwn(seed, key) ? (seed[key] as T) : undefined),
-            publish(key, value) {
-              if (!ssr) return
-              const selected = snapshot(key, value)
-              register(key, () => selected)
-            },
-            afterRender(key, collect) {
-              if (ssr) register(key, async () => snapshot(key, await collect()))
-            },
-          })
-          return { name, result, state }
-        } catch (error) {
-          throw new Error(`Plugin ${JSON.stringify(name)} failed during setup`, { cause: error })
-        }
-      }),
-    )
-    signal?.throwIfAborted()
+  const pending = [...plan]
+  const complete = new Set<string>()
+  const running = new Set<Promise<void>>()
 
-    for (const settled of results) {
-      if (settled.status === 'rejected') throw settled.reason
-      const { name, result, state } = settled.value
+  const start = async ({ name, plugin }: Registration) => {
+    const injections: Services = Object.freeze(Object.assign(Object.create(null), provided))
+    const state = new Map<string, RegisteredValue>()
+    const register = (key: string, collect: Collector) => {
+      if (!key) throw new Error('Missing hydration key')
+      if (state.has(key)) throw new Error(`Duplicate hydration key ${JSON.stringify(key)}`)
+      state.set(key, { plugin: name, collect })
+    }
+    try {
+      const result = await plugin.setup({
+        ssr,
+        signal,
+        pinia,
+        injections,
+        setRequestStrategy(next) {
+          if (strategy) throw new Error('Duplicate request strategy')
+          strategy = next
+        },
+        read: <T>(key: string) => (seed && Object.hasOwn(seed, key) ? (seed[key] as T) : undefined),
+        publish(key, value) {
+          if (!ssr) return
+          const selected = snapshot(key, value)
+          register(key, () => selected)
+        },
+        afterRender(key, collect) {
+          if (ssr) register(key, async () => snapshot(key, await collect()))
+        },
+      })
       for (const [key, value] of Object.entries(result?.provide ?? {})) {
         const previous = providers.get(key)
         if (previous !== undefined) {
@@ -180,7 +158,39 @@ export const runPlugins = async (plan: PluginPlan, { ssr, signal, pinia, seed }:
           throw new Error(`Duplicate hydration key ${JSON.stringify(key)} from ${previous.plugin} and ${name}`)
         hydration.set(key, value)
       }
+      complete.add(name)
+    } catch (error) {
+      throw new Error(
+        `Plugin ${JSON.stringify(name)} failed during setup: ${error instanceof Error ? error.message : 'unknown error'}`,
+        { cause: error },
+      )
     }
+  }
+
+  try {
+    while (pending.length || running.size) {
+      signal?.throwIfAborted()
+      const index = pending.findIndex(entry => (entry.plugin.dependsOn ?? []).every(name => complete.has(name)))
+      if (index < 0) {
+        await Promise.race(running)
+        continue
+      }
+      const [entry] = pending.splice(index, 1)
+      const task = start(entry)
+      if (!entry.plugin.parallel) {
+        await task
+        continue
+      }
+      running.add(task)
+      // Leave failures in the set until the scheduler observes them.
+      void task.then(
+        () => running.delete(task),
+        () => {},
+      )
+    }
+    signal?.throwIfAborted()
+  } finally {
+    await Promise.allSettled(running)
   }
 
   const collectState = async (): Promise<PublicState> => {
@@ -200,5 +210,5 @@ export const runPlugins = async (plan: PluginPlan, { ssr, signal, pinia, seed }:
   }
 
   const services: Services = Object.freeze(Object.assign(Object.create(null), provided))
-  return { services, collectState }
+  return { services, collectState, strategy }
 }

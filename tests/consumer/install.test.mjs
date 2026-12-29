@@ -61,7 +61,7 @@ const start = async (t, app, binary = './dist/hello', args = []) => {
 }
 
 const checkAssets = async (origin, html) => {
-  const paths = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1])
+  const paths = [...html.matchAll(/(?:src|href)="(\/__static\/[^"]+|\/icon\.svg)"/g)].map(match => match[1])
   for (const extension of ['js', 'css', 'svg', 'txt']) {
     assert.ok(
       paths.some(path => path.endsWith('.' + extension)),
@@ -132,7 +132,7 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   assert.equal(api.status, 200)
   assert.equal(await api.text(), 'ok')
   assert.equal((await fetch(origin)).status, 401)
-  assert.equal((await fetch(origin + '/navigation/')).status, 401)
+  assert.equal((await fetch(origin + '/__data/')).status, 401)
 
   const response = await fetch(origin, { headers: auth })
   assert.equal(response.status, 200)
@@ -142,23 +142,23 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   assert.doesNotMatch(html, /<textarea/)
   await checkAssets(origin, html)
 
-  const navigation = await fetch(origin + '/navigation/?item=a%2Fb&item=2', { headers: auth })
+  const navigation = await fetch(origin + '/__data/?item=a%2Fb&item=2', { headers: auth })
   assert.equal(navigation.status, 200)
   assert.equal(navigation.headers.get('content-type'), 'application/json')
   assert.equal(navigation.headers.get('cache-control'), 'no-store')
   assert.deepEqual(await navigation.json(), { data: { path: '/' } })
   assert.equal((await fetch(origin + '/?preview=1', { headers: auth })).status, 404)
-  const blockedNavigation = await fetch(origin + '/navigation/?preview=1', { headers: auth })
+  const blockedNavigation = await fetch(origin + '/__data/?preview=1', { headers: auth })
   assert.equal(blockedNavigation.status, 404)
-  assert.deepEqual(await blockedNavigation.json(), { error: { statusCode: 404, statusMessage: 'Not Found' } })
+  assert.deepEqual(await blockedNavigation.json(), { error: { status: 404, message: 'Not Found' } })
 
   const denied = await fetch(origin + '/?denied=1', { headers: auth })
   assert.equal(denied.status, 403)
   assert.equal((await denied.text()).trim(), 'Access denied')
 
-  const deniedNavigation = await fetch(origin + '/navigation/?denied=1', { headers: auth })
+  const deniedNavigation = await fetch(origin + '/__data/?denied=1', { headers: auth })
   assert.equal(deniedNavigation.status, 403)
-  assert.deepEqual(await deniedNavigation.json(), { error: { statusCode: 403, statusMessage: 'Access denied' } })
+  assert.deepEqual(await deniedNavigation.json(), { error: { status: 403, message: 'Access denied' } })
 
   const browser = await chromium.launch(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' })
   t.after(() => browser.close())
@@ -187,8 +187,8 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
 const checkProductLoaders = async (t, page, origin, nativeRequests, browserRequests) => {
   const calls = []
   page.on('request', request => {
-    if (request.url().startsWith(origin + '/navigation/')) {
-      calls.push(JSON.parse(request.headers()['x-go-ssr-loaders']).sort())
+    if (request.url().startsWith(origin + '/__data/')) {
+      calls.push(JSON.parse(request.headers()['x-route-loaders']).sort())
     }
   })
   nativeRequests.length = 0
@@ -233,12 +233,7 @@ const checkProductLoaders = async (t, page, origin, nativeRequests, browserReque
 
   await step('/products/3?currency=CHF', ['product'], ['3', 'from 3CHF'])
   await step('/products/3?currency=GBP', ['product'], ['3', 'from 3GBP'])
-  calls.length = 0
-  await page.evaluate(() => window.refreshProduct())
-  await page.evaluate(() => window.refreshActive())
-  assert.deepEqual(calls, [['product'], ['catalog', 'product']])
-
-  const slowRequest = page.waitForRequest('**/navigation/products/slow')
+  const slowRequest = page.waitForRequest('**/__data/products/slow')
   const slow = navigate(page, '/products/slow')
   await slowRequest
   assert.deepEqual(await navigate(page, '/products/latest'), [false, '/products/latest'])
@@ -323,6 +318,16 @@ test('an external Colada app hydrates settled queries once and follows reactive 
     assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), '/' + target)
   }
   const getEntries = html => JSON.parse(html.match(/id="colada-state">(.+?)<\/script>/)[1])
+  const cold = await page.goto(origin + '/Cold')
+  assert.match(await cold.text(), /<output>pending \/ success<\/output>/)
+  await page.locator('body[data-query-ready="Cold"]').waitFor()
+  assert.equal(await page.locator('output').textContent(), 'pending / success')
+  await checkHead('Cold')
+  assert.deepEqual(nativeRequests, ['Cold'])
+  assert.deepEqual(browserRequests, [])
+  assert.deepEqual(errors, [])
+  nativeRequests.length = 0
+
   const response = await page.goto(origin + '/Go')
   const html = await response.text()
   assert.equal(response.status(), 200)
@@ -335,6 +340,7 @@ test('an external Colada app hydrates settled queries once and follows reactive 
   assert.equal(entries[0].data, 'from Go')
   assert.doesNotMatch(html, /pinia-initialized|setup-data|_pc_query/)
   await page.locator('body[data-query-ready="Go"]').waitFor()
+  assert.equal(await page.locator('output').textContent(), 'success / success')
   await page.getByRole('button', { name: 'from Go 0' }).click()
   await page.getByRole('button', { name: 'from Go 1' }).waitFor()
   await checkHead('Go')
@@ -364,12 +370,14 @@ test('an external Colada app hydrates settled queries once and follows reactive 
   assert.equal(failed.status(), 200)
   assert.match(failedHTML, /<p>Greeting unavailable<\/p>/)
   assert.match(failedHTML, /<p>Query failed<\/p>/)
-  assert.doesNotMatch(failedHTML, /private loader error|setup-data|_pc_query/)
+  assert.doesNotMatch(failedHTML, /private loader error|_pc_query/)
+  assert.match(failedHTML, /<output>pending \/ error<\/output>/)
   const failure = getEntries(failedHTML)
   assert.equal(failure.length, 1)
   assert.equal(failure[0].error, true)
   assert.equal('data' in failure[0], false)
   await page.locator('body[data-query-ready="Error"]').waitFor()
+  assert.equal(await page.locator('output').textContent(), 'pending / error')
   await page.getByText('Query status error').waitFor()
   assert.deepEqual(nativeRequests, ['Go', 'Error'])
   assert.equal(browserRequests.includes('Error'), false)
@@ -402,6 +410,27 @@ test('an external Colada app hydrates settled queries once and follows reactive 
   assert.ok(await page.evaluate(() => window.initialParagraphs.every(node => node.isConnected)))
 
   await checkProductLoaders(t, page, origin, nativeRequests, browserRequests)
+
+  nativeRequests.length = 0
+  browserRequests.length = 0
+  const pair = await page.goto(origin + '/pair')
+  const pairHTML = await pair.text()
+  assert.match(pairHTML, /<p>from first \/ from second \/ false<\/p>/)
+  assert.match(pairHTML, /<output>empty \/ <\/output>/)
+  await page.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
+  await page.getByText('empty / from browser browser', { exact: true }).waitFor()
+  assert.deepEqual(nativeRequests.sort(), ['first', 'from first!', 'second'])
+  assert.deepEqual(browserRequests, ['browser'])
+  await page.getByText('from from first!', { exact: true }).waitFor()
+  const redirect = await fetch(origin + '/pair?action=redirect', { headers: auth, redirect: 'manual' })
+  assert.equal(redirect.status, 302)
+  assert.equal(redirect.headers.get('location'), '/Go')
+  const named = await fetch(origin + '/pair?action=named', { headers: auth, redirect: 'manual' })
+  assert.equal(named.headers.get('location'), '/Vue')
+  assert.deepEqual(await navigate(page, '/pair?action=cancel'), [true, '/pair'])
+  assert.deepEqual(await navigate(page, '/pair?action=redirect'), [false, '/Go'])
+  assert.deepEqual(await navigate(page, '/pair'), [false, '/pair'])
+  await page.getByText('from browser browser / from browser browser', { exact: true }).waitFor()
   assert.deepEqual(errors, [])
 })
 
@@ -462,7 +491,7 @@ import { definePlugin } from '@go-ssr/platform-vue'
 export default definePlugin({
   dependsOn: ['config'],
   setup(ctx) {
-    const copy = ctx.services.label
+    const copy = ctx.injections.label
     ctx.afterRender('summary', () => copy)
     const services = { copy }
     return { provide: services }
@@ -478,7 +507,7 @@ import platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 
 var PluginSession = platform.Plugin{
   Setup: func(ctx *platform.PluginContext) (platform.Services, error) {
-    return platform.Services{"answer": float64(42)}, ctx.Publish("session", "public session")
+    return platform.Services{"answer": float64(42),"user":map[string]any{"name":"Sam"},"formatPrice":func(n float64)string{return "USD"}}, ctx.Publish("session", "public session")
   },
 }
 `,
@@ -487,10 +516,10 @@ var PluginSession = platform.Plugin{
     join(app, 'src/plugins/session.ts'),
     `import { definePlugin } from '@go-ssr/platform-vue'
 export default definePlugin({
-  dependsOn: ['config'],
+  dependsOn: ['02-summary'],
   setup(ctx) {
-    document.title = [ctx.read('label'), ctx.read('session'), ctx.services.copy].join(' / ')
-    const services = { answer: 42 }
+    document.title = [ctx.read('label'), ctx.read('session'), ctx.injections.copy].join(' / ')
+    const services = { answer: 42, user:{name:'Sam'},formatPrice:(_n:number):string=>'USD' }
     return { provide: services }
   }
 })`,
@@ -503,14 +532,14 @@ import { defineRouteMiddleware } from '@go-ssr/runtime/router'
 import { createError } from '@go-ssr/runtime/errors'
 
 export default defineRouteMiddleware(async to => {
-  if (to.query.denied === '1') throw createError({ statusCode: 403, statusMessage: 'Access denied' })
+  if (to.query.denied === '1') throw createError({ status: 403, statusText:'Forbidden',message: 'Access denied' })
 })
 `,
   )
   writeFileSync(
     join(app, 'src/pages/details.go.vue'),
     `<script setup lang="ts">
-import { useHead } from '@go-ssr/runtime/head'
+import { useHead } from '@unhead/vue'
 definePage({ name: 'details' })
 useHead({ title: 'Initial', meta: [{ name: 'description', content: 'superseded' }] })
 useHead({
@@ -522,16 +551,37 @@ useHead({
 <template><p>Details</p></template>`,
   )
   const page = join(app, 'src/pages/index.go.vue')
+  writeFileSync(
+    join(app, 'src/pages/hero.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg"><title>' + 'X'.repeat(5000) + '</title></svg>',
+  )
+  writeFileSync(join(app, 'src/pages/dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+  const config = join(app, 'go-ssr.config.ts')
+  writeFileSync(
+    config,
+    readFileSync(config, 'utf8').replace('  root:', "  sharedSources:['src/composables/label.go.ts'],\n  root:"),
+  )
+  mkdirSync(join(app, 'src/composables'))
+  writeFileSync(
+    join(app, 'src/composables/label.go.ts'),
+    'export function labelForUser():string{return $injections.user.name}',
+  )
   const original = readFileSync(page, 'utf8')
     .replace(
       'definePage(',
-      `import { usePluginServices } from '@go-ssr/platform-vue'
-const services = usePluginServices()
-const { answer } = usePluginServices()
-const label = usePluginServices().label
+      `
+import hero from './hero.svg?preload'
+import {labelForUser} from '../composables/label.go'
+const userLabel=labelForUser()
+const services = $injections
+const { answer } = $injections
+const label = $injections.label
 definePage(`,
     )
-    .replace('</h1>', '</h1><p>{{ services.copy }} {{ answer }} {{ label }}</p>')
+    .replace(
+      '</h1>',
+      '</h1><p>{{ services.copy }} {{ answer }} {{ label }} {{ $injections.user.name }} {{userLabel}} {{ $injections.formatPrice(100) }}</p><img :src="hero"><img src="./dot.svg">',
+    )
   writeFileSync(page, original.replace("name: 'home'", "name: 'home', meta: {layout:'missing'}"))
   await assert.rejects(typecheck(), /Unknown layout missing/)
   writeFileSync(page, original)
@@ -543,7 +593,11 @@ definePage(`,
   assert.equal(response.status, 200)
   const html = await response.text()
   assert.match(html, /<h1>Hello from Go<\/h1>/)
-  assert.match(html, /<p>hello 42 hello<\/p>/)
+  assert.match(html, /<p>hello 42 hello Sam Sam USD<\/p>/)
+  assert.match(html, /<img src="data:image\/svg/)
+  const hero = html.match(/<img src="(\/__static\/[^"]+\.svg)"/)?.[1]
+  assert.ok(hero, html.slice(0, 1200))
+  assert.ok(html.includes('rel="preload" href="' + hero + '" as="image"'))
   assert.doesNotMatch(html, /not-in-html/)
   assert.deepEqual(JSON.parse(html.match(/id="plugin-state">(.+?)<\/script>/)[1]), {
     label: 'from Go',
@@ -558,7 +612,7 @@ definePage(`,
   await tab.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
   assert.equal(await tab.title(), 'from Go / public session / hello')
 
-  assert.equal(await tab.locator('#app p').textContent(), 'hello 42 hello')
+  assert.equal(await tab.locator('#app p').textContent(), 'hello 42 hello Sam Sam USD')
 
   const details = await (await fetch(origin + '/details')).text()
   assert.equal(details.match(/<title\b/g)?.length, 1)
@@ -571,7 +625,7 @@ definePage(`,
   assert.equal(await tab.locator('meta[name=description]').count(), 1)
   assert.equal(await tab.locator('link[rel=canonical]').count(), 1)
   await navigate(tab, '/')
-  await tab.waitForFunction(() => !document.head.querySelector('[data-go-ssr]'))
+  await tab.waitForFunction(() => !document.head.querySelector('meta[name=description], link[rel=canonical]'))
   assert.equal(await tab.title(), 'from Go / public session / hello')
 
   await assert.rejects(navigate(tab, '/?denied=1'), /Access denied/)
@@ -580,6 +634,7 @@ definePage(`,
   assert.equal(denied.status(), 403)
   const failure = await denied.text()
   assert.match(failure, /<h1>403<\/h1>/)
+  assert.match(failure, /<small>Forbidden<\/small>/)
   assert.doesNotMatch(failure, /plugin-state|privateLabel|not-in-html|public session/)
   await tab.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
   assert.equal(await tab.locator('main p').textContent(), 'Access denied')

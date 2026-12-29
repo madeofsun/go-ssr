@@ -4,13 +4,13 @@ import { useRouter } from 'vue-router'
 import { portfolioQueryOptions, trendQueryOptions } from '../core/portfolio.go'
 import { selectedRange } from './useNavigation.client'
 import { usePortfolioStore } from '../stores/portfolio.go'
-import { usePluginServices } from '@go-ssr/platform-vue'
+
 import type { BrowserContext } from '../../.go-ssr/application'
 import type { Order } from '../core/portfolio.client'
 
 export const usePortfolio = (navigationStatus: Readonly<Ref<string>>, refreshingChart: Ref<boolean>) => {
   const portfolio = usePortfolioStore()
-  const { trades } = usePluginServices() as BrowserContext
+  const { trades } = $injections as BrowserContext
   const cache = useQueryCache()
   const router = useRouter()
   const currentQuery = () => {

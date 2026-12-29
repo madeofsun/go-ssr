@@ -4,13 +4,14 @@ import { integrationRegistry, type IntegrationRegistry } from '@go-ssr/compiler/
 import type { Pages } from './router.js'
 import { readFileSync } from 'node:fs'
 import { posix as path } from 'node:path'
-import { sharedPlugin } from './plugins.js'
+import { sharedPlugin, type ServiceType } from './plugins.js'
 import { widgetImport, plainVue } from './client-only.js'
 import { boundaryGraph, checkEdge, checkSource, clean, nativeModules, side } from './boundaries.js'
 import { transformLoaders, transformSetup } from './setup.js'
 
 type BoundaryAPI = {
   registerPages(pages: Pages): void
+  registerInjections(read: () => ReadonlyMap<string, ServiceType>): void
   registerPlugin(file: string): void
   registerMiddleware(file: string, name: string): void
   componentIdGenerator(
@@ -25,6 +26,7 @@ type BoundaryAPI = {
 // dynamic chunks, and raw imports even if a transform creates the edge.
 export const vueGoBoundaries = (options: IntegrationOptions = {}): Plugin<BoundaryAPI> & { api: BoundaryAPI } => {
   let registry: IntegrationRegistry
+  let injections: (() => ReadonlyMap<string, ServiceType>) | undefined
   let root: string
   let target: 'client' | 'server'
   let pageRoutes: Pages['routes'] | undefined
@@ -60,6 +62,9 @@ export const vueGoBoundaries = (options: IntegrationOptions = {}): Plugin<Bounda
     enforce: 'pre',
     // Vue hashes the source for scoped CSS. Use the same input on both builds.
     api: {
+      registerInjections(read) {
+        injections = read
+      },
       registerPlugin(file) {
         plugins.add(file)
       },
@@ -138,6 +143,7 @@ export const vueGoBoundaries = (options: IntegrationOptions = {}): Plugin<Bounda
             pageRoutes,
             registry,
             importer,
+            injections,
           ) ?? (input !== code ? { code: input, map: null } : undefined)
         )
       }

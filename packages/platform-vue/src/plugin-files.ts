@@ -4,7 +4,11 @@ import { posix } from 'node:path'
 import { pluginServices, sharedPlugin, type ServiceType } from '@go-ssr/compiler-vue'
 import type { ResolvedProject } from './project.js'
 
-export const discoverPlugins = ({ root, plugins, templates }: ResolvedProject) => {
+export const discoverPlugins = ({
+  root,
+  plugins,
+  templates,
+}: Pick<ResolvedProject, 'root' | 'plugins' | 'templates'>) => {
   const sources = new Map(plugins)
   for (const path of globSync('src/plugins/*.{go,ts}', { cwd: root }).sort()) {
     if (path.endsWith('.d.ts') || path.endsWith('_test.go')) continue
@@ -98,10 +102,19 @@ export const nativeRegistrations = (
     entries.push(`${alias}.Plugin${field}`)
   }
   if (errorPage) imports.set((runtimeModule ?? 'github.com/madeofsun/go-ssr') + '/packages/runtime/go/ssr', 'ssr')
+  if (errorPage) {
+    imports.set((runtimeModule ?? 'github.com/madeofsun/go-ssr') + '/packages/runtime/go/apperror', 'apperror')
+    imports.set('encoding/json', 'json')
+  }
   const fallback = errorPage
     ? `
-func ErrorPage(out *ssr.Buffer, code int, message string) {
-  RenderError(out, &ErrorProps{StatusCode: float64(code), StatusMessage: message})
+func ErrorPage(out *ssr.Buffer, problem apperror.Error) {
+  // The page may omit optional fields such as statusText.
+  var props ErrorProps
+  raw,err:=json.Marshal(problem)
+  if err!=nil {out.Fail(err);return}
+  if err=json.Unmarshal(raw,&props);err!=nil {out.Fail(err);return}
+  RenderError(out, &props)
 }
 `
     : ''

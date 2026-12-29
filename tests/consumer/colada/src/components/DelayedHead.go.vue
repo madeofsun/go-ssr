@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useHead } from '@go-ssr/runtime/head'
+import { useHead } from '@unhead/vue'
 import { load } from '../core/greeting.go'
 
 const title = await load('title')

@@ -1,4 +1,5 @@
 import { failure } from '@go-ssr/compiler/core'
+import { posix } from 'node:path'
 import { hash } from 'node:crypto'
 import { SourceMapConsumer } from 'source-map-js'
 import { babelParse, compileTemplate, parse } from 'vue/compiler-sfc'
@@ -99,19 +100,21 @@ type Position = {
 }
 
 type RenderBody = {
+  assets: Map<string, { type: string; code: string }>
   body: ReturnType<typeof babelParse>['program']['body']
   scopeID: string
   location: (position?: Position) => { start: Position }
 }
 
-const assetLocation = (node, path: string) => {
-  for (const prop of node.props ?? []) {
-    if (prop.type === NodeTypes.ATTRIBUTE && prop.value?.content.includes(path)) return prop.value
-  }
-  for (const child of node.children ?? []) {
-    const found = assetLocation(child, path)
-    if (found) return found
-  }
+export const assetImport = (source: string) =>
+  /^\.{1,2}\/.*\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|eot|mp[34]|ogg|wav|webm|pdf|wasm|flac|aac|mov|webmanifest)(?:\?(?:preload|url))?$/i.test(
+    source,
+  )
+
+export const assetBinding = (filename: string, source: string) => {
+  const [file, query] = source.split('?')
+  const path = posix.resolve('/', posix.dirname(filename), file)
+  return { type: 'string', code: `out.AssetURL(${JSON.stringify(path)}, ${query === 'preload'})` }
 }
 
 // Use Vue's own SSR transforms for whitespace, static escaping, comments and
@@ -143,16 +146,14 @@ export const ssrBody = ({ source, filename, original = source }: TemplateSource,
   // Preserve assertions as AST nodes so the native expression checker can
   // reject them at the template source location.
   const { program } = babelParse(result.code, { sourceType: 'module', plugins: ['typescript'] })
+  const assets = new Map()
   for (const node of program.body) {
     if (node.type !== 'ImportDeclaration') continue
     const path = node.source.value
     if (path === 'vue' || path === 'vue/server-renderer') continue
 
-    throw failure(
-      assetLocation(template.ast, path) ?? template,
-      `Cannot resolve the bundled asset ${path} in Go.`,
-      'Place the file under public/assets/ and reference it with an absolute /assets/ URL.',
-    )
+    if (!assetImport(path)) throw failure(template, 'Unsupported template asset ' + path)
+    assets.set(node.specifiers[0].local.name, assetBinding(filename, path))
   }
   const body = program.body.filter(node => node.type !== 'ImportDeclaration')
   if (
@@ -199,5 +200,5 @@ export const ssrBody = ({ source, filename, original = source }: TemplateSource,
     )
   }
 
-  return { body: body[0].declaration.body.body, scopeID: scoped ? 'data-v-' + id : '', location }
+  return { assets, body: body[0].declaration.body.body, scopeID: scoped ? 'data-v-' + id : '', location }
 }

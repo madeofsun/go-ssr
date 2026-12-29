@@ -1,4 +1,5 @@
 import { parse as babelParse } from '@babel/parser'
+import { bindPattern, normalizePatternInitializers } from './patterns.js'
 import { failure } from './diagnostics.js'
 import { expression, resultBody } from './expressions.js'
 import { field, goType, expect, union, isLiteral, isOptional } from './types.js'
@@ -24,6 +25,7 @@ export const script = (source: string, start?: ScriptStart): ReturnType<typeof b
     startColumn: (start?.column ?? 1) - 1,
     startIndex: start?.offset ?? 0,
   })
+  normalizePatternInitializers(program)
   return program.body.filter(node => node.type !== 'EmptyStatement')
 }
 
@@ -154,7 +156,7 @@ export const functionResult = (fn, env, scope, declared?: string) => {
     if (statement.type !== 'VariableDeclaration') break
     const [decl] = statement.declarations
     check(
-      statement.kind === 'const' && statement.declarations.length === 1 && decl.id.type === 'Identifier' && decl.init,
+      statement.kind === 'const' && statement.declarations.length === 1 && decl.init,
       'Expected one local const binding',
     )
     const annotation = decl.id.typeAnnotation?.typeAnnotation
@@ -163,7 +165,12 @@ export const functionResult = (fn, env, scope, declared?: string) => {
     const type = explicit ?? value.type
     check(type !== 'function' && !isLiteral(type), 'Expected a typed local value')
     const binding = constant(type, 'local' + locals.length, !annotation && value)
-    scope.set(decl.id.name, binding)
+    if (decl.init.type === 'StringLiteral') Object.assign(binding, { literalKey: decl.init.value })
+    if (decl.id.type === 'Identifier') scope.set(decl.id.name, binding)
+    else {
+      Object.assign(binding, { used: true })
+      bindPattern(decl.id, binding, env, scope, (target, value) => scope.set(target.name, value))
+    }
     locals.push({ binding, rhs: expect(value, type) })
   }
 
@@ -179,18 +186,28 @@ export type FunctionBinding = {
   code: string
   params: string[]
   result: string
+  needsBuffer?: boolean
   signature: string
 }
 
 export const pureFunction = (fn, env, code: string): FunctionBinding => {
   const declare = fieldScope()
   const scope = new Map(env.scope)
+  let needsBuffer = false
+  scope.set('$renderContext', {
+    use: () => {
+      needsBuffer = true
+    },
+  })
   const params: string[] = []
-  const args = fn.params.map(param => {
-    check(param.type === 'Identifier' && !param.optional, 'Expected a typed parameter')
+  const args = fn.params.map((param, index) => {
+    check(
+      ['Identifier', 'ObjectPattern', 'ArrayPattern'].includes(param.type) && !param.optional,
+      'Expected a typed parameter',
+    )
     const type = typeOf(param.typeAnnotation?.typeAnnotation, env.types)
-    const arg = 'arg' + declare(param.name, param)
-    scope.set(param.name, { type, code: arg })
+    const arg = param.type === 'Identifier' ? 'arg' + declare(param.name, param) : 'pattern' + index
+    bindPattern(param, { type, code: arg }, env, scope, (target, value) => scope.set(target.name, value))
     params.push(type)
     return `${arg} ${goType(type)}`
   })
@@ -199,8 +216,9 @@ export const pureFunction = (fn, env, code: string): FunctionBinding => {
   check(value.type !== 'function', 'A presentation function must return data')
   const result = declared ?? value.type
   const body = value.type === result ? resultBody(value) : 'return ' + expect(value, result)
+  if (needsBuffer) args.unshift('out *ssr.Buffer')
   const signature = `(${args.join(', ')}) ${goType(result)} {\n${body}\n}`
-  return { type: 'function', code, params, result, signature }
+  return { type: 'function', code, params, result, signature, needsBuffer }
 }
 
 // Paired functions have closed signatures. Imported JS never runs in Go.

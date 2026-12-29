@@ -1,13 +1,22 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useErrorBoundary } from '@go-ssr/runtime/setup'
 
 defineOptions({ inheritAttrs: false })
-const { error, retry } = useErrorBoundary()
+const props = defineProps<{
+  retryOnClient?: boolean
+  onError?: (error: unknown) => void
+}>()
+const { error, clearBoundaryError } = useErrorBoundary(error => props.onError?.(error))
+const initial = error.value
+onMounted(() => {
+  if (props.retryOnClient && initial && error.value === initial) clearBoundaryError()
+})
 </script>
 
 <template>
-  <Suspense suspensible :key="error ? 'fallback' : 'default'">
-    <slot v-if="error" name="fallback" :error="error" :retry="retry" />
+  <Suspense suspensible :key="error ? 'error' : 'default'">
+    <slot v-if="error" name="error" :error="error" :clearBoundaryError="clearBoundaryError" />
     <slot v-else />
   </Suspense>
 </template>

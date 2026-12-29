@@ -3,7 +3,9 @@
 package vueApp
 
 import (
+	json "encoding/json"
 	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
+	apperror "github.com/madeofsun/go-ssr/packages/runtime/go/apperror"
 	ssr "github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	plugins1 "github.com/madeofsun/go-ssr/samples/dashboard/src/plugins"
 )
@@ -14,6 +16,17 @@ func Plugins() []platform.Plugin {
 	return plugins
 }
 
-func ErrorPage(out *ssr.Buffer, code int, message string) {
-	RenderError(out, &ErrorProps{StatusCode: float64(code), StatusMessage: message})
+func ErrorPage(out *ssr.Buffer, problem apperror.Error) {
+	// The page may omit optional fields such as statusText.
+	var props ErrorProps
+	raw, err := json.Marshal(problem)
+	if err != nil {
+		out.Fail(err)
+		return
+	}
+	if err = json.Unmarshal(raw, &props); err != nil {
+		out.Fail(err)
+		return
+	}
+	RenderError(out, &props)
 }

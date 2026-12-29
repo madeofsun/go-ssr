@@ -197,7 +197,6 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
   const clientEdits: Edit[] = []
   const macros = new Set()
   const widgetSources = new Set()
-  const sharedComponents = new Map<string, string>()
   const asyncAPIs = new Set()
   if (setup) {
     for (const stmt of program.body) {
@@ -315,12 +314,8 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
         throw failure(stmt, 'Declare an async component in a separate const binding')
       }
       const imported = asyncComponentImport(init)
-      widget = widgetImport(imported.value)
-      if (widget) {
-        widgetSources.add(imported)
-      } else {
-        sharedComponents.set(id.name, imported.value)
-      }
+      widget = true
+      widgetSources.add(imported)
     }
 
     // Destructuring evaluates one initializer. Keep or remove the entire
@@ -423,14 +418,6 @@ export const projectBrowser = (source, program, template, { setup, emits, forGo,
     sharedRoots.filter(root => root.via !== 'template'),
     false,
   )
-  for (const [name, source] of sharedComponents) {
-    if (!paths.has(name)) continue
-    const { start, end } = bindings.get(name).stmt
-    const replacement = `import ${name} from ${JSON.stringify(source)};`
-    clientEdits.push({ start, end, replacement })
-    if (!forGo) erase(start, end, replacement)
-  }
-
   // Unused declarations still undergo normal native validation.
   trace(
     [...bindings.keys()]

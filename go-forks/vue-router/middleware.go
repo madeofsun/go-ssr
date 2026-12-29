@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/madeofsun/go-ssr/go-forks/colada"
@@ -15,15 +16,21 @@ import (
 // App carries the same request-local instances through middleware and setup.
 // Only the sequential owner may access Pinia.
 type App struct {
-	Queries *colada.Cache
-	Pinia   *pinia.Root
-	Client  *data.Client
-	Route   *Route
+	loaderEntries *sync.Map
+	Queries       *colada.Cache
+	Pinia         *pinia.Root
+	Client        *data.Client
+	Route         *Route
 }
 
 type appKey struct{}
 
 func WithApp(parent context.Context, app *App) context.Context {
+	if app != nil && app.loaderEntries == nil {
+		local := *app
+		local.loaderEntries = new(sync.Map)
+		app = &local
+	}
 	return context.WithValue(parent, appKey{}, app)
 }
 

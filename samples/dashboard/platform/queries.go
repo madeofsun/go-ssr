@@ -65,7 +65,7 @@ func portfolioError(err error) apperror.Error {
 
 func unavailable(w http.ResponseWriter, err error) {
 	public := portfolioError(err)
-	http.Error(w, public.StatusMessage, public.StatusCode)
+	http.Error(w, public.Message, public.Status)
 }
 
 func validHoldings(positions []core.Position, assets []core.Asset) bool {

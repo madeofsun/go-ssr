@@ -102,7 +102,7 @@ func TestNavigationLoadersShareReadsAndValidateSelection(t *testing.T) {
 
 	request := func(target, selected string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, target, nil)
-		r.Header.Set("X-Go-SSR-Loaders", selected)
+		r.Header.Set("x-route-loaders", selected)
 		out := httptest.NewRecorder()
 		handlers.Navigation.ServeHTTP(out, r)
 		return out
@@ -153,7 +153,7 @@ func TestNavigationLoaderTimeoutDoesNotPublishSnapshots(t *testing.T) {
 
 	for _, handler := range []http.Handler{handlers.Document, handlers.Navigation} {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
-		r.Header.Set("X-Go-SSR-Loaders", `["home"]`)
+		r.Header.Set("x-route-loaders", `["home"]`)
 		out := httptest.NewRecorder()
 		handler.ServeHTTP(out, r)
 		if out.Code != http.StatusGatewayTimeout || strings.Contains(out.Body.String(), "not published") {
@@ -193,7 +193,7 @@ func TestNavigationPublishesOnlyPublicFailureFields(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if out.Code != tt.want.StatusCode || out.Header().Get("Content-Type") != "application/json" || strings.TrimSpace(out.Body.String()) != string(want) {
+		if out.Code != tt.want.Status || out.Header().Get("Content-Type") != "application/json" || strings.TrimSpace(out.Body.String()) != string(want) {
 			t.Errorf("failure %v returned %d %q", tt.cause, out.Code, out.Body)
 		}
 	}

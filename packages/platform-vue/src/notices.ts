@@ -8,7 +8,7 @@ type License = {
 }
 
 const report = '.vite/licenses.json'
-const fileName = 'assets/NOTICES.txt'
+const fileName = '__static/NOTICES.txt'
 
 export const licenseNotices = (extra: Record<string, URL>): Plugin => {
   let base = '/'

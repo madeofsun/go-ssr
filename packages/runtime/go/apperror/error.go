@@ -1,4 +1,4 @@
-// Package apperror defines the only error fields shared with the browser.
+// Package apperror defines the public error fields shared with the browser.
 package apperror
 
 import (
@@ -8,33 +8,69 @@ import (
 )
 
 type Error struct {
-	StatusCode    int    `json:"statusCode"`
-	StatusMessage string `json:"statusMessage"`
+	Status     int    `json:"status"`
+	StatusText string `json:"statusText,omitempty"`
+	Message    string `json:"message"`
+	Cause      error  `json:"-"`
 }
 
-func (e Error) Error() string { return e.StatusMessage }
+func (e Error) Error() string { return e.Message }
+func (e Error) Unwrap() error { return e.Cause }
 
-func New(statusCode int, statusMessage string) Error {
-	if statusCode < 400 || statusCode > 599 {
-		return Error{500, "Internal Server Error"}
+func New(status int, message string) Error {
+	return WithDetails(status, "", message, nil)
+}
+
+func WithDetails(status int, text, message string, cause error) Error {
+	if status < 400 || status > 599 {
+		return Error{Status: 500, Message: "Internal Server Error"}
 	}
-	return Error{statusCode, statusMessage}
+	return Error{Status: status, StatusText: text, Message: message, Cause: cause}
 }
 
-// Public keeps wrapped causes and unknown error messages on the server.
+// Only explicitly public errors can add text to the serialized message.
 func Public(err error) Error {
-	var value Error
-	if errors.As(err, &value) {
-		return New(value.StatusCode, value.StatusMessage)
+	var public interface {
+		error
+		publicDetails() Error
 	}
-
-	var pointer *Error
-	if errors.As(err, &pointer) && pointer != nil {
-		return New(pointer.StatusCode, pointer.StatusMessage)
+	if errors.As(err, &public) {
+		seen := map[*Error]bool{}
+		if p, ok := public.(*Error); ok {
+			if p == nil {
+				return New(500, "Internal Server Error")
+			}
+			seen[p] = true
+		}
+		outer := public.publicDetails()
+		if outer.Status < 400 || outer.Status > 599 {
+			return New(500, "Internal Server Error")
+		}
+		value := WithDetails(outer.Status, outer.StatusText, outer.Message, nil)
+		for cause := outer.Cause; cause != nil; {
+			if p, ok := cause.(*Error); ok {
+				if p == nil || seen[p] {
+					break
+				}
+				seen[p] = true
+			}
+			next, ok := cause.(interface{ publicDetails() Error })
+			if !ok {
+				break
+			}
+			detail := next.publicDetails()
+			if detail.Status < 400 || detail.Status > 599 {
+				break
+			}
+			value.Message += ": " + detail.Message
+			cause = detail.Cause
+		}
+		return value
 	}
-
 	if errors.Is(err, context.DeadlineExceeded) {
-		return Error{http.StatusGatewayTimeout, "Gateway Timeout"}
+		return New(http.StatusGatewayTimeout, "Gateway Timeout")
 	}
-	return Error{http.StatusInternalServerError, "Internal Server Error"}
+	return New(http.StatusInternalServerError, "Internal Server Error")
 }
+
+func (e Error) publicDetails() Error { return e }

@@ -73,3 +73,14 @@ func TestMissingTeleportDoesNotPublishPage(t *testing.T) {
 		t.Fatalf("unexpected response: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestDocumentAttributesOverrideShellDefaultsOnce(t *testing.T) {
+	shell := shell{head: `<html LANG="en" data-other="a > b"><head></head><body class='base' hidden>`}
+	var page Page
+	page.Out.UseHead(ssr.Head{HTMLAttrs: map[string]string{"lang": "fr"}, BodyAttrs: map[string]string{"class": "page base"}})
+	got := shell.withHead(&page)
+	want := `<html data-other="a > b" lang="fr"><head></head><body hidden class="base page">`
+	if got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}

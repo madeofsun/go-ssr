@@ -64,6 +64,8 @@ type result struct {
 	err   error
 }
 
+var ErrRecursiveQuery = errors.New("colada: a nested query cannot await its own cache entry")
+
 type flight struct {
 	done      chan struct{}
 	cancel    context.CancelFunc
@@ -140,6 +142,18 @@ func (e Entry[T]) publish(c *Cache, state State[T], err error) result {
 	return entry
 }
 
+// Current reads the settled value without starting or waiting for a fetch.
+func (e Entry[T]) Current() State[T] {
+	c := e.cache.storage()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	state, ok := c.entries[e.hash].state.(State[T])
+	if !ok {
+		return State[T]{Status: "pending"}
+	}
+	return state
+}
+
 func (e Entry[T]) Get() (T, bool) {
 	c := e.cache.storage()
 	c.mu.Lock()
@@ -190,6 +204,12 @@ func (e Entry[T]) load(ctx context.Context, client *data.Client, force bool) (*S
 		}
 
 		if previous := c.pending[e.hash]; previous != nil {
+			// A nested loader shares its parent's request cache. Waiting for an
+			// ancestor here would block the very query that needs to complete.
+			if ctx.Value(previous) != nil {
+				c.mu.Unlock()
+				return nil, ErrRecursiveQuery
+			}
 			if !force {
 				c.mu.Unlock()
 				select {
@@ -243,7 +263,7 @@ func (e Entry[T]) resolve(parent, ctx context.Context, client *data.Client, c *C
 		}
 		close(pending.done)
 	}()
-	value, err := e.options.Query(ctx, client)
+	value, err := e.options.Query(context.WithValue(ctx, pending, true), client)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

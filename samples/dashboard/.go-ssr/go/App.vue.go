@@ -15,40 +15,40 @@ func RenderApp(out *ssr.Buffer) {
 }
 
 func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
+	var slot0 func(*ssr.Buffer, string)
+	slot0 = func(out *ssr.Buffer, slotScope string) {
+		out.SlotContent()
+		switch out.Route.Name {
+		case "Holdings":
+			view1.RenderPageHoldingsWith(out, nil, nil, ssr.Scope{Slotted: slotScope})
+		case "Overview":
+			view1.RenderPageIndexWith(out, nil, nil, ssr.Scope{Slotted: slotScope})
+		case "Transactions":
+			view1.RenderPageTransactionsWith(out, nil, nil, ssr.Scope{Slotted: slotScope})
+		case "Watchlist":
+			view1.RenderPageWatchlistWith(out, nil, nil, ssr.Scope{Slotted: slotScope})
+		default:
+			out.WriteString("<!---->")
+		}
+	}
 	switch out.Route.Name {
 	case "Holdings":
-		pageSlot := func(out *ssr.Buffer, slotScope string) {
-			out.SlotContent()
-			view1.RenderPageHoldingsWith(out, scopeIDs.Apply(attrs), nil, ssr.Scope{Slotted: slotScope})
-		}
 		view2.RenderLayoutDashboardWith(out, nil, ssr.Slots{
-			{Name: "default", Render: pageSlot},
+			{Name: "default", Render: slot0},
 		}, ssr.Scope{})
 	case "Overview":
-		pageSlot := func(out *ssr.Buffer, slotScope string) {
-			out.SlotContent()
-			view1.RenderPageIndexWith(out, scopeIDs.Apply(attrs), nil, ssr.Scope{Slotted: slotScope})
-		}
 		view2.RenderLayoutDashboardWith(out, nil, ssr.Slots{
-			{Name: "default", Render: pageSlot},
+			{Name: "default", Render: slot0},
 		}, ssr.Scope{})
 	case "Transactions":
-		pageSlot := func(out *ssr.Buffer, slotScope string) {
-			out.SlotContent()
-			view1.RenderPageTransactionsWith(out, scopeIDs.Apply(attrs), nil, ssr.Scope{Slotted: slotScope})
-		}
 		view2.RenderLayoutDashboardWith(out, nil, ssr.Slots{
-			{Name: "default", Render: pageSlot},
+			{Name: "default", Render: slot0},
 		}, ssr.Scope{})
 	case "Watchlist":
-		pageSlot := func(out *ssr.Buffer, slotScope string) {
-			out.SlotContent()
-			view1.RenderPageWatchlistWith(out, scopeIDs.Apply(attrs), nil, ssr.Scope{Slotted: slotScope})
-		}
 		view2.RenderLayoutDashboardWith(out, nil, ssr.Slots{
-			{Name: "default", Render: pageSlot},
+			{Name: "default", Render: slot0},
 		}, ssr.Scope{})
 	default:
-		out.WriteString("<!---->")
+		slot0(out, "")
 	}
 }

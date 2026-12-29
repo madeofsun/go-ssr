@@ -226,6 +226,11 @@ const evaluate = (
         if (resultValue(type) === 'void') throw new Error('A void result has no value')
         return read(member(owner, key, resultValue(type), code + '.Value'))
       }
+      if (type === 'pattern' && 'members' in owner) {
+        const value = (owner.members as Map<string, any>).get(key)
+        if (!value) throw failure(node, 'Unknown rest field ' + key)
+        return read(value)
+      }
       const property = models.bindings?.property(owner, key)
       if (property) return read(property)
       if (key === 'length') {
@@ -339,6 +344,10 @@ const evaluate = (
       }
 
       const args = node.arguments.map((arg, i) => expect(sub(arg, target.params[i]), target.params[i]))
+      if ('needsBuffer' in target && target.needsBuffer) {
+        scope.get('$renderContext')?.use()
+        args.unshift('out')
+      }
       const code = `${target.code}(${args.join(', ')})`
       if (target.code === 'ssr.FormatFixed') {
         return { type: target.result, code, write: `out.Fixed(${args.join(', ')})` }

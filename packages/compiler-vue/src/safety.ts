@@ -73,7 +73,7 @@ export const setupEffects = statements => {
       throw failure(
         call,
         'Use <ErrorBoundary> for local recovery in shared components.',
-        'Move the affected subtree into the default slot and render recovery UI in #fallback.',
+        'Move the affected subtree into the default slot and render recovery UI in #error.',
       )
     }
     if (call?.type !== 'CallExpression' || apis.get(call.callee.name) !== 'watch') continue

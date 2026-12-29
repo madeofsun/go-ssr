@@ -25,10 +25,6 @@ func main() {
 		log.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	if handlers.Assets != nil {
-		mux.Handle("/assets/", handlers.Assets)
-	}
-	mux.Handle("/navigation/", http.StripPrefix("/navigation", handlers.Navigation))
-	mux.Handle("/", handlers.Document)
+	handlers.Mount(mux)
 	log.Fatal(platform.Serve(*addr, mux))
 }

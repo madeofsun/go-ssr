@@ -1,6 +1,6 @@
 import { createPinia, defineStore } from 'pinia'
 import { h } from 'vue'
-import { defineApp, definePlugin, usePluginServices } from '@go-ssr/platform-vue'
+import { defineApp, definePlugin, getInjections } from '@go-ssr/platform-vue'
 
 const useCounter = defineStore('counter', { state: () => ({ count: 0 }) })
 
@@ -19,7 +19,7 @@ const externalPinia = definePlugin({
 const consumer = definePlugin({
   dependsOn: ['external-pinia'],
   setup(ctx) {
-    const store = useCounter(ctx.services.externalPinia)
+    const store = useCounter(ctx.injections.externalPinia)
     const initial = { greeting: '</script><script>window.injected = true</script>' }
     ctx.publish('fixture:setup', initial)
     const received = ctx.read('fixture:setup')
@@ -33,7 +33,7 @@ const consumer = definePlugin({
 
 const root = {
   setup() {
-    const { store } = usePluginServices()
+    const { store } = getInjections()
     if (typeof window === 'undefined') store.count = 7
     return () => h('p', store.count)
   },

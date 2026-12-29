@@ -21,7 +21,7 @@ for (const binary of ['dist/playground', 'dist/dashboard', 'dist/portfolio-servi
 
 for (const app of ['dashboard', 'playground']) {
   const root = 'samples/' + app
-  const notices = read(root + '/dist/client/assets/NOTICES.txt')
+  const notices = read(root + '/dist/client/__static/NOTICES.txt')
   const files = [
     '../../LICENSE',
     'node_modules/vue/LICENSE',
@@ -45,7 +45,7 @@ for (const app of ['dashboard', 'playground']) {
 
   for (const name of ['@vue/runtime-core', 'pinia', 'vue-router']) assert.ok(notices.includes(name + '@'), name)
 
-  const server = read(root + '/dist/server/assets/NOTICES.txt')
+  const server = read(root + '/dist/server/__static/NOTICES.txt')
   assert.ok(server.includes(project.trim()))
   if (app === 'dashboard') {
     for (const file of ['node_modules/vuetify/LICENSE.md', 'licenses/APCA.txt']) {

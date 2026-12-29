@@ -22,10 +22,6 @@
     "./macros": {
       "types": "./dist/macros.d.ts"
     },
-    "./head": {
-      "types": "./dist/head.d.ts",
-      "default": "./dist/head.js"
-    },
     "./errors": {
       "types": "./dist/errors.d.ts",
       "default": "./dist/errors.js"

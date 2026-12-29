@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
+import { Page } from '@go-ssr/platform-vue'
 import catalog from '../loaders/catalog.go'
 
 definePage({ name: 'catalog', meta: { loader: catalog } })
 </script>
 
 <template>
-  <section><RouterView /></section>
+  <section><Page /></section>
 </template>

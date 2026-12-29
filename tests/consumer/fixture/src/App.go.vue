@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
+import { Layout, Page } from '@go-ssr/platform-vue'
 </script>
 
 <template>
-  <RouterView />
+  <Layout><Page /></Layout>
 </template>

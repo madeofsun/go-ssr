@@ -1,18 +1,10 @@
 package ssr
 
-import (
-	"html"
-	"strings"
-)
+import "github.com/madeofsun/go-ssr/go-forks/unhead"
 
-type Head struct {
-	Title *string
-	Meta  []Meta
-	Link  []Link
-}
-
-type Meta struct{ Name, Property, Content string }
-type Link struct{ Rel, Href string }
+type Head = unhead.Entry
+type Meta = unhead.Meta
+type Link = unhead.Link
 
 type headPart struct {
 	value Head
@@ -33,38 +25,11 @@ func (b *Buffer) visitHead(visit func(Head)) {
 	}
 }
 
-// HeadHTML resolves duplicate entries in template order. The shell owns the default title.
-func (b *Buffer) HeadHTML() (*string, string) {
-	var title *string
-	var tags []string
-	indices := map[string]int{}
-	put := func(key, tag string) {
-		if index, exists := indices[key]; exists {
-			tags[index] = tag
-			return
-		}
-		indices[key] = len(tags)
-		tags = append(tags, tag)
-	}
+func (b *Buffer) ResolveHead() unhead.Document {
+	return unhead.Resolve(b.visitHead)
+}
 
-	b.visitHead(func(h Head) {
-		if h.Title != nil {
-			title = h.Title
-		}
-		for _, meta := range h.Meta {
-			attr, value := "name", meta.Name
-			if meta.Property != "" {
-				attr, value = "property", meta.Property
-			}
-			put(attr+":"+value, `<meta data-go-ssr `+attr+`="`+html.EscapeString(value)+`" content="`+html.EscapeString(meta.Content)+`">`)
-		}
-		for _, link := range h.Link {
-			key := "link:" + link.Rel
-			if link.Rel != "canonical" {
-				key += ":" + link.Href
-			}
-			put(key, `<link data-go-ssr rel="`+html.EscapeString(link.Rel)+`" href="`+html.EscapeString(link.Href)+`">`)
-		}
-	})
-	return title, strings.Join(tags, "")
+func (b *Buffer) HeadHTML() (*string, string) {
+	doc := b.ResolveHead()
+	return doc.Title, doc.Tags
 }

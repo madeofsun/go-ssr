@@ -77,7 +77,7 @@ func TestOnlyAuthenticatedSameOriginActionsCanUpdateMembership(t *testing.T) {
 	t.Setenv("DASHBOARD_WATCHLIST_DB", filepath.Join(t.TempDir(), "watchlists.db"))
 	app := privateDashboard(t)
 
-	for _, path := range []string{"/", "/client", "/api/navigation/watchlist", core.LoadSummaryPath, core.UpdateWatchlistPath} {
+	for _, path := range []string{"/", "/client", "/__data/watchlist", core.LoadSummaryPath, core.UpdateWatchlistPath} {
 		r := httptest.NewRequest("GET", path, nil)
 		w := httptest.NewRecorder()
 		app.ServeHTTP(w, r)

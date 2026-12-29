@@ -5,5 +5,5 @@ package assets
 
 import "embed"
 
-//go:embed dist/client
+//go:embed all:dist/client
 var Files embed.FS

@@ -481,7 +481,7 @@ const children = {
   BoundaryBox: {
     script: `import ErrorBoundary from '@go-ssr/runtime/ErrorBoundary.go.vue'
       import RejectBox from './RejectBox.go.vue'`,
-    template: '<ErrorBoundary><RejectBox/><template #fallback><b>Unavailable</b></template></ErrorBoundary>',
+    template: '<ErrorBoundary><RejectBox/><template #error><b>Unavailable</b></template></ErrorBoundary>',
   },
   RejectBox: {
     script: `import { reject } from './async.go'
@@ -891,7 +891,8 @@ for (const [index, { name, template }] of templates.entries()) {
       provideSetup(app, snapshot ?? {})
       app.component('ErrorBoundary', {
         setup: useErrorBoundary,
-        template: '<slot v-if="error" name="fallback" :error="error" :retry="retry"/><slot v-else/>',
+        template:
+          '<slot v-if="error" name="error" :error="error" :clearBoundaryError="clearBoundaryError"/><slot v-else/>',
       })
 
       for (const [key, { template, props, setup, inheritAttrs }] of Object.entries(children)) {

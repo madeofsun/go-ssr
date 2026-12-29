@@ -10,9 +10,9 @@ import MonthlyContext from './MonthlyContext.go.vue'
       <Suspense>
         <ErrorBoundary>
           <WeeklyContext />
-          <template #fallback="{ retry }">
+          <template #error="{ clearBoundaryError }">
             <strong>Weekly performance unavailable</strong>
-            <button type="button" @click="retry">Retry weekly performance</button>
+            <button type="button" @click="clearBoundaryError">Retry weekly performance</button>
           </template>
         </ErrorBoundary>
         <template #fallback>Loading weekly performance…</template>
@@ -22,9 +22,9 @@ import MonthlyContext from './MonthlyContext.go.vue'
       <Suspense>
         <ErrorBoundary>
           <MonthlyContext />
-          <template #fallback="{ retry }">
+          <template #error="{ clearBoundaryError }">
             <strong>Monthly performance unavailable</strong>
-            <button type="button" @click="retry">Retry monthly performance</button>
+            <button type="button" @click="clearBoundaryError">Retry monthly performance</button>
           </template>
         </ErrorBoundary>
         <template #fallback>Loading monthly performance…</template>

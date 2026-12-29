@@ -8,17 +8,29 @@ import {
 } from '@go-ssr/compiler/core'
 import type { ServiceType } from './plugins.js'
 
-export const serviceBinding = (services: ReadonlyMap<string, ServiceType>, key: string, node) => {
+export const serviceBinding = (
+  services: ReadonlyMap<string, ServiceType>,
+  key: string,
+  node,
+  path: string[] = [],
+): any => {
   if (!services.has(key)) throw failure(node, `Unknown shared plugin service ${key}`)
   let type = services.get(key)
   const seen = new Set([key])
-  while (typeof type === 'object') {
+  while (typeof type === 'object' && 'from' in type) {
     if (seen.has(type.from)) throw failure(node, `Circular plugin service ${key}`)
     seen.add(type.from)
     type = services.get(type.from)
   }
-  if (!type) throw failure(node, `Shared components require a scalar plugin service: ${key}`)
-  return { type, code: `ssr.PluginValue[${type}](out, ${JSON.stringify(key)})` }
+  if (!type) throw failure(node, `Shared components require a typed injection: ${key}`)
+  const keys = [...path, key]
+  const args = keys.map(part => JSON.stringify(part)).join(', ')
+  if (typeof type === 'object') {
+    if ('fields' in type) return { type: 'pluginServices', services: type.fields, path: keys }
+    const signature = 'func(' + type.params.join(', ') + ') ' + type.result
+    return { type: 'function', ...type, code: `ssr.PluginValue[${signature}](out, ${args})` }
+  }
+  return { type, code: `ssr.PluginValue[${type}](out, ${args})` }
 }
 
 export const storeMember = (store, key, node) => {
@@ -29,7 +41,6 @@ export const storeMember = (store, key, node) => {
 }
 
 const readBinding = (binding, node) => {
-  if (binding.type === 'usePluginServices') throw failure(node, 'Call usePluginServices directly in setup')
   if (binding.type === 'pluginServices') throw failure(node, 'Read a named plugin service')
   if (binding.ref) throw new Error(`Read ${node.name}.value in setup`)
   if (binding.type === 'capturedStore') {
@@ -59,22 +70,27 @@ const bindings = {
       return { type: 'bool', code: `slots.Has(${JSON.stringify(key)})` }
     }
 
-    const local = node.object.type === 'Identifier' && scope.get(node.object.name)
-    if (node.object.type === 'CallExpression' && node.object.callee.type === 'Identifier') {
-      const api = scope.get(node.object.callee.name)
-      if (api?.type === 'usePluginServices') {
-        if (node.object.arguments.length) throw failure(node, 'Call usePluginServices without arguments')
-        return serviceBinding(api.services, key, node)
+    if (key === 'value' && node.object.type === 'MemberExpression') {
+      const group = node.object.object
+      const rest =
+        group.type === 'Identifier' ? scope.get(group.name) : scope.get('_ctx')?.members?.get(group.property?.name)
+      const ref = rest?.members?.get(node.object.property.name ?? node.object.property.value)?.ref
+      if (ref) {
+        ref.used = true
+        return ref
       }
     }
-
+    const local = node.object.type === 'Identifier' && scope.get(node.object.name)
     const owner =
       local ||
       (node.object.type === 'MemberExpression' &&
         !node.object.computed &&
         node.object.object.name === '_ctx' &&
         scope.get('_ctx')?.members?.get(node.object.property.name))
-    if (owner?.type === 'pluginServices') return serviceBinding(owner.services, key, node)
+    if (owner?.type === 'pluginServices') {
+      scope.get('$renderContext')?.use()
+      return serviceBinding(owner.services, key, node, owner.path)
+    }
     if (owner?.store) return storeMember(owner, key, node)
     if (local?.ref && key === 'value') {
       local.ref.used = true
@@ -90,6 +106,7 @@ const bindings = {
   },
   property(owner, key) {
     const { type, code } = owner
+    if (type === 'pluginServices') return serviceBinding(owner.services, key, undefined, owner.path)
     if (type === '*router.LoaderLocation') {
       const fields = { name: 'Name', path: 'Path', fullPath: 'FullPath', params: 'Params', query: 'Query' }
       if (!Object.hasOwn(fields, key)) throw new Error(`Unknown route field ${key}`)
@@ -107,6 +124,11 @@ const bindings = {
     return { type: 'string|undefined', code: `${owner.code}.GetDynamic(${index})` }
   },
   callable(fn, scope) {
+    let root = fn
+    while (root.type === 'MemberExpression' && root.object.name !== '_ctx') root = root.object
+    const base =
+      root.type === 'Identifier' ? scope.get(root.name) : scope.get('_ctx')?.members?.get(root.property?.name)
+    if (base?.type === 'pluginServices') return true
     return (
       fn.type === 'MemberExpression' &&
       fn.object.name === '_ctx' &&

@@ -26,9 +26,9 @@ export const checkEmbeddedAssets = async url => {
   assert.equal(page.status, 200)
   assert.doesNotMatch(page.headers['cache-control'] ?? '', /immutable/)
   assert.equal(page.headers['content-encoding'], undefined)
-  assert.match(page.body.toString(), /<link rel="license" href="\/assets\/NOTICES.txt">/)
+  assert.match(page.body.toString(), /<link rel="license" href="\/__static\/NOTICES.txt">/)
 
-  const paths = [...page.body.toString().matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)]
+  const paths = [...page.body.toString().matchAll(/(?:src|href)="(\/__static\/[^"]+\.(?:js|css))"/g)]
 
   for (const ext of ['.js', '.css']) {
     const path = paths.find(([, filename]) => filename.endsWith(ext))?.[1]
@@ -71,12 +71,12 @@ export const checkEmbeddedAssets = async url => {
 }
 
 export const checkNotices = async (origin, app) => {
-  const url = origin + '/assets/NOTICES.txt'
+  const url = origin + '/__static/NOTICES.txt'
   const original = await request(url)
 
   assert.equal(original.status, 200)
   assert.equal(original.headers['cache-control'], 'no-cache')
-  const file = new URL(`../samples/${app}/dist/client/assets/NOTICES.txt`, import.meta.url)
+  const file = new URL(`../samples/${app}/dist/client/__static/NOTICES.txt`, import.meta.url)
 
   assert.deepEqual(original.body, readFileSync(file))
 

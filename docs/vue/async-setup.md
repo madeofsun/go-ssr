@@ -61,10 +61,15 @@ loader. A setup result cannot be `undefined` or an unnamed object spread.
 
 Use `<ErrorBoundary>` for local recovery in shared components. To migrate
 a direct `onErrorCaptured` hook, remove the hook and its failure flag. Move
-the affected subtree into the default slot. Define the fallback with
-`#fallback="{ error, retry }"`. The `error` object has public `statusCode`
-and `statusMessage` fields. Attach `retry` to a browser event to mount the
-default slot again.
+the affected subtree into the default slot. Use `#error="{ error, clearBoundaryError }"` for recovery. The
+public fields are `status`, optional `statusText` and `message`. Browser
+errors also keep their original cause. SSR joins public messages and omits
+private causes. Listen for new client failures with `@error`. With
+`retry-on-client`, a server failure gets one retry after mounting. Manual
+recovery remounts just the affected subtree. The Go host can register
+`HandlerOptions.OnBoundaryError` to receive the original error and its
+private causes. Hydration reuses the public error without reporting it
+again. A failed client retry emits its own `@error` event.
 
 ```vue
 <script setup lang="ts">
@@ -75,9 +80,9 @@ import WeeklyContext from './WeeklyContext.go.vue'
 <template>
   <ErrorBoundary>
     <WeeklyContext />
-    <template #fallback="{ error, retry }">
-      <p>{{ error.statusMessage }}</p>
-      <button type="button" @click="retry">Retry</button>
+    <template #error="{ error, clearBoundaryError }">
+      <p>{{ error.message }}</p>
+      <button type="button" @click="clearBoundaryError">Retry</button>
     </template>
   </ErrorBoundary>
 </template>

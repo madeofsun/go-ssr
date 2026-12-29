@@ -1,3 +1,4 @@
+export { bindPattern, normalizePatternInitializers } from './patterns.js'
 export { applicationError, errorModule, importError } from './app-error.js'
 // Building blocks for framework compilers. Applications use the package root.
 export { diagnose, failure } from './diagnostics.js'

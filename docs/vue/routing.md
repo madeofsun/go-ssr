@@ -118,10 +118,12 @@ The `(catalog)` folder groups files without adding a URL segment or consuming
 an outlet. The example page is available at `/books/:id`. The pathless folder
 and the named layout can be used independently.
 
-`layout` selects a discovered layout for that route record. Omit it or use
-`false` to render the page directly in its outlet. A layout page under
-`src/pages/` can still render a nested `<RouterView />`. Each outlet applies the
-options on the record it renders.
+Import `Layout` and `Page` from `@go-ssr/platform-vue` and render
+`<Layout><Page /></Layout>` in the root. When a page omits `meta.layout`,
+`Layout` uses `src/layouts/default.go.vue` if it exists. Set `layout: false`
+to skip the layout or specify a layout name. Pages that share a layout retain
+its state. Use `Page` for nested outlets with page caching and Suspense.
+`RouterView` keeps Vue Router's standard behavior.
 
 `key: 'path'` changes the page key when the path changes. Use `key: 'fullPath'`
 to include search and fragment changes in the key. A new key mounts a fresh
@@ -206,7 +208,7 @@ definePage({
 | `true`, `undefined` or no return | Continue | Continue |
 | `false` | Cancel | 404 |
 | Internal path or named destination | Redirect | 302 |
-| `throw createError({ statusCode: 403, statusMessage: "Denied" })` | Router error | 403 |
+| `throw createError({ status: 403, message: "Denied" })` | Router error | 403 |
 | Unhandled failure | Router error | 500 |
 
 Import `createError` from `@go-ssr/runtime/errors` in middleware, shared loaders
@@ -260,7 +262,7 @@ Call `useHead` in shared component setup. Page metadata describes routing.
 Head entries become document elements in Go HTML and in the mounted app.
 
 ```ts
-import { useHead } from '@go-ssr/runtime/head'
+import { useHead } from '@unhead/vue'
 
 useHead({
   title: 'Book details',
@@ -269,25 +271,32 @@ useHead({
 })
 ```
 
-Use a literal object and arrays with string values. Read props and refs
-inside the object so Vue can update the head when it reuses a page.
+Use a getter for a value that should change when a prop or query changes,
+for example `useHead({ title: () => props.title })`. Passing a string ref
+directly also works. A plain string like `status.value` captures the value
+during setup. Getters see the settled query when Go renders the page.
 For metadata, supply
 either `name` or `property` and a `content` value. Later contributions replace
 the same metadata key, canonical URL or title. Other links use the pair
 of `rel` and `href`. Removing or deactivating a component removes its entries.
-The HTML shell supplies the default title.
+The HTML shell supplies the default title. The browser and Vue SSR use
+Unhead. Native rendering supports string title templates, basic SEO fields,
+meta and link entries, and common HTML and body attributes. Use
+`useSeoMeta` for descriptions and Open Graph fields. Shared `useHeadSafe`
+accepts the title, metadata and supported document attributes. Declare links
+with `useHead`.
 
 ## Application error page
 
 The consumer fixture registers `src/Error.go.vue` as `errorPage` with `defineApp` and
 `vueApp.ErrorPage` as `HandlerOptions.ErrorPage` on the Go host. Declare
-`statusCode: number` and `statusMessage: string` as props. Keep this component
+`status: number`, optional `statusText?: string` and `message: string` as props. Keep this component
 independent of application plugins and page data. Go renders it with a fresh
 buffer and the browser hydrates it without rerunning failed navigation or setup.
 Unhandled internal errors display a generic message.
 
 The Go navigation handler returns the same HTTP status and public fields as
-JSON in `{ "error": { "statusCode": 403, "statusMessage": "Access denied" } }`.
+JSON in `{ "error": { "status": 403, "message": "Access denied" } }`.
 A host-provided `Page.OnError` takes precedence. For a custom response, the
 browser uses the message only when the JSON error status matches the HTTP
 status. Other response bodies stay out of the error page.
@@ -306,59 +315,68 @@ navigations, the browser requests every affected loader in one HTTP call.
 Independent loaders run concurrently. Queries for the same key share the
 request's cache, including across nested layouts and page setup.
 
-Declare one loader per file under `src/loaders/`. Import shared factories
-created with `defineQueryOptions()`, then use `cache.refresh(cache.ensure(options))`
-to read each query.
+Declare named loaders in `src/loaders/*.go.ts`. Import `defineColadaLoader`
+from Vue Router and return the shared query options. The optional
+`routeLocation` helper normalizes repeated parameters and query keys to
+their first value, matching the Go route.
 
 ```ts
-// src/loaders/product.go.ts
-import { useQueryCache } from '@pinia/colada'
-import { defineLoader } from '@go-ssr/runtime/router'
-import { productOptions, shippingOptions } from '../queries/product.go'
+import { defineColadaLoader } from 'vue-router/experimental/pinia-colada'
+import { routeLocation } from '@go-ssr/runtime/router'
+import { productOptions } from '../core/product.go'
 
-export default defineLoader(async to => {
-  const id = to.params.id
-  if (id === undefined) return
-
-  const currency = to.query.currency ?? 'USD'
-  const cache = useQueryCache()
-  const product = await cache.refresh(cache.ensure(productOptions({ id, currency })))
-  if (product.status !== 'success') return
-
-  await cache.refresh(cache.ensure(shippingOptions({ warehouse: product.data.warehouse })))
+export const useProduct = defineColadaLoader(destination => {
+  const to = routeLocation(destination)
+  return productOptions(to.params.id ?? '')
 })
 ```
 
-Register the loader on its page or parent page record. Components read the
-same keys through `useQuery()` or `useSuspenseQuery()`. A page can also use those
-queries directly when it needs no navigation loader.
-
-```vue
-<script setup lang="ts">
-import product from '../loaders/product.go'
-
-definePage({ name: 'product', meta: { loader: product } })
-</script>
-```
-
-Set `navigationEndpoint` in `defineApp()` to the Go host's mount prefix. Mount
-`Handlers.Navigation` at that prefix and strip it before the handler receives
-the request. Apply the same host access checks to `Handlers.Document` and
-`Handlers.Navigation`.
+Register one or more loaders in the page's `definePage` call. A loader
+composable exposes the reactive Colada state. Components can also read the
+same entries with `useQuery` or `useSuspenseQuery`.
 
 ```ts
-const app = defineApp({ root: App, routes, middleware, navigationEndpoint: '/navigation' })
+import { useProduct } from '../loaders/product.go'
+
+definePage({ name: 'product', meta: { loaders: [useProduct] } })
+const { data, isLoading, error } = useProduct()
 ```
 
-```go
-mux.Handle("/navigation/", http.StripPrefix("/navigation", handlers.Navigation))
-mux.Handle("/", handlers.Document)
+A lazy page can also re-export named loaders from a regular `<script lang="ts">`
+block. For example, `export { useProduct, useReviews } from '../loaders/product.go'`
+registers both loaders. A loader registered both ways runs once.
+
+To derive one query from another, await the first loader in the second
+loader's query. Give each a distinct key. Use Vue Router's `reroute` to
+cancel a navigation or redirect to an internal route. Interrupted results
+stay out of the active cache.
+
+```ts
+import { reroute } from 'vue-router/experimental'
+
+export const useProductLabel = defineColadaLoader(to => ({
+  key: ['product-label', to.fullPath],
+  query: async () => {
+    const product = await useProduct()
+    if (product.archived) reroute('/archive')
+    if (product.hidden) reroute(false)
+    return product.name
+  },
+}))
 ```
+
+Navigation waits for the selected reads. Use `{ server: false }` for a
+browser-only loader. During hydration its `data` ref stays `undefined` until
+the component mounts. On later navigations, setup sees the loaded value.
+The browser sends the JSON array of selected route names
+in `x-route-loaders` to `/__data/`. Mount the Go handlers with
+`handlers.Mount(mux)` or protect both page handlers as shown in the
+[host integration guide](../platform/integration.md).
 
 The Go handler validates the selected names against the destination's matched
 records. It runs the route's full middleware chain even when the browser
 requests only a child loader. Loader modules can use shared read-only helpers
-and Colada queries. Return `void` and handle optional query failures with
+and Colada queries. Legacy `defineLoader` functions return `void` and handle optional query failures with
 `Routine.result()` or `try` and `catch`. The browser receives a generic query
 error alongside the successful query snapshots if the loader handles a query
 failure.
@@ -371,7 +389,5 @@ Changing an unobserved input such as `tab` skips the data request. Each
 successful run replaces the previous dependencies, so branch changes can
 change the keys that cause a rerun.
 
-Call `await app.refreshLoader('product')` to run the loader on that active route
-record again. Call `await app.refreshRoute()` to rerun all active loaders in one
-request. Use ordinary Colada invalidation after a mutation to refetch the
-invalidated queries without running the route loaders again.
+Use Colada's `invalidateQueries()` after mutations and `refetch()` to repeat
+one read. A query invalidation leaves unrelated loaders untouched.

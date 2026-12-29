@@ -19,7 +19,7 @@ import (
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 )
 
-func TestPluginsOrderByNumericPrefixAndWaitForProviders(t *testing.T) {
+func TestPluginsOrderByFilenameAndWaitForProviders(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		first, second := make(chan struct{}), make(chan struct{})
 		var sequential []string
@@ -63,7 +63,7 @@ func TestPluginsOrderByNumericPrefixAndWaitForProviders(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if want := []string{"2", "3", "consumer", "unnumbered"}; !slices.Equal(sequential, want) {
+		if want := []string{"2", "3", "unnumbered"}; !slices.Equal(slices.DeleteFunc(slices.Clone(sequential), func(s string) bool { return s == "consumer" }), want) || !slices.Contains(sequential, "consumer") {
 			t.Fatalf("setup order = %v, want %v", sequential, want)
 		}
 	})
@@ -220,4 +220,35 @@ func TestParallelPluginFailureCancelsPeersAndPreservesCause(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestParallelProviderReleasesItsOwnDependents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		unblock := make(chan struct{})
+		var order []string
+		record := func(name string) func(*PluginContext) (Services, error) {
+			return func(*PluginContext) (Services, error) {
+				order = append(order, name)
+				return nil, nil
+			}
+		}
+		plan, err := planPlugins([]Plugin{
+			{Filename: "2-auth.go", Setup: record("auth")},
+			{Filename: "10-theme.go", Setup: record("theme")},
+			{Filename: "background.go", Parallel: true, Setup: func(*PluginContext) (Services, error) { <-unblock; return nil, nil }},
+			{Filename: "profile.go", DependsOn: []string{"user"}, Setup: func(*PluginContext) (Services, error) { close(unblock); return nil, nil }},
+			{Filename: "user.go", Parallel: true, Setup: func(*PluginContext) (Services, error) { return nil, nil }},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		if _, _, err := plan.run(ctx, cancel, &pinia.Root{}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(order, []string{"theme", "auth"}) {
+			t.Fatalf("order = %v", order)
+		}
+	})
 }

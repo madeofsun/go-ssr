@@ -9,10 +9,10 @@ import (
 )
 
 var routeTable = router.NewTable([]router.Record{
-	{Name: "Holdings", Pattern: "^/holdings$", Segments: []string{"holdings"}, Loader: view1.RouteLoaderPortfolio},
-	{Name: "Overview", Pattern: "^/$", Segments: []string{}, Loader: view1.RouteLoaderPortfolio},
-	{Name: "Transactions", Pattern: "^/transactions$", Segments: []string{"transactions"}, Loader: view1.RouteLoaderPortfolio},
-	{Name: "Watchlist", Pattern: "^/watchlist$", Segments: []string{"watchlist"}, Loader: view1.RouteLoaderPortfolio},
+	{Name: "Holdings", Pattern: "^/holdings$", Segments: []string{"holdings"}, Loader: router.Loaders(view1.RouteLoaderPortfolioUsePortfolioLoader)},
+	{Name: "Overview", Pattern: "^/$", Segments: []string{}, Loader: router.Loaders(view1.RouteLoaderPortfolioUsePortfolioLoader)},
+	{Name: "Transactions", Pattern: "^/transactions$", Segments: []string{"transactions"}, Loader: router.Loaders(view1.RouteLoaderPortfolioUsePortfolioLoader)},
+	{Name: "Watchlist", Pattern: "^/watchlist$", Segments: []string{"watchlist"}, Loader: router.Loaders(view1.RouteLoaderPortfolioUsePortfolioLoader)},
 })
 
 func MatchRoute(path string) *router.Route {

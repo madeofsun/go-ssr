@@ -97,3 +97,11 @@ func NumberString(n float64) string {
 		return strconv.FormatFloat(n, 'f', -1, 64)
 	}
 }
+
+// Element distinguishes an absent destructured array element from its zero value.
+func Element[T any](items []T, index int) *T {
+	if index >= len(items) {
+		return nil
+	}
+	return &items[index]
+}

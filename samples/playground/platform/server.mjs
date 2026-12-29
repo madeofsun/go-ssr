@@ -10,7 +10,7 @@ const assets = sirv(fileURLToPath(clientDir))
 
 export const referenceServer = loadState => {
   return createServer(async (req, res) => {
-    if (req.url.startsWith('/assets/')) return assets(req, res)
+    if (req.url.startsWith('/__static/')) return assets(req, res)
     const path = req.url.split('?')[0]
     if (path === '/') return res.writeHead(302, { Location: '/reading' }).end()
 

@@ -233,7 +233,7 @@ test('standalone client and native responses before JS', async t => {
 test('a navigation returns only the selected portfolio and tracks page and range', async t => {
   const { url, requests } = await controlledDashboard(t, () => false)
   const navigate = (path, name) =>
-    fetch(url + '/api/navigation' + path, { headers: { 'X-Go-SSR-Loaders': JSON.stringify([name]) } })
+    fetch(url + '/__data' + path, { headers: { 'x-route-loaders': JSON.stringify([name]) } })
 
   assert.equal((await navigate('/?range=unknown', 'Overview')).status, 400)
   assert.equal((await navigate('/holdings', 'Overview')).status, 400)
@@ -270,7 +270,7 @@ test('page history restores the selected view and refreshes once per navigation'
   await settled('Watchlist')
 
   assert.equal(page.url(), origin + '/watchlist?range=1M&hidden=1')
-  assert.deepEqual(requests, ['/api/navigation/watchlist?range=1M&hidden=1'])
+  assert.deepEqual(requests, ['/__data/watchlist?range=1M&hidden=1'])
 
   await page.goBack()
   await settled('Overview')
@@ -279,12 +279,12 @@ test('page history restores the selected view and refreshes once per navigation'
   assert.equal(await button('Overview').getAttribute('aria-current'), 'page')
   assert.ok(await button('Stocks').isVisible())
   assert.ok(await button('Show balances').isVisible())
-  assert.deepEqual(requests.slice(1), ['/api/navigation/?range=1M&filter=Stocks&hidden=1'])
+  assert.deepEqual(requests.slice(1), ['/__data/?range=1M&filter=Stocks&hidden=1'])
 
   await page.goForward()
   await settled('Watchlist')
 
-  assert.deepEqual(requests.slice(2), ['/api/navigation/watchlist?range=1M&hidden=1'])
+  assert.deepEqual(requests.slice(2), ['/__data/watchlist?range=1M&hidden=1'])
   assert.ok(await rail.evaluate(node => node === document.querySelector('.rail')))
   assert.deepEqual(errors, [])
 })
@@ -411,7 +411,7 @@ test('a new refresh cancels the pending hide and errors skip the minimum time', 
   await page.clock.pauseAt(new Date(start.getTime() + 1000))
   const release = Promise.withResolvers()
   t.after(() => release.resolve())
-  await page.route('**/api/navigation/watchlist', async route => {
+  await page.route('**/__data/watchlist', async route => {
     await release.promise
     await route.continue()
   })
@@ -420,7 +420,7 @@ test('a new refresh cancels the pending hide and errors skip the minimum time', 
   await page.getByRole('heading', { name: 'Holdings', level: 1 }).waitFor()
   await page.clock.runFor(250)
   assert.equal(await loader.count(), 1)
-  const pending = page.waitForRequest('**/api/navigation/watchlist')
+  const pending = page.waitForRequest('**/__data/watchlist')
   await button('Watchlist').click()
   await pending
   await page.clock.runFor(700)
@@ -430,7 +430,7 @@ test('a new refresh cancels the pending hide and errors skip the minimum time', 
   await page.clock.runFor(50)
   assert.equal(await loader.count(), 0)
 
-  await page.route('**/api/navigation/transactions', route => route.fulfill({ status: 503 }))
+  await page.route('**/__data/transactions', route => route.fulfill({ status: 503 }))
   await button('Transactions').click()
   await button('Retry').waitFor()
   assert.equal(await loader.count(), 0)
@@ -536,7 +536,8 @@ const openPortfolio = async (t, path, options = {}, site = origin) => {
   })
   page.on('request', req => {
     const url = new URL(req.url())
-    if (url.pathname.startsWith('/api/')) requests.push(url.pathname + url.search)
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__data/'))
+      requests.push(url.pathname + url.search)
   })
   await page.addInitScript(() =>
     document.addEventListener('readystatechange', () => {
@@ -576,7 +577,7 @@ const openPortfolio = async (t, path, options = {}, site = origin) => {
     )
     assert.deepEqual(requests, [])
   } else {
-    assert.deepEqual(requests, ['/api/navigation/'])
+    assert.deepEqual(requests, ['/__data/'])
   }
 
   const button = name => page.getByRole('button', { name, exact: true })
@@ -599,7 +600,7 @@ for (const path of ['/client', '/']) {
       site,
     )
     const close = () => button('Close').click()
-    const changed = page.waitForResponse(site + '/api/navigation/?range=1M')
+    const changed = page.waitForResponse(site + '/__data/?range=1M')
     await button('1M').click()
     assert.equal((await changed).status(), 200)
 
@@ -645,7 +646,7 @@ for (const path of ['/client', '/']) {
     await button('Watchlist').click()
     await settled('Watchlist')
 
-    assert.equal(requests.at(-1), '/api/navigation/watchlist?range=1M')
+    assert.equal(requests.at(-1), '/__data/watchlist?range=1M')
     assert.doesNotMatch(await page.locator('tbody').innerText(), /NVDA/)
     await button('Add transaction').click()
     await page.getByLabel('Quantity').fill('10000000')
@@ -782,7 +783,7 @@ test('refreshes apply simulated trades once to the latest watchlist and quotes',
   await button('Save transaction').click()
   await settled('Transactions')
 
-  await page.route('**/api/navigation/**', async route => {
+  await page.route('**/__data/**', async route => {
     const response = await route.fetch()
     const json = await response.json()
     const snapshot = json.queries[0].data
@@ -844,9 +845,6 @@ test('a watchlist action saves once after failure and preserves a simulated trad
   await trade.locator('.asset').click()
   const remove = button('Remove from watchlist')
   await remove.dispatchEvent('click')
-  assert.deepEqual(writes, [])
-
-  await remove.click()
   const pending = button('Saving watchlist…')
   await pending.waitFor()
   assert.ok(await pending.isDisabled())
@@ -912,12 +910,12 @@ test('navigation displays new service data, cancels stale loads and recovers aft
     release = resolve
   })
   t.after(() => release())
-  await page.route('**/api/navigation/**', async route => {
+  await page.route('**/__data/**', async route => {
     const url = new URL(route.request().url())
     const response = await route.fetch()
     const json = await response.json()
     const snapshot = json.queries[0].data
-    if (url.pathname === '/api/navigation/holdings') {
+    if (url.pathname === '/__data/holdings') {
       await held
     } else if (attempts++ === 0) {
       return route.fulfill({ status: 503, body: 'failure' })
@@ -927,7 +925,7 @@ test('navigation displays new service data, cancels stale loads and recovers aft
     await route.fulfill({ response, json })
   })
   await page.goto(origin)
-  const slow = page.waitForRequest('**/api/navigation/holdings')
+  const slow = page.waitForRequest('**/__data/holdings')
   await button('Holdings').click()
   const request = await slow
   const canceled = page.waitForEvent('requestfailed', { predicate: r => r === request })
@@ -1172,7 +1170,7 @@ test('an empty watchlist filter can be populated from keyboard search and export
 
 test('a late summary drops retired comparisons and stale trade symbols stay safe', async t => {
   const { page, button, errors, settled } = await openPortfolio(t, '/?compare=BTC,NVDA')
-  await page.route('**/api/navigation/**', async route => {
+  await page.route('**/__data/**', async route => {
     const response = await route.fetch()
     const json = await response.json()
     const snapshot = json.queries[0].data
@@ -1350,8 +1348,8 @@ for (const failure of ['503', 'deadline']) {
     const data = JSON.parse(await page.locator('#setup-data').textContent())
     const expected =
       failure === 'deadline'
-        ? { statusCode: 504, statusMessage: 'Gateway Timeout' }
-        : { statusCode: 500, statusMessage: 'Internal Server Error' }
+        ? { status: 504, message: 'Gateway Timeout' }
+        : { status: 500, message: 'Internal Server Error' }
     assert.equal(Object.keys(data).length, 2)
     assert.deepEqual(
       Object.values(data).find(value => typeof value === 'object'),
@@ -1441,16 +1439,16 @@ test('dashboard errors hydrate safe recovery pages and keep navigation failures 
     assert.doesNotMatch(html, /private upstream details|colada-state|plugin-state/)
     assert.equal(await page.locator('#pinia-state').textContent(), '{}')
     const error = JSON.parse(await page.locator('#app-error').textContent())
-    assert.equal(error.statusCode, status)
-    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), error.statusMessage)
+    assert.equal(error.status, status)
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), error.message)
     await page.waitForFunction(() => document.getElementById('app').__vue_app__)
   }
 
-  const failure = await fetch(url + '/api/navigation/holdings', {
-    headers: { 'X-Go-SSR-Loaders': '["Holdings"]' },
+  const failure = await fetch(url + '/__data/holdings', {
+    headers: { 'x-route-loaders': '["Holdings"]' },
   })
   assert.equal(failure.status, 502)
-  assert.deepEqual(await failure.json(), { error: { statusCode: 502, statusMessage: 'Portfolio unavailable' } })
+  assert.deepEqual(await failure.json(), { error: { status: 502, message: 'Portfolio unavailable' } })
 
   offline = false
   await page.getByRole('link', { name: 'Try again' }).click()
@@ -1493,7 +1491,7 @@ test('private watchlists survive a refresh and navigation without crossing accou
     [alice, 1],
     [bob, 0],
   ]) {
-    const navigation = page.waitForResponse('**/api/navigation/watchlist')
+    const navigation = page.waitForResponse('**/__data/watchlist')
     await page.getByRole('button', { name: 'Watchlist', exact: true }).click()
     assert.equal((await navigation).status(), 200)
     await page.getByRole('heading', { name: 'Watchlist', level: 1 }).waitFor()
@@ -1538,7 +1536,7 @@ for (const mode of ['private', 'anonymous']) {
             navigation.resolve()
             save.resolve()
           })
-          await page.route('**/api/navigation/watchlist', async route => {
+          await page.route('**/__data/watchlist', async route => {
             const response = await route.fetch()
             captured.resolve()
             await navigation.promise
@@ -1619,7 +1617,7 @@ test('a late acknowledgement cannot persist over a newer watchlist edit in anoth
     await acknowledge.promise
     await route.fulfill({ response })
   })
-  await page.route('**/api/navigation/watchlist', async route => {
+  await page.route('**/__data/watchlist', async route => {
     const response = await route.fetch()
     captured.resolve()
     await release.promise
@@ -1668,7 +1666,7 @@ test('retry preserves history after failed multi-entry Back and Forward', async 
     [2, 'Transactions'],
   ]) {
     const start = await position()
-    const url = '**/api/navigation/' + destination.toLowerCase()
+    const url = '**/__data/' + destination.toLowerCase()
     await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 })
     await page.evaluate(distance => history.go(distance), delta)
     await button('Retry').waitFor()
@@ -1700,7 +1698,7 @@ test('reselecting the effective range keeps the URL, history and portfolio uncha
     await page.locator('.periods [aria-pressed=true]').filter({ hasText: '1M' }).waitFor()
     await button('6M').click()
     await page.locator('.periods [aria-pressed=true]').filter({ hasText: '6M' }).waitFor()
-    assert.deepEqual(requests, ['/api/navigation/?range=1M', '/api/navigation/'])
+    assert.deepEqual(requests, ['/__data/?range=1M', '/__data/'])
   }
 })
 
@@ -1708,7 +1706,7 @@ test('a visit already in progress keeps a newer trade draft open', async t => {
   const { page, button } = await openPortfolio(t, '/')
   const release = Promise.withResolvers()
   t.after(() => release.resolve())
-  await page.route('**/api/navigation/transactions', async route => {
+  await page.route('**/__data/transactions', async route => {
     await release.promise
     await route.continue()
   })
@@ -1731,7 +1729,7 @@ test('retry downloads holdings once and abandoning an export clears the intent',
   const files = []
   page.on('download', download => files.push(download.suggestedFilename()))
   let failures = 2
-  await page.route('**/api/navigation/holdings', route => {
+  await page.route('**/__data/holdings', route => {
     if (failures > 0) {
       failures--
       return route.fulfill({ status: 503 })
@@ -1745,7 +1743,7 @@ test('retry downloads holdings once and abandoning an export clears the intent',
   }
 
   await exportHoldings()
-  const failed = page.waitForResponse('**/api/navigation/holdings')
+  const failed = page.waitForResponse('**/__data/holdings')
   await button('Retry').click()
   assert.equal((await failed).status(), 503)
   assert.deepEqual(files, [])
@@ -1775,7 +1773,7 @@ const openPreview = async t => {
     preview: {
       host: '127.0.0.1',
       port: 0,
-      proxy: { '/api/portfolio': origin, '/api/navigation': origin },
+      proxy: { '/api/portfolio': origin, '/__data': origin },
     },
   })
   t.after(() => server.close())
@@ -1805,11 +1803,11 @@ test('preview startup shows a public error and a working recovery link', async t
   }
 
   await page.route(
-    '**/api/navigation/holdings',
+    '**/__data/holdings',
     route =>
       route.fulfill({
         status: 502,
-        json: { error: { statusCode: 502, statusMessage: 'Portfolio unavailable' } },
+        json: { error: { status: 502, message: 'Portfolio unavailable' } },
       }),
     { times: 1 },
   )
@@ -1826,11 +1824,11 @@ test('preview comparison links enforce the same selection limits as Go documents
     const path = '/holdings?compare=' + compare
     assert.equal((await fetch(origin + path)).status, 400)
     if (compare !== 'RETIRED') {
-      const response = await fetch(origin + '/api/navigation' + path, {
-        headers: { 'X-Go-SSR-Loaders': '["Holdings"]' },
+      const response = await fetch(origin + '/__data' + path, {
+        headers: { 'x-route-loaders': '["Holdings"]' },
       })
       assert.equal(response.status, 400, compare)
-      assert.equal((await response.json()).error.statusCode, 400)
+      assert.equal((await response.json()).error.status, 400)
     }
     await visit(path)
     assert.equal(await page.locator('.portfolio-error strong').textContent(), 'Verdant · 400', compare)

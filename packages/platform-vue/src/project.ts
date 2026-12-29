@@ -13,21 +13,20 @@ export type Template = {
   contents: string | (() => string | Promise<string>)
 }
 
-export type ProjectContext = {
-  addTemplate(template: Template): string
-  addTypeTemplate(template: Template): string
-}
+export type ProjectContext = { addTypeTemplate(template: Template): string }
+
+export type TemplateContext = ProjectContext & { addTemplate(template: Template): string }
 
 export type Project = {
   root: URL
   importPath?: string
   runtimeModule?: string
-  modules?: string[]
+  sharedSources?: string[]
   components?: Record<string, string>
   importMode?: RouteImportMode
   vite?: Omit<Parameters<typeof vueGo>[0], 'root' | 'resources' | 'integrations' | 'importMode'>
   integrations?: readonly CompilerIntegration[]
-  extensions?: readonly ModuleRegistration[]
+  modules?: readonly ModuleRegistration[]
   watch?: string[]
   setup?(ctx: ProjectContext): void | Promise<void>
 }
@@ -49,7 +48,7 @@ export const resolveProject = async (project: Project) => {
     throw new Error('The project root must be a file URL ending in /')
   }
 
-  const modules = orderModules(project.extensions ?? [])
+  const modules = orderModules(project.modules ?? [])
   const resources = moduleResources(project.root, project.integrations)
   const registrations = new Map<string, TemplateRegistration>()
   const register = ({ filename, contents }: Template, declaration: boolean, owner: string) => {
@@ -69,11 +68,11 @@ export const resolveProject = async (project: Project) => {
     return output
   }
 
-  const context = (owner: string): ProjectContext => ({
+  const context = (owner: string): TemplateContext => ({
     addTemplate: template => register(template, false, owner),
     addTypeTemplate: template => register(template, true, owner),
   })
-  await project.setup?.(context('project'))
+  await project.setup?.({ addTypeTemplate: context('project').addTypeTemplate })
   for (const module of modules) await module.setup(resources.context(module.name, context(module.name)))
 
   const templates = new Map<string, string>()

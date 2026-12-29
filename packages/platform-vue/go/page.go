@@ -34,12 +34,13 @@ type Page struct {
 	shell  *shell
 	access *accessLog
 
-	navigation   bool
-	errorPage    ErrorRenderer
-	setupPlugins func() (Services, []hydrationValue, error)
-	pluginState  []hydrationValue
-	loaders      []router.LoaderState
-	appContext   context.Context
+	navigation      bool
+	errorPage       ErrorRenderer
+	onBoundaryError func(context.Context, error)
+	setupPlugins    func() (Services, []hydrationValue, error)
+	pluginState     []hydrationValue
+	loaders         []router.LoaderState
+	appContext      context.Context
 }
 
 func (p *Page) ClientOnly() {
@@ -85,7 +86,7 @@ func (p *Page) WriteError(err error) {
 		p.w.WriteHeader(http.StatusNotFound)
 	} else {
 		public := apperror.Public(err)
-		http.Error(p.w, public.StatusMessage, public.StatusCode)
+		http.Error(p.w, public.Message, public.Status)
 	}
 }
 
@@ -132,7 +133,10 @@ func (p *Page) navigate(client *data.Client, redirect func(string)) bool {
 		}
 	}
 
-	ctx = p.Out.SetRequest(ctx, client)
+	if p.onBoundaryError != nil {
+		ctx = ssr.WithBoundaryReporter(ctx, p.onBoundaryError)
+	}
+	ctx = p.Out.SetRequest(ssr.WithAssetURLs(ctx, p.shell.assetURLs), client)
 	p.appContext = ctx
 	decision, err := p.Out.Route.Navigate(ctx, p.r.URL.RawQuery)
 	if p.requestEnded() {
@@ -157,6 +161,18 @@ func (p *Page) navigate(client *data.Client, redirect func(string)) bool {
 func (p *Page) runLoaders(selected []string) ([]colada.Snapshot, bool) {
 	states, queries, err := p.Out.Route.RunLoaders(p.appContext, p.r.URL.RawQuery, selected)
 	if p.requestEnded() {
+		return nil, false
+	}
+	var result *router.Reroute
+	if errors.As(err, &result) {
+		if selected != nil {
+			p.writeNavigation(navigationResponse{Redirect: result.Path, Cancelled: result.Cancelled})
+		} else if result.Cancelled {
+			p.fail(ErrBlocked)
+		} else {
+			p.w.Header().Set("Location", result.Path)
+			p.w.WriteHeader(http.StatusFound)
+		}
 		return nil, false
 	}
 	if errors.Is(err, router.ErrLoaderSelection) {

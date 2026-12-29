@@ -90,7 +90,7 @@ type hydrationValue struct {
 	collect func() (any, error)
 }
 
-type pluginPlan [][]Plugin
+type pluginPlan []Plugin
 
 func pluginFileName(file string) string {
 	name := path.Base(file)
@@ -102,33 +102,7 @@ func pluginFileName(file string) string {
 	return name
 }
 
-func numberPrefix(file string) string {
-	base := path.Base(file)
-	end := 0
-	for end < len(base) && '0' <= base[end] && base[end] <= '9' {
-		end++
-	}
-	if end == 0 {
-		return ""
-	}
-
-	return strings.TrimLeft(base[:end-1], "0") + base[end-1:end]
-}
-
 func comparePluginFiles(a, b Plugin) int {
-	first, second := numberPrefix(a.Filename), numberPrefix(b.Filename)
-	if first != second {
-		switch {
-		case first == "":
-			return 1
-		case second == "":
-			return -1
-		case len(first) != len(second):
-			return cmp.Compare(len(first), len(second))
-		default:
-			return cmp.Compare(first, second)
-		}
-	}
 	if order := cmp.Compare(pluginFileName(a.Filename), pluginFileName(b.Filename)); order != 0 {
 		return order
 	}
@@ -165,39 +139,27 @@ func planPlugins(plugins []Plugin) (pluginPlan, error) {
 		}
 	}
 
-	var plan pluginPlan
-	complete := make(map[string]bool, len(pending))
+	plan := slices.Clone(pending)
+	complete := make(map[string]bool)
 	for len(pending) > 0 {
-		var batch []Plugin
-		for _, plugin := range pending {
-			blocked := slices.ContainsFunc(plugin.DependsOn, func(name string) bool { return !complete[name] })
-			if blocked {
-				continue
-			}
-			if !plugin.Parallel && len(batch) > 0 {
-				break
-			}
-
-			batch = append(batch, plugin)
-			if !plugin.Parallel {
-				break
-			}
-		}
-		if len(batch) == 0 {
-			names := make([]string, 0, len(pending))
-			for _, plugin := range pending {
-				names = append(names, plugin.Name)
+		index := readyPlugin(pending, complete)
+		if index < 0 {
+			var names []string
+			for _, p := range pending {
+				names = append(names, p.Name)
 			}
 			return nil, fmt.Errorf("plugin dependency cycle blocks %s", strings.Join(names, ", "))
 		}
-
-		plan = append(plan, batch)
-		for _, plugin := range batch {
-			complete[plugin.Name] = true
-		}
-		pending = slices.DeleteFunc(pending, func(plugin Plugin) bool { return complete[plugin.Name] })
+		complete[pending[index].Name] = true
+		pending = slices.Delete(pending, index, index+1)
 	}
 	return plan, nil
+}
+
+func readyPlugin(pending []Plugin, complete map[string]bool) int {
+	return slices.IndexFunc(pending, func(plugin Plugin) bool {
+		return !slices.ContainsFunc(plugin.DependsOn, func(name string) bool { return !complete[name] })
+	})
 }
 
 type pluginResult struct {
@@ -211,34 +173,67 @@ func (plan pluginPlan) run(ctx context.Context, cancel context.CancelCauseFunc, 
 	providers := make(map[string]string)
 	var state []hydrationValue
 	owners := make(map[string]string)
-	for _, batch := range plan {
-		if err := ctx.Err(); err != nil {
+	type completion struct {
+		name   string
+		result pluginResult
+	}
+	pending := slices.Clone(plan)
+	complete := make(map[string]bool)
+	done := make(chan completion, len(plan))
+	var group sync.WaitGroup
+	defer group.Wait()
+	running := 0
+	var sequential string
+	for len(pending) > 0 || running > 0 {
+		if err := context.Cause(ctx); err != nil {
 			return nil, nil, err
 		}
-
-		results, err := runPluginBatch(ctx, cancel, batch, maps.Clone(services), pinia)
-		if err != nil {
+		index := readyPlugin(pending, complete)
+		if sequential == "" && index >= 0 {
+			plugin := pending[index]
+			pending = slices.Delete(pending, index, index+1)
+			if !plugin.Parallel {
+				sequential = plugin.Name
+			}
+			scope := &PluginContext{Context: ctx, services: maps.Clone(services), pinia: pinia}
+			running++
+			group.Go(func() {
+				result, err := setupPlugin(plugin, scope)
+				if err != nil {
+					cancel(err)
+				}
+				done <- completion{plugin.Name, result}
+			})
+			continue
+		}
+		item := <-done
+		running--
+		if err := context.Cause(ctx); err != nil {
 			return nil, nil, err
 		}
-
-		for index, result := range results {
-			name := batch[index].Name
-			for key, value := range result.services {
-				if previous, exists := providers[key]; exists {
-					return nil, nil, fmt.Errorf("duplicate plugin service %q from %s and %s", key, previous, name)
-				}
-				services[key], providers[key] = value, name
+		name, result := item.name, item.result
+		if name == sequential {
+			sequential = ""
+		}
+		complete[name] = true
+		for key, value := range result.services {
+			if previous, exists := providers[key]; exists {
+				err := fmt.Errorf("duplicate plugin service %q from %s and %s", key, previous, name)
+				cancel(err)
+				return nil, nil, err
 			}
-			for _, value := range result.state {
-				if previous, exists := owners[value.key]; exists {
-					return nil, nil, fmt.Errorf("duplicate hydration key %q from %s and %s", value.key, previous, name)
-				}
-				value.plugin, owners[value.key] = name, name
-				state = append(state, value)
+			services[key], providers[key] = value, name
+		}
+		for _, value := range result.state {
+			if previous, exists := owners[value.key]; exists {
+				err := fmt.Errorf("duplicate hydration key %q from %s and %s", value.key, previous, name)
+				cancel(err)
+				return nil, nil, err
 			}
+			value.plugin, owners[value.key] = name, name
+			state = append(state, value)
 		}
 	}
-
 	return services, state, nil
 }
 
@@ -258,31 +253,6 @@ func setupPlugin(plugin Plugin, ctx *PluginContext) (result pluginResult, err er
 	}()
 	provided, err := plugin.Setup(ctx)
 	return pluginResult{provided, ctx.state}, err
-}
-
-func runPluginBatch(ctx context.Context, cancel context.CancelCauseFunc, batch []Plugin, services Services, pinia *pluginPinia) ([]pluginResult, error) {
-	if len(batch) == 1 {
-		result, err := setupPlugin(batch[0], &PluginContext{Context: ctx, services: services, pinia: pinia})
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return []pluginResult{result}, err
-	}
-
-	results := make([]pluginResult, len(batch))
-	var group sync.WaitGroup
-	for index, plugin := range batch {
-		group.Go(func() {
-			result, err := setupPlugin(plugin, &PluginContext{Context: ctx, services: services, pinia: pinia})
-			if err != nil {
-				cancel(err)
-				return
-			}
-			results[index] = result
-		})
-	}
-	group.Wait()
-	return results, context.Cause(ctx)
 }
 
 func collectPluginState(ctx context.Context, values []hydrationValue) (map[string]json.RawMessage, error) {

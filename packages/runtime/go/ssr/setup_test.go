@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"testing/synctest"
 
 	"github.com/madeofsun/go-ssr/go-forks/colada"
 	router "github.com/madeofsun/go-ssr/go-forks/vue-router"
@@ -151,6 +152,25 @@ func TestErrorBoundaryIsolatesOutputsAndSiblingKeys(t *testing.T) {
 	}
 }
 
+func TestBoundaryReportsOriginalCauseOnceAndPublishesOnlyPublicMessages(t *testing.T) {
+	private := errors.New("private upstream error")
+	failed := apperror.WithDetails(403, "Forbidden", "Edit denied", apperror.WithDetails(403, "", "Read only", private))
+	var reports []error
+	ctx := WithBoundaryReporter(t.Context(), func(_ context.Context, err error) { reports = append(reports, err) })
+	var out Buffer
+	out.SetRequest(ctx, nil)
+
+	out.ErrorBoundary(func(*Buffer, string) { out.Fail(failed) }, func(_ *Buffer, _ string, slot *BoundarySlot) {
+		if slot.Error.Message != "Edit denied: Read only" || slot.Error.Cause != nil {
+			t.Fatal(slot.Error)
+		}
+	})
+
+	if out.Err() != nil || len(reports) != 1 || !errors.Is(reports[0], private) {
+		t.Fatal(out.Err(), reports)
+	}
+}
+
 func TestErrorBoundaryPropagatesFallbackFailure(t *testing.T) {
 	var out Buffer
 	out.SetRequest(t.Context(), nil)
@@ -217,4 +237,29 @@ func TestQueryCacheAcrossSetupBoundary(t *testing.T) {
 	if out.Err() != nil || router.AppFrom(ctx).Queries != out.QueryCache() || len(items) != 1 || items[0].Data != "ready" {
 		t.Fatal(out.Err(), items)
 	}
+}
+
+func TestPrefetchQueriesStartTogetherAfterSetup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var out Buffer
+		out.SetRequest(t.Context(), nil)
+		var pending QueryBatch
+		first, second := make(chan struct{}), make(chan struct{})
+		read := func(key string, start, peer chan struct{}) *colada.State[string] {
+			return PrefetchQuery(&out, &pending, colada.Options[string]{Key: []string{key}, Query: func(context.Context, *data.Client) (string, error) {
+				close(start)
+				<-peer
+				return key, nil
+			}})
+		}
+		left := read("left", first, second)
+		right := read("right", second, first)
+		if left.Status != "pending" || right.Status != "pending" {
+			t.Fatal("expected cold setup")
+		}
+		pending.Resolve(&out)
+		if out.Err() != nil || left.Data != "left" || right.Data != "right" {
+			t.Fatalf("states after render: %v %v %v", left, right, out.Err())
+		}
+	})
 }

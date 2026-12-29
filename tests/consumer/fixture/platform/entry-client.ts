@@ -8,7 +8,7 @@ const app = defineApp({
   root: App,
   errorPage,
   routes,
-  navigationEndpoint: '/navigation',
+  navigationEndpoint: '/__data',
   plugins,
   middleware: {
     ...middleware,

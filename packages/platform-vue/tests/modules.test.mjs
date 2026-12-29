@@ -53,7 +53,7 @@ test('build modules receive options and register resources in dependency order',
     },
   })
 
-  const project = defineProject({ root, extensions: [auth({ title: 'Sign in' }), ui(), session()] })
+  const project = defineProject({ root, modules: [auth({ title: 'Sign in' }), ui(), session()] })
   const resolved = await resolveProject(project)
 
   assert.deepEqual(initialized, ['session', 'ui', 'Sign in'])
@@ -116,9 +116,9 @@ test('build modules reject missing dependencies, cycles, and repeated names befo
   const one = defineModule({ name: 'one', dependsOn: ['two'], setup })
   const two = defineModule({ name: 'two', optionalDependencies: ['one'], setup })
 
-  await assert.rejects(resolveProject({ root, extensions: [one()] }), /one requires missing module two/)
-  await assert.rejects(resolveProject({ root, extensions: [one(), two()] }), /dependency cycle: one -> two -> one/)
-  await assert.rejects(resolveProject({ root, extensions: [two(), two()] }), /Duplicate build module two/)
+  await assert.rejects(resolveProject({ root, modules: [one()] }), /one requires missing module two/)
+  await assert.rejects(resolveProject({ root, modules: [one(), two()] }), /dependency cycle: one -> two -> one/)
+  await assert.rejects(resolveProject({ root, modules: [two(), two()] }), /Duplicate build module two/)
 })
 
 test('conflicting resources identify both module sources', async t => {
@@ -132,7 +132,7 @@ test('conflicting resources identify both module sources', async t => {
     })()
 
   await assert.rejects(
-    resolveProject({ root, extensions: [login('account'), login('admin')] }),
+    resolveProject({ root, modules: [login('account'), login('admin')] }),
     /Conflicting pages resource login\.go\.vue: account\/login\.go\.vue \(account\) and admin\/login\.go\.vue \(admin\)/,
   )
 })
@@ -161,12 +161,12 @@ test('a Vite client build uses module plugins, config, and styles', async t => {
   })
   const project = await resolveProject({
     root,
-    extensions: [theme()],
+    modules: [theme()],
     vite: { clientEntry: '/entry.ts', precompress: false },
   })
   await build({ ...projectVite(project), logLevel: 'silent', configFile: false })
 
-  const assets = new URL('dist/client/assets/', root)
+  const assets = new URL('dist/client/__static/', root)
   const files = await readdir(assets)
   const css = await readFile(
     new URL(
@@ -202,7 +202,7 @@ test('module pages, middleware and layouts share application discovery and confl
   )
   await writeFile(
     new URL('src/App.go.vue', root),
-    `<script setup lang="ts">import { RouterView } from 'vue-router'</script><template><RouterView /></template>`,
+    `<script setup lang="ts">import { Layout, Page } from '@go-ssr/platform-vue'</script><template><Layout><Page /></Layout></template>`,
   )
   const account = defineModule({
     name: 'account',
@@ -212,7 +212,7 @@ test('module pages, middleware and layouts share application discovery and confl
       ctx.addMiddleware({ filename: 'access.global.go.ts', source: 'account/access.go.ts' })
     },
   })
-  const project = defineProject({ root, extensions: [account()], importPath: 'example.com/demo/.go-ssr/go' })
+  const project = defineProject({ root, modules: [account()], importPath: 'example.com/demo/.go-ssr/go' })
   await generate(project)
   const router = await readFile(new URL('.go-ssr/go/router.go', root), 'utf8')
   assert.match(router, /Name: "login"/)
@@ -229,7 +229,7 @@ test('module pages resolve siblings and named middleware from their real source 
   for (const dir of ['src/pages', 'account']) await mkdir(new URL(dir, root), { recursive: true })
   await writeFile(
     new URL('src/App.go.vue', root),
-    `<script setup lang="ts">import { RouterView } from 'vue-router'</script><template><RouterView /></template>`,
+    `<script setup lang="ts">import { Layout, Page } from '@go-ssr/platform-vue'</script><template><Layout><Page /></Layout></template>`,
   )
   await writeFile(new URL('src/pages/Label.go.vue', root), '<template><p>Wrong label</p></template>')
   await writeFile(new URL('account/Label.go.vue', root), '<template><p>Account label</p></template>')
@@ -253,7 +253,7 @@ test('module pages resolve siblings and named middleware from their real source 
     },
   })
 
-  await generate({ root, extensions: [account()], importPath: 'example.com/demo/.go-ssr/go' })
+  await generate({ root, modules: [account()], importPath: 'example.com/demo/.go-ssr/go' })
 
   const output = new URL('.go-ssr/go/', root)
   const files = await readdir(output, { recursive: true })
@@ -308,8 +308,8 @@ test('named and global middleware resolve stores from the source directory in Go
 
   const project = await generate({
     root,
-    extensions: [account()],
-    modules: ['src/stores/account.go.ts'],
+    modules: [account()],
+    sharedSources: ['src/stores/account.go.ts'],
     importPath: 'example.com/demo/.go-ssr/go',
     vite: { clientEntry: '/entry-client.ts', precompress: false },
   })
@@ -390,7 +390,7 @@ export default definePlugin({ setup() { return { provide: { label: "${label}" } 
   })
 
   for (const label of ['First', 'Second']) {
-    const project = { root, extensions: [feature({ label })], importPath: 'example.com/demo/.go-ssr/go' }
+    const project = { root, modules: [feature({ label })], importPath: 'example.com/demo/.go-ssr/go' }
     if (label === 'First') await generate(project, { typesOnly: true })
     await generate(project)
 

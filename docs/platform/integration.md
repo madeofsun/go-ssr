@@ -87,7 +87,7 @@ development, use a `go.work` file or a `replace` directive pointing to this chec
 ## Generate Go
 
 Create `platform/generate.mjs` in your app. List shared TypeScript modules in
-`modules`. Omit it if you have none. The generator discovers file-based pages
+`sharedSources`. Omit it if you have none. The generator discovers file-based pages
 and middleware, then follows static component imports from `src/App.go.vue`
 and every page, including imports inside child components.
 
@@ -96,7 +96,7 @@ import { generate } from '@go-ssr/platform-vue/generate'
 
 await generate({
   root: new URL('../', import.meta.url),
-  modules: ['src/core/books.go.ts'],
+  sharedSources: ['src/core/books.go.ts'],
 })
 ```
 
@@ -122,19 +122,18 @@ its own module path. It also works with `compile` and `compileFiles`.
 
 ## Generate source and types
 
-Export your project configuration from `go-ssr.config.ts`. Use `setup()`
+Export your project configuration from `go-ssr.config.ts`. Use a module’s `setup()`
 to register generated source or TypeScript declarations. A template can
 return its contents from an async function. List the files and directories
 that those functions read in `watch` to regenerate on edits during development.
 
 ```ts
 import { readFile } from 'node:fs/promises'
-import { defineProject } from '@go-ssr/platform-vue/project'
+import { defineModule, defineProject } from '@go-ssr/platform-vue/project'
 
-export default defineProject({
-  root: new URL('./', import.meta.url),
-  watch: ['site-title.txt'],
-  setup(ctx) {
+const site = defineModule({
+  name: 'site',
+  setup(_, ctx) {
     ctx.addTemplate({
       filename: 'site.go.ts',
       contents: async () => {
@@ -147,6 +146,12 @@ export default defineProject({
       contents: 'interface SitePageMeta { section: string }',
     })
   },
+})
+
+export default defineProject({
+  root: new URL('./', import.meta.url),
+  watch: ['site-title.txt'],
+  modules: [site()],
 })
 ```
 
@@ -201,7 +206,7 @@ for the `$clientOnly` declaration. See the [dashboard TypeScript config](../../s
 ## Install a build module
 
 Call the function returned by `defineModule()` to configure a module. Add the
-result to `extensions` in `go-ssr.config.ts`. A module receives its typed
+result to `modules` in `go-ssr.config.ts`. A module receives its typed
 options in `setup()`. When the module declares `defaults`, callers can
 supply any subset of the options to override them.
 
@@ -219,13 +224,13 @@ const account = defineModule({
 
 export default defineProject({
   root: new URL('./', import.meta.url),
-  extensions: [account({ stylesheet: false })],
+  modules: [account({ stylesheet: false })],
 })
 ```
 
 Use `dependsOn` for required module names and `optionalDependencies` for
 module names that must run first when present. Declare every enabled module
-in `extensions`. Each module's setup completes before its dependents run.
+in `modules`. Each module's setup completes before its dependents run.
 
 Fields passed to `addPage()`, `addLayout()`, `addMiddleware()`, and
 `addPlugin()` are the logical `filename` under the corresponding app
@@ -271,8 +276,8 @@ if err != nil {
 	return err
 }
 
-mux.Handle("/assets/", handlers.Assets)
-mux.Handle("/navigation/", requireSession(http.StripPrefix("/navigation", handlers.Navigation)))
+handlers.Assets.Mount(mux)
+mux.Handle("/__data/", requireSession(http.StripPrefix("/__data", handlers.Navigation)))
 mux.Handle("/", requireSession(handlers.Document))
 ```
 
@@ -286,7 +291,7 @@ Set `Prepare` for route-specific authorization, input checks, or request-local
 state before route middleware. Set `DataClient` to pass your upstream client
 to route middleware and async setup.
 
-With the mounts above, `GET /navigation/books?sort=title` targets
+With the mounts above, `GET /__data/books?sort=title` targets
 `/books?sort=title`. Set `NavigationData` to return public data under the
 JSON `data` key. A successful response without data is `{}`. A redirect
 from route middleware returns `{"redirect":"/target"}` with HTTP 200.
@@ -302,9 +307,11 @@ assets and `handlers.Assets` is nil.
 Run `vite build` with the `vueGo` preset before building your Go binary.
 The preset writes `dist/client/index.html`, the browser assets and the required
 `dist/client/asset-index.json`. Embed the entire `dist/client` directory as in
-[main.go](../../tests/consumer/testdata/main.go). For static files, put
-`icon.svg` in `public/assets/` and reference it as `/assets/icon.svg`.
-The embedded server serves static files under `/assets/` only.
+[main.go](../../tests/consumer/testdata/main.go). Use `//go:embed all:dist/client` to include underscore-prefixed directories.
+`handlers.Mount(mux)` registers the document catch-all, navigation data,
+`/__static/` for the Vite build and exact routes for standalone public files.
+For example, `public/robots.txt` becomes `/robots.txt`. Import application
+assets through Vite. The build rejects `public/assets/`.
 
 The [asset plugin](../../packages/platform-vue/src/assets.ts) creates Brotli and
 gzip variants for compressible files when they are smaller. Set
@@ -318,7 +325,7 @@ serves the requested representation directly from the embedded filesystem.
 - Vite bundle files with a fingerprint in the filename get
   `Cache-Control: public, max-age=31536000, immutable`. Changing the content
   produces a new URL.
-- Stable URLs such as `/assets/NOTICES.txt` use `no-cache` so clients revalidate
+- Stable URLs such as `/__static/NOTICES.txt` use `no-cache` so clients revalidate
   with an ETag. Unchanged representations can return HTTP 304.
 - This policy applies to embedded assets only. SSR HTML, API responses and the
   Vite and Node reference servers keep their existing behavior.
@@ -331,7 +338,7 @@ retain the upstream notices for [Pinia Colada](../../go-forks/colada/LICENSE), [
 
 The Vite preset emits `assets/NOTICES.txt` for each production client and
 reference server build. The production HTML links to the browser notices at
-`/assets/NOTICES.txt`. Keep these files with the corresponding bundles.
+`/__static/NOTICES.txt`. Keep these files with the corresponding bundles.
 Vite inventories bundled npm packages. Use the [dashboard config](../../samples/dashboard/vite.config.ts)
 as an example of adding notices for assets and separately licensed code.
 Review any linked packages and dependencies that ship their own additional notices.
@@ -356,7 +363,7 @@ with `addPlugin({ filename, source })`. Each filename selects one form.
 
 - `name.go.ts` defines a shared plugin. Use a named `definePlugin` import
   from `@go-ssr/platform-vue` and a default export. Setup can publish
-  JSON literals, read `ctx.services.name`, register an after-render
+  JSON literals, read `ctx.injections.name`, register an after-render
   collector and return a `provide` object.
 - `name.ts` and `name.go` form a pair. Export a `platform.Plugin` variable
   called `PluginName` in the Go package. For example, `02-session.go`

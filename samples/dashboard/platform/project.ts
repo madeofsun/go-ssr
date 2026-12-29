@@ -3,8 +3,8 @@ import { vuetifyModule } from './vuetify-integration.ts'
 
 export const project = defineProject({
   root: new URL('../', import.meta.url),
-  modules: ['src/stores/portfolio.go.ts', 'src/core/portfolio.go.ts'],
-  extensions: [vuetifyModule()],
+  sharedSources: ['src/stores/portfolio.go.ts', 'src/core/portfolio.go.ts'],
+  modules: [vuetifyModule()],
   vite: {
     tags: ['dashboard', 'portfolio'],
     notices: {

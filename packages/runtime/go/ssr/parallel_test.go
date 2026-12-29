@@ -145,7 +145,7 @@ func TestErrorBoundaryDiscardsQueryStateBesideSuccessfulSibling(t *testing.T) {
 				})
 			},
 			func(child *Buffer, _ string, props *BoundarySlot) {
-				child.SlotText(props.Error.StatusMessage)
+				child.SlotText(props.Error.Message)
 			},
 		)
 	})

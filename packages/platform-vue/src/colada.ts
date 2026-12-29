@@ -1,4 +1,18 @@
-import { computed, createSSRApp, getCurrentInstance, nextTick, onMounted, toValue, type App } from 'vue'
+import { getCurrentContext, type UseDataLoader, type UseDataLoaderResult } from 'vue-router/experimental'
+import { nativeLoaders } from './navigation.js'
+import { scopeQuery } from '@go-ssr/runtime/async'
+import {
+  computed,
+  createSSRApp,
+  getCurrentInstance,
+  inject,
+  nextTick,
+  onMounted,
+  shallowRef,
+  ssrContextKey,
+  toValue,
+  type App,
+} from 'vue'
 import {
   hydrateQueryCache,
   PiniaColada,
@@ -14,6 +28,30 @@ import { captureLoaderResults } from './router-view.js'
 import type { QueryAdapter, QuerySnapshot } from './index.js'
 
 type Batch = WeakSet<object>
+
+type LoaderRefs = Pick<UseDataLoaderResult<unknown, unknown>, 'data' | 'error' | 'isLoading'>
+
+// Navigation still waits for browser-only loaders. Each hydrating component
+// must see the empty SSR refs until Vue has adopted its own DOM subtree.
+export const useLoaderResult = (loader: UseDataLoader): LoaderRefs => {
+  if (loader._?.options.server !== false) return loader()
+  if (inject(ssrContextKey, null)) {
+    return { data: shallowRef(), error: shallowRef(null), isLoading: shallowRef(false) }
+  }
+
+  const live = loader()
+  if (!getCurrentInstance()?.vnode.el) return live
+
+  const mounted = shallowRef(false)
+  onMounted(() => {
+    mounted.value = true
+  })
+  return {
+    data: computed(() => (mounted.value ? live.data.value : undefined)),
+    error: computed(() => (mounted.value ? live.error.value : null)),
+    isLoading: computed(() => mounted.value && live.isLoading.value),
+  }
+}
 
 // Memory history runs guards before root props are available. Create the
 // cache in an injection context now, and reuse that Pinia for rendering.
@@ -54,12 +92,23 @@ export const colada: QueryAdapter = (pinia, seed) => {
     for (const entry of cache.getEntries()) hydrated.add(entry)
   }
 
-  if (!server) {
-    const ensure = cache.ensure
-    cache.ensure = (options, previous) => {
-      retain(rendering)
-      return ensure(options, previous)
-    }
+  let owner: object | undefined
+  const ensure = cache.ensure
+  cache.ensure = (options, previous) => {
+    if (!server) retain(rendering)
+    if (!owner || !options.query) return ensure(options, previous)
+    const query = options.query
+    const app = owner
+    return ensure(
+      {
+        ...options,
+        query(context) {
+          scopeQuery(context.signal, app)
+          return query(context)
+        },
+      },
+      previous,
+    )
   }
 
   const reuse = (entry: object, force: boolean) => {
@@ -80,8 +129,26 @@ export const colada: QueryAdapter = (pinia, seed) => {
   }
 
   const { fetch, refresh } = cache
+  // The Router plugin reads the pending response during beforeResolve.
+  // Publish to active query observers only once navigation has committed.
+  let pending: Map<string, QuerySnapshot> | undefined
+  const staged = <TData, TError, TInitial extends TData | undefined>(entry: UseQueryEntry<TData, TError, TInitial>) => {
+    if (!pending) return
+    const [active, router, to] = getCurrentContext()
+    if (!active || !router || !to) return
+    const native = to.matched.some(record => nativeLoaders(record).some(loader => loader._.getEntry(router) === active))
+    if (!native) return
+    const snapshot = pending.get(toCacheKey(entry.key))
+    // The dependency tracker can keep a route active across query changes.
+    // In that case the router must reuse the accepted cache entry.
+    if (!snapshot) return entry.state.value.status !== 'pending' ? settled(entry) : undefined
+    if (snapshot.error) return Promise.reject(new Error('Query failed'))
+    return Promise.resolve({ status: 'success' as const, data: snapshot.data as TData, error: null })
+  }
   const serverReads = new WeakSet()
   cache.refresh = (entry, options) => {
+    const result = staged(entry)
+    if (result) return result
     if (reuse(entry, false)) return settled(entry)
     if (server) {
       const pending = entry.pending
@@ -92,12 +159,28 @@ export const colada: QueryAdapter = (pinia, seed) => {
     return refresh(entry, options)
   }
   cache.fetch = (entry, options) => {
+    const result = staged(entry)
+    if (result) return result
     if (reuse(entry, true)) return settled(entry)
     if (server) serverReads.add(entry)
     return fetch(entry, options)
   }
 
   return {
+    scope(app) {
+      owner = app
+    },
+    stage(snapshots, signal) {
+      const staged = new Map(snapshots.map(item => [toCacheKey(item.key), item]))
+      pending = staged
+      signal.addEventListener(
+        'abort',
+        () => {
+          if (pending === staged) pending = undefined
+        },
+        { once: true },
+      )
+    },
     storeIds: [cache.$id, useMutationCache.$id],
     finishInitialNavigation() {
       firstNavigation = false

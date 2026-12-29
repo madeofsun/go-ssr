@@ -13,7 +13,7 @@ import (
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 )
 
-//go:embed dist/client
+//go:embed all:dist/client
 var files embed.FS
 
 func main() {
@@ -44,8 +44,8 @@ func main() {
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "ok")
 	})
-	mux.Handle("/assets/", handlers.Assets)
-	mux.Handle("/navigation/", requireSession(http.StripPrefix("/navigation", handlers.Navigation)))
+	handlers.Assets.Mount(mux)
+	mux.Handle("/__data/", requireSession(http.StripPrefix("/__data", handlers.Navigation)))
 	mux.Handle("/", requireSession(handlers.Document))
 
 	log.Fatal(platform.Serve("127.0.0.1:0", mux))

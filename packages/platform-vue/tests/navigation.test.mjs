@@ -25,7 +25,7 @@ const result = (names, data) =>
 
 const call = (path, options) => ({
   path,
-  names: JSON.parse(options.headers['X-Go-SSR-Loaders']),
+  names: JSON.parse(options.headers['x-route-loaders']),
   signal: options.signal,
 })
 
@@ -52,7 +52,7 @@ test('loader selection reuses hydration, narrows route changes and replaces dyna
   })
   const router = routerWithProducts()
   const publications = []
-  const api = navigationLoaders(
+  navigationLoaders(
     router,
     '/navigation',
     [
@@ -70,12 +70,10 @@ test('loader selection reuses hydration, narrows route changes and replaces dyna
   await router.push('/shop/a/product/1?currency=dynamic&coupon=one')
   await router.push('/shop/b/product/2?currency=USD&coupon=one')
   await router.push('/shop/b/product/2?currency=USD&coupon=two')
-  await api.refresh('shop')
-  await api.refresh()
 
   assert.deepEqual(
     calls.map(c => c.names),
-    [['product'], ['product'], ['shop', 'product'], ['shop'], ['shop', 'product']],
+    [['product'], ['product'], ['shop', 'product']],
   )
   assert.deepEqual(
     calls.map(c => c.path),
@@ -83,11 +81,9 @@ test('loader selection reuses hydration, narrows route changes and replaces dyna
       '/navigation/shop/a/product/1?currency=dynamic&tab=images',
       '/navigation/shop/a/product/1?currency=dynamic&coupon=one',
       '/navigation/shop/b/product/2?currency=USD&coupon=one',
-      '/navigation/shop/b/product/2?currency=USD&coupon=two',
-      '/navigation/shop/b/product/2?currency=USD&coupon=two',
     ],
   )
-  assert.equal(publications.length, 5)
+  assert.equal(publications.length, 3)
 })
 
 test('route imports and reads overlap while only successful navigation publishes', async t => {
@@ -174,7 +170,7 @@ for (const intent of ['middleware', 'leave', 'duplicate', 'replace', 'back']) {
         return decision.promise
       }
       if (intent === 'back') await router.push('/new')
-      const api = navigationLoaders(
+      navigationLoaders(
         router,
         '/navigation',
         [seed('home', {})],
@@ -209,8 +205,6 @@ for (const intent of ['middleware', 'leave', 'duplicate', 'replace', 'back']) {
       else pending.resolve(result(['slow'], 'stale value'))
 
       assert.equal(isNavigationFailure(await old, NavigationFailureType.cancelled), true)
-      // The cancelled attempt must not unlock refresh during the next guard.
-      if (intent !== 'duplicate') await api.refresh()
 
       const blocked = outcome === 'error'
       decision.resolve(blocked ? false : undefined)
@@ -220,92 +214,9 @@ for (const intent of ['middleware', 'leave', 'duplicate', 'replace', 'back']) {
       assert.deepEqual(errors, [])
       assert.deepEqual(publications, [])
       assert.equal(refreshes, 0)
-      if (blocked || intent === 'duplicate') {
-        await api.refresh()
-        assert.equal(refreshes, 1)
-      }
     })
   }
 }
-
-for (const destination of ['/', '/blocked']) {
-  test(`refresh recovers after a queued guard is superseded by ${destination}`, async t => {
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: '/', name: 'home', component, meta: { loader } },
-        { path: '/slow', name: 'slow', component, meta: { loader } },
-        { path: '/blocked', component },
-      ],
-    })
-    const requests = []
-    t.mock.method(globalThis, 'fetch', async (path, options) => {
-      requests.push(path)
-      return result(call(path, options).names, 'refreshed')
-    })
-    const api = navigationLoaders(router, '/navigation', [seed('home', {})], () => {})
-    await router.push('/')
-    const decision = Promise.withResolvers()
-
-    const old = router.push('/slow')
-    // Supersede after the router checks cancellation but before beforeEach runs.
-    await Promise.resolve()
-    router.currentRoute.value.matched[0].leaveGuards.add(() => decision.promise)
-    const newer = router.push(destination)
-    assert.equal(isNavigationFailure(await old, NavigationFailureType.cancelled), true)
-    if (destination === '/blocked') {
-      await api.refresh()
-      assert.ok(!requests.includes('/navigation/'))
-      decision.resolve(false)
-    }
-
-    await newer
-    await api.refresh()
-    assert.equal(requests.at(-1), '/navigation/')
-  })
-}
-
-test('a cancelled push cannot unlock refresh during Back to the same destination', async t => {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/', name: 'home', component, meta: { loader } },
-      { path: '/slow', name: 'slow', component, meta: { loader } },
-    ],
-  })
-  await router.push('/slow')
-  const started = Promise.withResolvers()
-  const pending = Promise.withResolvers()
-  const entered = Promise.withResolvers()
-  const decision = Promise.withResolvers()
-  const fetch = t.mock.method(globalThis, 'fetch', async path => {
-    if (path === '/navigation/') return result(['home'], 'refreshed')
-    started.resolve()
-    return pending.promise
-  })
-  const api = navigationLoaders(router, '/navigation', [seed('home', {})], () => {})
-  await router.push('/')
-  const old = router.push('/slow')
-  await started.promise
-  await setImmediate()
-  router.currentRoute.value.matched[0].leaveGuards.add(() => {
-    entered.resolve()
-    return decision.promise
-  })
-  router.back()
-  await entered.promise
-  pending.resolve(result(['slow'], 'stale'))
-  assert.equal(isNavigationFailure(await old, NavigationFailureType.cancelled), true)
-  await api.refresh()
-  assert.equal(fetch.mock.callCount(), 1)
-
-  const finished = Promise.withResolvers()
-  router.afterEach(() => finished.resolve())
-  decision.resolve(false)
-  await finished.promise
-  await api.refresh()
-  assert.equal(fetch.mock.callCount(), 2)
-})
 
 test('a late middleware error cannot override a duplicate navigation', async t => {
   const router = routerWithProducts()
@@ -314,7 +225,7 @@ test('a late middleware error cannot override a duplicate navigation', async t =
   const errors = []
   router.onError(error => errors.push(error))
   const fetch = t.mock.method(globalThis, 'fetch', async () => result(['shop'], 'refreshed'))
-  const api = navigationLoaders(
+  navigationLoaders(
     router,
     '/navigation',
     [seed('shop', {})],
@@ -330,71 +241,32 @@ test('a late middleware error cannot override a duplicate navigation', async t =
   const old = router.push('/shop/b')
   await entered.promise
   await router.push('/shop/a')
-  await api.refresh()
   decision.reject(new Error('stale middleware failure'))
 
   assert.equal(isNavigationFailure(await old, NavigationFailureType.cancelled), true)
   assert.deepEqual(errors, [])
-  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.callCount(), 0)
 })
 
-for (const source of ['middleware', 'loader']) {
-  test(`a ${source} redirect to the active route leaves both refresh methods available`, async t => {
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: '/', name: 'home', component, meta: { loader } },
-        { path: '/new', name: 'new', component, meta: { loader } },
-      ],
-    })
-    const requests = []
-    t.mock.method(globalThis, 'fetch', async (path, options) => {
-      if (path === '/navigation/new') return Response.json({ redirect: '/' })
-      const request = call(path, options)
-      requests.push(request.names)
-      return result(request.names, 'updated')
-    })
-    const api = navigationLoaders(
-      router,
-      '/navigation',
-      [seed('home', {})],
-      () => {},
-      async to => (source === 'middleware' && to.path === '/new' ? '/' : undefined),
-    )
-
-    await router.push('/')
-    const failure = await router.push('/new')
-    assert.equal(isNavigationFailure(failure, NavigationFailureType.duplicated), true)
-    await api.refresh('home')
-    await api.refresh()
-
-    assert.deepEqual(requests, [['home'], ['home']])
-  })
-}
-
-test('pending edits affect only the overlapping read, in acknowledgement order', async t => {
+test('only an overlapping navigation applies pending edits in acknowledgement order', async t => {
   const router = routerWithProducts()
   const publications = []
   const api = navigationLoaders(router, '/navigation', [], entries => publications.push(entries[0].data))
-  t.mock.method(globalThis, 'fetch', async () => result(['shop'], 'snapshot'))
-
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/a')) {
+      api.updatePending(query => {
+        query.data += ' first'
+      })
+      api.updatePending(query => {
+        query.data += ' second'
+      })
+    }
+    return result(['shop'], 'snapshot')
+  })
   await router.push('/shop/a')
-  const refresh = api.refresh()
-  api.updatePending(query => {
-    query.data += ' first'
-  })
-  api.updatePending(query => {
-    query.data += ' second'
-  })
-  await refresh
-
-  const obsolete = api.refresh()
   api.updatePending(query => {
     query.data = 'obsolete'
   })
   await router.push('/shop/b')
-  await obsolete
-  await api.refresh()
-
-  assert.deepEqual(publications, ['snapshot', 'snapshot first second', 'snapshot', 'snapshot'])
+  assert.deepEqual(publications, ['snapshot first second', 'snapshot'])
 })

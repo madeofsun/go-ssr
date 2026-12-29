@@ -1,8 +1,10 @@
+import { assetImport } from './template.js'
 import { headModule } from './head.js'
 import {
   asyncModule,
   errorModule,
   checkSharedOperation,
+  normalizePatternInitializers,
   dataModule,
   diagnose,
   failure,
@@ -36,6 +38,8 @@ export const nativeModules = [
   '@pinia/colada',
   suspenseQueryModule,
   'vue-router',
+  'vue-router/experimental',
+  'vue-router/experimental/pinia-colada',
   formatModule,
   dataModule,
   asyncModule,
@@ -63,6 +67,8 @@ const serverAPI = id =>
 
 export const side = filename => {
   const name = clean(filename)
+  // Unhead's client entry is safe to import from universal app factories.
+  if (name === '@unhead/vue/client' || name.endsWith('/@unhead/vue/dist/client.mjs')) return 'shared'
   if (serverAPI(name)) return 'server'
   const parts = name.split('/')
   const file = parts.pop()
@@ -134,6 +140,7 @@ export const checkEdge = (
     !resolved &&
     nativeSource(filename) &&
     !nativeModules.includes(target) &&
+    !(filename.endsWith('.vue') && assetImport(target)) &&
     !integrations?.has(target)
   ) {
     if (!target.startsWith('.')) {
@@ -403,6 +410,7 @@ const inspectSource = (filename, source, requiredExtension, graph, integrations,
     const plugins: ('typescript' | 'jsx')[] = ['typescript']
     if (lang === 'tsx' || lang === 'jsx') plugins.push('jsx')
     const { program } = babelParse(code, { sourceType: 'module', plugins, ...position })
+    if (native) normalizePatternInitializers(program)
     const setup = native && scriptSetup
     if (scriptSetup) emits = emitsDeclaration(program, native)
     if (setup && template?.ast) {

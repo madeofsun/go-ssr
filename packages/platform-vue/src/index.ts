@@ -1,3 +1,7 @@
+import { createHead, renderDOMHead } from '@unhead/vue/client'
+import { orderHead } from './head.js'
+import { pagePending } from './router-view.js'
+import { requestStrategyKey } from '@go-ssr/runtime/data'
 import {
   createApp,
   createSSRApp,
@@ -22,6 +26,7 @@ import {
   type RouteRecordRaw,
   type RouterHistory,
 } from 'vue-router'
+import { DataLoaderPlugin } from 'vue-router/experimental'
 import { createNavigationGuard, type Loader, type Middleware } from '@go-ssr/runtime/router'
 import { Routine } from '@go-ssr/runtime/async'
 import { loaderLocation, navigationLoaders, type LoaderState } from './navigation.js'
@@ -30,8 +35,8 @@ import { publicError, type PublicError } from '@go-ssr/runtime/errors'
 import { provideSetup } from '@go-ssr/runtime/setup'
 import { planPlugins, runPlugins, servicesKey, type Plugin } from './plugins.js'
 
-export { definePlugin, usePluginServices, type PluginContext, type Plugin } from './plugins.js'
-export { createPageView } from './router-view.js'
+export { definePlugin, getInjections, type PluginContext, type Plugin } from './plugins.js'
+export { Page, Layout, bindLayout } from './router-view.js'
 
 // oxlint-disable-next-line typescript/consistent-type-definitions -- Extended by generated application types.
 export interface PluginServices {}
@@ -70,6 +75,8 @@ export const usePendingQueryUpdates = (): NavigationLoaders['updatePending'] => 
 }
 
 type QueryCache = {
+  stage?(snapshots: readonly QuerySnapshot[], signal: AbortSignal): void
+  scope?(owner: object): void
   install(app: App): void
   storeIds: readonly string[]
   snapshot(): QuerySnapshot[]
@@ -116,11 +123,10 @@ export const defineApp = ({
   navigationErrors = 'page',
   routes,
   middleware,
-  navigationEndpoint,
+  navigationEndpoint = '/__data',
   plugins = {},
   install,
 }: Application) => {
-  let browser: NavigationLoaders | undefined
   const browserPlan = planPlugins(plugins)
   const shared = Object.entries(plugins).filter(([file]) => !file.endsWith('.client.ts'))
   const serverPlan =
@@ -148,7 +154,8 @@ export const defineApp = ({
     const queries = colada(pinia, seed)
     const plugins = await runPlugins(ssr ? serverPlan : browserPlan, { ssr, signal, pinia, seed: pluginState })
     const router = createRouter({ routes, history, strict: true, sensitive: true })
-    const app = { pinia, router }
+    const app = { pinia, router, strategy: plugins.strategy }
+    queries.scope?.(app)
     const guard = createNavigationGuard({
       app,
       globals,
@@ -166,9 +173,17 @@ export const defineApp = ({
         readState<LoaderState[]>('loader-state'),
         queries.merge,
         guard,
+        plugins.strategy,
+        queries.stage,
       )
-      browser = loaders
     }
+
+    // Memory navigation precedes root component construction. Give the
+    // loader plugin the same Pinia and injection context as the eventual app.
+    const loaderApp = createSSRApp({}).use(pinia)
+    queries.install(loaderApp)
+    loaderApp.provide(servicesKey, plugins.services)
+    loaderApp.use(DataLoaderPlugin, { router, isSSR: ssr })
 
     const failure = shallowRef<PublicError>()
     const showError = (error: unknown) => {
@@ -201,6 +216,8 @@ export const defineApp = ({
       queries.install(instance)
       instance.use(router)
       instance.provide(servicesKey, plugins.services)
+      instance.config.globalProperties.$injections = plugins.services
+      if (plugins.strategy) instance.provide(requestStrategyKey, plugins.strategy)
       if (loaders) instance.provide(pendingUpdates, loaders.updatePending)
       provideSetup(instance, setup)
       install?.(instance, ssr)
@@ -246,6 +263,23 @@ export const defineApp = ({
 
     const hydrate = stores !== undefined || pluginState !== undefined
     const app = create(hydrate, { props, setup: readState('setup-data') })
+    const title = document.querySelector('title')?.getAttribute('data-go-ssr-default') ?? document.title
+    const pending = new Set<symbol>()
+    const head = orderHead(
+      createHead({
+        init: title ? [{ title }] : [],
+        hooks: {
+          'dom:beforeRender'(event) {
+            if (pending.size) event.shouldRender = false
+          },
+        },
+      }),
+    )
+    app.use(head)
+    app.provide(pagePending, (id, busy) => {
+      if (busy) pending.add(id)
+      else if (pending.delete(id) && !pending.size) renderDOMHead(head)
+    })
     await router.isReady()
     cache.finishInitialNavigation()
     if (!initialRoute && router.currentRoute.value.redirectedFrom) {
@@ -257,17 +291,7 @@ export const defineApp = ({
     app.mount('#app')
   }
 
-  const refreshLoader = async (name: string) => {
-    if (!browser) throw new Error('Mount the application before refreshing loaders')
-    await browser.refresh(name)
-  }
-
-  const refreshRoute = async () => {
-    if (!browser) throw new Error('Mount the application before refreshing loaders')
-    await browser.refresh()
-  }
-
-  return { navigate, mount, refreshLoader, refreshRoute }
+  return { navigate, mount }
 }
 
 export const readState = <T>(id: string): T | undefined => {

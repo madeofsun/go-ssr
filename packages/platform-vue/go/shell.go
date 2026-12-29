@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/madeofsun/go-ssr/go-forks/unhead"
 )
 
 // State is pre-encoded public data for root props, reusable across requests.
@@ -29,6 +31,7 @@ func jsonScript(id string, value any) (string, error) {
 }
 
 type shell struct {
+	assetURLs              map[string]string
 	raw, head, mount, tail string
 	targets                []target
 	routeLinks             map[string]string
@@ -75,6 +78,14 @@ type routeAssets struct {
 var headEnd = regexp.MustCompile(`(?i)</head\s*>`)
 
 func (s *shell) loadRouteAssets(client fs.FS) error {
+	urls, err := fs.ReadFile(client, "asset-urls.json")
+	if err == nil {
+		if err := json.Unmarshal(urls, &s.assetURLs); err != nil {
+			return fmt.Errorf("decode asset URLs: %w", err)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	raw, err := fs.ReadFile(client, "route-assets.json")
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -184,6 +195,35 @@ func (s *shell) write(p *Page, pluginState map[string]json.RawMessage) error {
 
 var titleTag = regexp.MustCompile(`(?is)<title(?:\s[^>]*)?>(.*?)</title\s*>`)
 
+var htmlOpening = regexp.MustCompile(`(?i)<html\b(?:[^>"']|"[^"]*"|'[^']*')*>`)
+var bodyOpening = regexp.MustCompile(`(?i)<body\b(?:[^>"']|"[^"]*"|'[^']*')*>`)
+var shellAttribute = regexp.MustCompile(`\s+([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?`)
+
+// Keep shell-only attributes exactly as written. Browser parsers ignore the
+// second occurrence of an attribute, so replace overlaps before rendering.
+func applyAttributes(source string, opening *regexp.Regexp, attrs map[string]string) string {
+	if len(attrs) == 0 {
+		return source
+	}
+	index := opening.FindStringIndex(source)
+	if index == nil {
+		return source
+	}
+	tag := source[index[0] : index[1]-1]
+	defaults := map[string]string{}
+	tag = shellAttribute.ReplaceAllStringFunc(tag, func(raw string) string {
+		parts := shellAttribute.FindStringSubmatch(raw)
+		key := strings.ToLower(parts[1])
+		if _, overrides := attrs[key]; !overrides {
+			return raw
+		}
+		defaults[key] = html.UnescapeString(strings.Trim(parts[2], "\"'"))
+		return ""
+	})
+	unhead.MergeAttributes(defaults, attrs)
+	return source[:index[0]] + tag + unhead.Attributes(defaults) + source[index[1]-1:]
+}
+
 func (s *shell) withHead(p *Page) string {
 	head := s.head
 	if route := p.Out.Route; route != nil {
@@ -192,7 +232,10 @@ func (s *shell) withHead(p *Page) string {
 		}
 	}
 
-	title, tags := p.Out.HeadHTML()
+	doc := p.Out.ResolveHead()
+	title, tags := doc.Title, doc.Tags
+	head = applyAttributes(head, htmlOpening, doc.HTMLAttrs)
+	head = applyAttributes(head, bodyOpening, doc.BodyAttrs)
 	if title == nil && tags == "" {
 		return head
 	}

@@ -1,10 +1,14 @@
+import { currentStrategy } from './data.js'
+import type { UseQueryReturn } from '@pinia/colada'
 import {
   type App,
   type InjectionKey,
+  computed,
   getCurrentInstance,
   inject,
   provide,
   shallowRef,
+  ssrContextKey,
   onErrorCaptured,
   onScopeDispose,
 } from 'vue'
@@ -49,7 +53,7 @@ const setupFrame = (component: string) => {
   return frame
 }
 
-export const useErrorBoundary = () => {
+export const useErrorBoundary = (report?: (error: unknown) => void) => {
   const frame = setupFrame('ErrorBoundary')
   const key = frame.path + ':!error'
   const error = shallowRef(frame.values[key] as PublicError | undefined)
@@ -61,10 +65,11 @@ export const useErrorBoundary = () => {
 
     frame.next = 0
     error.value = publicError(cause)
+    report?.(cause)
     return false
   })
 
-  const retry = () => {
+  const clearBoundaryError = () => {
     if (!error.value) return
     const prefix = frame.path + '/'
     for (const key of Object.keys(frame.values)) {
@@ -74,16 +79,54 @@ export const useErrorBoundary = () => {
     error.value = undefined
   }
 
-  return { error, retry }
+  return { error, clearBoundaryError }
+}
+
+type QueryContext = { pendingQueries?: Record<string, true> }
+
+const setupQueries = ({ path, values }: Frame) => {
+  const server = inject<QueryContext | null>(ssrContextKey, null)
+  let index = 0
+  const replay = shallowRef(true)
+
+  const query = <T, E, I extends T | undefined>(live: UseQueryReturn<T, E, I>) => {
+    const key = path + ':?' + index++
+    if (server && live.status.value === 'pending') {
+      server.pendingQueries ??= {}
+      server.pendingQueries[key] = true
+    }
+    if (values[key] !== true) return live
+    delete values[key]
+
+    // Only this component's setup saw a pending query. Other components
+    // may already have read the settled value from the same cache entry.
+    return {
+      ...live,
+      data: computed(() => (replay.value ? undefined : live.data.value)),
+      error: computed(() => (replay.value ? null : live.error.value)),
+      status: computed(() => (replay.value ? 'pending' : live.status.value)),
+      isPending: computed(() => replay.value || live.isPending.value),
+      isLoading: computed(() => !replay.value && live.isLoading.value),
+      asyncStatus: computed(() => (replay.value ? 'idle' : live.asyncStatus.value)),
+    }
+  }
+
+  return {
+    query,
+    finishQueries() {
+      replay.value = false
+    },
+  }
 }
 
 export const useSetup = (component: string) => {
   guardDisposal()
-  const { path, values } = setupFrame(component)
-  const ctx = Routine.createContext()
+  const frame = setupFrame(component)
+  const { path, values } = frame
+  const ctx = Routine.createContext({ app: { strategy: currentStrategy() } })
   onScopeDispose(() => ctx.cancel())
 
-  return async <Args extends unknown[], T>(
+  const load = async <Args extends unknown[], T>(
     binding: string,
     loader: (...args: Args) => Promise<T>,
     ...args: Args
@@ -102,4 +145,5 @@ export const useSetup = (component: string) => {
       throw error
     }
   }
+  return Object.assign(load, setupQueries(frame))
 }

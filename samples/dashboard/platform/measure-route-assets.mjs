@@ -107,7 +107,7 @@ const measure = async (browser, origin, name, directory, matched) => {
     }
     const shell = readFileSync(join(directory, 'index.html'), 'utf8')
     for (const { path } of requests) {
-      if (/^\/assets\/.*\.(js|css)$/.test(path)) {
+      if (/^\/__static\/.*\.(js|css)$/.test(path)) {
         assert.ok(expected.includes(path) || shell.includes(`"${path}"`), path)
       }
     }

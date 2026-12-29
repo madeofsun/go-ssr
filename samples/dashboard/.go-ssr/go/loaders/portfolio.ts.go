@@ -5,38 +5,24 @@ package vueApp
 
 import (
 	"context"
-	"github.com/madeofsun/go-ssr/go-forks/colada"
 	"github.com/madeofsun/go-ssr/go-forks/vue-router"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
-	"github.com/madeofsun/go-ssr/packages/runtime/go/routine"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
 	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
 )
 
-func RouteLoaderPortfolio(ctx context.Context, client *data.Client, to *router.LoaderLocation) error {
-	if err := routine.Err(ctx); err != nil {
-		return err
-	}
-	local0 := ssr.Coalesce(to.Query().Get("range"), func() string { return "6M" })
-	query1 := view1.PortfolioQueryOptions(func() *view1.PortfolioQuery {
+func RouteLoaderPortfolioUsePortfolioLoader(ctx context.Context, client *data.Client, to *router.LoaderLocation) error {
+	arg0 := ssr.Coalesce(to.Query().Get("range"), func() string { return "6M" })
+	_ = arg0
+	return router.LoadQuery(ctx, client, "RouteLoaderPortfolioUsePortfolioLoader", view1.PortfolioQueryOptions(func() *view1.PortfolioQuery {
 		var result view1.PortfolioQuery
 		result.Page = to.Name()
 		result.Range = func() string {
-			if local0 == "" {
+			if arg0 == "" {
 				return "6M"
 			}
-			return local0
+			return arg0
 		}()
 		return &result
-	}())
-	_ = query1
-	if err := routine.Err(ctx); err != nil {
-		return err
-	}
-	value2, err := colada.Ensure(router.AppFrom(ctx).Queries, query1).Refresh(ctx, client)
-	if err := routine.Check(ctx, err); err != nil {
-		return err
-	}
-	_ = value2
-	return routine.Err(ctx)
+	}()))
 }
