@@ -11,8 +11,8 @@ import (
 )
 
 type AssetLedgerProps struct {
-	Title  string `json:"title"`
-	Weekly bool   `json:"weekly"`
+	Title           string `json:"title"`
+	ShowPerformance bool   `json:"showPerformance"`
 }
 
 func renderAssetLedger(out *ssr.Buffer, props *AssetLedgerProps) {
@@ -66,10 +66,10 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 		})
 		out.WriteString("</div></div>")
 		if len(vPortfolio.Comparison()) > 0 {
-			provided3 := ssr.NamedSlots[*_spread21]{}
+			provided3 := ssr.NamedSlots[*_spread22]{}
 			items0 := vPortfolio.Comparison()
 			for i0 := range items0 {
-				provided3[items0[i0].Symbol] = func(out *ssr.Buffer, slotScope string, provided3Props *_spread21) {
+				provided3[items0[i0].Symbol] = func(out *ssr.Buffer, slotScope string, provided3Props *_spread22) {
 					if vPortfolio.State.Model.Hidden {
 						out.SlotContent()
 						out.WriteString("<small")
@@ -94,7 +94,7 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 					}
 				}
 			}
-			renderComparisonWith(out, &ComparisonProps{Items: vPortfolio.Comparison(), Weekly: props.Weekly}, nil, provided3, ssr.Scope{Slotted: slotScope})
+			renderComparisonWith(out, &ComparisonProps{Items: vPortfolio.Comparison(), ShowPerformance: props.ShowPerformance}, nil, provided3, ssr.Scope{Slotted: slotScope})
 		} else {
 			out.WriteString("<!---->")
 		}
@@ -119,9 +119,9 @@ func RenderAssetLedgerWith(out *ssr.Buffer, props *AssetLedgerProps, attrs ssr.A
 			out.WriteString(slotScope)
 			out.WriteString(">Last 7 days</th><th")
 			out.WriteString(slotScope)
-			var slot5 func(*ssr.Buffer, string, *_spread22)
+			var slot5 func(*ssr.Buffer, string, *_spread23)
 			out.WriteString(">Compare</th></tr></thead>")
-			slot5 = func(out *ssr.Buffer, slotScope string, slot5Props *_spread22) {
+			slot5 = func(out *ssr.Buffer, slotScope string, slot5Props *_spread23) {
 				out.SlotContent()
 				out.WriteString("<td")
 				out.WriteString(slotScope)

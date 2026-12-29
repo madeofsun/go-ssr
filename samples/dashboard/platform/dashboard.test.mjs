@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
@@ -16,9 +17,15 @@ let databaseDir
 let origin
 let browser
 
-const start = async (binary, args = []) => {
+const start = async (binary, args = [], env = {}) => {
   const server = spawn('./dist/' + binary, ['-addr', '127.0.0.1:0', ...args], {
     stdio: ['ignore', 'pipe', 'inherit'],
+    env: {
+      ...process.env,
+      DASHBOARD_USERS: undefined,
+      DASHBOARD_WATCHLIST_DB: undefined,
+      ...env,
+    },
   })
   processes.push(server)
   const lines = createInterface({ input: server.stdout })
@@ -140,11 +147,16 @@ const controlledDashboard = async (t, intercept) => {
 }
 
 test('dashboard SSR keeps browser interactions and dialog content out of the server bundle', () => {
-  const server = readFileSync(new URL('../dist/server/entry-server.js', import.meta.url), 'utf8')
-  assert.doesNotMatch(
-    server,
-    /DashboardDialog|createPortfolioEdits|applySnapshot\$|pruneComparisons\$|useNavigation|usePortfolio\(|Simulated trades last|Download holdings|Search by name or symbol/,
-  )
+  const server = new URL('../dist/server/', import.meta.url)
+  const chunks = globSync('**/*.js', { cwd: server })
+  assert.ok(chunks.includes('entry-server.js'))
+  for (const chunk of chunks) {
+    assert.doesNotMatch(
+      readFileSync(new URL(chunk, server), 'utf8'),
+      /DashboardDialog|createPortfolioEdits|applySnapshot\$|pruneComparisons\$|useNavigation|usePortfolio\(|DashboardActions|Simulated trades last|Download holdings|Search by name or symbol/,
+      chunk,
+    )
+  }
 })
 
 test('embedded dashboard assets use the right encoding and cache policy', async () => {
@@ -204,6 +216,7 @@ test('standalone client and native responses before JS', async t => {
   await page.goto(origin + '/holdings?compare=AAPL,NVDA')
   assert.equal(await page.locator('.projections article').count(), 2)
   assert.match(await page.locator('.weekly-context').innerText(), /Portfolio last week/)
+  assert.match(await page.locator('.monthly-context').innerText(), /Portfolio last month/)
   assert.match(await page.locator('#comparison-status').textContent(), /Comparing 2 of 3/)
   assert.equal(await page.locator('.compare-toggle[aria-pressed=true]').count(), 2)
   assert.match(await page.locator('.projections').innerText(), /\+\$1313\.09/)
@@ -217,6 +230,39 @@ test('standalone client and native responses before JS', async t => {
   assert.equal((await fetch(origin + '/missing')).status, 404)
 })
 
+test('a navigation returns only the selected portfolio and tracks page and range', async t => {
+  const { url, requests } = await controlledDashboard(t, () => false)
+  const navigate = (path, name) =>
+    fetch(url + '/api/navigation' + path, { headers: { 'X-Go-SSR-Loaders': JSON.stringify([name]) } })
+
+  assert.equal((await navigate('/?range=unknown', 'Overview')).status, 400)
+  assert.equal((await navigate('/holdings', 'Overview')).status, 400)
+  assert.equal((await navigate('/client', 'Overview')).status, 404)
+  assert.deepEqual(requests, [])
+
+  const response = await navigate('/?range=1M&filter=Stocks&compare=AAPL&hidden=1', 'Overview')
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const { loaders, queries } = await response.json()
+
+  assert.deepEqual(loaders, [{ name: 'Overview', dependencies: { name: true, query: { keys: ['range'] } } }])
+  assert.equal(queries.length, 1)
+  assert.deepEqual(queries[0].key, ['portfolio', 'Overview', '1M'])
+  assert.equal(queries[0].data.trend.range, '1M')
+  for (const key of ['filter', 'hidden', 'compared', 'drawer']) assert.ok(!Object.hasOwn(queries[0].data, key))
+  assert.deepEqual(requests.sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=1M'])
+})
+
+test('changing privacy keeps an explicit default range without loading the portfolio', async t => {
+  const { button, page, requests } = await openPortfolio(t, '/?range=6M')
+
+  await button('Hide balances').click()
+  await button('Show balances').waitFor()
+
+  assert.equal(new URL(page.url()).searchParams.get('range'), '6M')
+  assert.deepEqual(requests, [])
+})
+
 test('page history restores the selected view and refreshes once per navigation', async t => {
   const { page, button, requests, errors, settled } = await openPortfolio(t, '/?range=1M&filter=Stocks&hidden=1')
   const rail = await page.locator('.rail').elementHandle()
@@ -224,7 +270,7 @@ test('page history restores the selected view and refreshes once per navigation'
   await settled('Watchlist')
 
   assert.equal(page.url(), origin + '/watchlist?range=1M&hidden=1')
-  assert.deepEqual(requests, ['/api/portfolio/summary?page=Watchlist'])
+  assert.deepEqual(requests, ['/api/navigation/watchlist?range=1M&hidden=1'])
 
   await page.goBack()
   await settled('Overview')
@@ -233,17 +279,17 @@ test('page history restores the selected view and refreshes once per navigation'
   assert.equal(await button('Overview').getAttribute('aria-current'), 'page')
   assert.ok(await button('Stocks').isVisible())
   assert.ok(await button('Show balances').isVisible())
-  assert.deepEqual(requests.slice(1).sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=1M'])
+  assert.deepEqual(requests.slice(1), ['/api/navigation/?range=1M&filter=Stocks&hidden=1'])
 
   await page.goForward()
   await settled('Watchlist')
 
-  assert.deepEqual(requests.slice(3), ['/api/portfolio/summary?page=Watchlist'])
+  assert.deepEqual(requests.slice(2), ['/api/navigation/watchlist?range=1M&hidden=1'])
   assert.ok(await rail.evaluate(node => node === document.querySelector('.rail')))
   assert.deepEqual(errors, [])
 })
 
-test('inconsistent middleware data stops SSR before a store is serialized', async t => {
+test('inconsistent loader data stops SSR before a store is serialized', async t => {
   const { url, requests } = await controlledDashboard(t, (req, res) => {
     res.setHeader('Content-Type', 'application/json')
     res.end(JSON.stringify({ page: 'Watchlist', positions: [{}], assets: [{}] }))
@@ -252,7 +298,7 @@ test('inconsistent middleware data stops SSR before a store is serialized', asyn
   const response = await fetch(url + '/holdings')
 
   assert.equal(response.status, 502)
-  assert.doesNotMatch(await response.text(), /pinia-state|Watchlist|<script/)
+  assert.doesNotMatch(await response.text(), /Watchlist|colada-state|plugin-state/)
   assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings'])
 })
 
@@ -326,12 +372,68 @@ test('returning from Holdings waits for Overview before offering a retry', { tim
   await button('Retry').waitFor()
 
   assert.equal(await root.getAttribute('data-refresh'), 'failed')
+  assert.equal(page.url(), url + '/holdings')
+  assert.equal(await page.locator('h1').innerText(), 'Holdings')
   assert.ok(await button('Retry chart').isHidden())
   await button('Retry').click()
   await page.locator('.plot svg').waitFor()
 
   assert.equal(await root.getAttribute('data-refresh'), null)
   assert.deepEqual(errors, [])
+})
+
+test('a fast refresh shows the new page immediately and fades the loader after its minimum time', async t => {
+  const { page, button, errors } = await openPortfolio(t, '/', { reducedMotion: 'no-preference' })
+  const loader = page.getByText('Refreshing portfolio…')
+  const start = new Date('2025-06-30T12:00:00Z')
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(new Date(start.getTime() + 1000))
+
+  await button('Holdings').click()
+  await page.getByRole('heading', { name: 'Holdings', level: 1 }).waitFor()
+  assert.equal(await page.locator('[data-refresh]').count(), 0)
+  await page.clock.runFor(349)
+  assert.equal(await loader.count(), 1)
+  assert.equal(await loader.evaluate(el => getComputedStyle(el).opacity), '1')
+
+  await page.clock.runFor(1)
+  assert.equal(await loader.evaluate(el => getComputedStyle(el).transitionProperty), 'opacity')
+  await page.clock.resume()
+  await loader.waitFor({ state: 'detached' })
+  assert.deepEqual(errors, [])
+})
+
+test('a new refresh cancels the pending hide and errors skip the minimum time', async t => {
+  const { page, button } = await openPortfolio(t, '/', { reducedMotion: 'reduce' })
+  const loader = page.getByText('Refreshing portfolio…')
+  const start = new Date('2025-06-30T12:00:00Z')
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(new Date(start.getTime() + 1000))
+  const release = Promise.withResolvers()
+  t.after(() => release.resolve())
+  await page.route('**/api/navigation/watchlist', async route => {
+    await release.promise
+    await route.continue()
+  })
+
+  await button('Holdings').click()
+  await page.getByRole('heading', { name: 'Holdings', level: 1 }).waitFor()
+  await page.clock.runFor(250)
+  assert.equal(await loader.count(), 1)
+  const pending = page.waitForRequest('**/api/navigation/watchlist')
+  await button('Watchlist').click()
+  await pending
+  await page.clock.runFor(700)
+  assert.equal(await loader.count(), 1)
+  release.resolve()
+  await page.getByRole('heading', { name: 'Watchlist', level: 1 }).waitFor()
+  await page.clock.runFor(50)
+  assert.equal(await loader.count(), 0)
+
+  await page.route('**/api/navigation/transactions', route => route.fulfill({ status: 503 }))
+  await button('Transactions').click()
+  await button('Retry').waitFor()
+  assert.equal(await loader.count(), 0)
 })
 
 test('changing ranges cancels a pending chart retry', { timeout: 10000 }, async t => {
@@ -363,11 +465,11 @@ test('changing ranges cancels a pending chart retry', { timeout: 10000 }, async 
 
   assert.match(await page.locator('.returns').innerText(), /past year/)
   assert.equal(await button('1Y').getAttribute('aria-pressed'), 'true')
-  assert.equal(await page.locator('.data-status').count(), 0)
+  await page.locator('.data-status').waitFor({ state: 'detached' })
   assert.deepEqual(errors, [])
 })
 
-test('browser deadlines and required failures stop the pending chart at the service', { timeout: 15000 }, async t => {
+test('navigation timeouts and failures cancel the upstream chart', { timeout: 15000 }, async t => {
   let mode = 'ok'
   const blocked = Promise.withResolvers()
   const stopped = []
@@ -474,7 +576,7 @@ const openPortfolio = async (t, path, options = {}, site = origin) => {
     )
     assert.deepEqual(requests, [])
   } else {
-    assert.deepEqual([...requests].sort(), ['/api/portfolio/summary?page=Overview', '/api/portfolio/trend?range=6M'])
+    assert.deepEqual(requests, ['/api/navigation/'])
   }
 
   const button = name => page.getByRole('button', { name, exact: true })
@@ -497,7 +599,7 @@ for (const path of ['/client', '/']) {
       site,
     )
     const close = () => button('Close').click()
-    const changed = page.waitForResponse(site + '/api/portfolio/trend?range=1M')
+    const changed = page.waitForResponse(site + '/api/navigation/?range=1M')
     await button('1M').click()
     assert.equal((await changed).status(), 200)
 
@@ -543,7 +645,7 @@ for (const path of ['/client', '/']) {
     await button('Watchlist').click()
     await settled('Watchlist')
 
-    assert.equal(requests.at(-1), '/api/portfolio/summary?page=Watchlist')
+    assert.equal(requests.at(-1), '/api/navigation/watchlist?range=1M')
     assert.doesNotMatch(await page.locator('tbody').innerText(), /NVDA/)
     await button('Add transaction').click()
     await page.getByLabel('Quantity').fill('10000000')
@@ -627,6 +729,25 @@ test('a failed dialog chunk shows a dismissible error without breaking the dashb
   )
 })
 
+test('the dashboard layout keeps the same header and selected ticker across all four pages', async t => {
+  const { page, button, errors, settled } = await openPortfolio(t, '/holdings')
+  const header = await page.locator('header.top').elementHandle()
+
+  await page.locator('.asset').filter({ hasText: 'NVDA' }).click()
+  await page.getByRole('dialog').getByText('Asset details').waitFor()
+  await button('Close').click()
+
+  for (const title of ['Watchlist', 'Transactions', 'Overview', 'Holdings']) {
+    await button(title).click()
+    await settled(title)
+    assert.ok(await header.evaluate(node => node === document.querySelector('header.top')), title)
+  }
+
+  await button('Add transaction').click()
+  assert.equal(await page.getByRole('combobox', { name: 'Asset', exact: true }).inputValue(), 'NVDA')
+  assert.deepEqual(errors, [])
+})
+
 test('the plain Vue dialog shares the selected ticker and resets its own form on remount', async t => {
   const { page, button, errors, settled } = await openPortfolio(t, '/')
   const asset = page.getByRole('combobox', { name: 'Asset', exact: true })
@@ -661,10 +782,11 @@ test('refreshes apply simulated trades once to the latest watchlist and quotes',
   await button('Save transaction').click()
   await settled('Transactions')
 
-  await page.route('**/api/portfolio/summary?*', async route => {
+  await page.route('**/api/navigation/**', async route => {
     const response = await route.fetch()
     const json = await response.json()
-    json.positions.find(p => p.symbol === 'NVDA').price = 160
+    const snapshot = json.queries[0].data
+    snapshot.positions.find(p => p.symbol === 'NVDA').price = 160
     await route.fulfill({ response, json })
   })
   await button('Watchlist').click()
@@ -790,21 +912,22 @@ test('navigation displays new service data, cancels stale loads and recovers aft
     release = resolve
   })
   t.after(() => release())
-  await page.route('**/api/portfolio/summary?*', async route => {
+  await page.route('**/api/navigation/**', async route => {
     const url = new URL(route.request().url())
     const response = await route.fetch()
     const json = await response.json()
-    if (url.searchParams.get('page') === 'Holdings') {
+    const snapshot = json.queries[0].data
+    if (url.pathname === '/api/navigation/holdings') {
       await held
     } else if (attempts++ === 0) {
       return route.fulfill({ status: 503, body: 'failure' })
     }
 
-    json.assets[0].name = 'New price from ' + json.page
+    snapshot.assets[0].name = 'New price from ' + snapshot.page
     await route.fulfill({ response, json })
   })
   await page.goto(origin)
-  const slow = page.waitForRequest('**/api/portfolio/summary?page=Holdings')
+  const slow = page.waitForRequest('**/api/navigation/holdings')
   await button('Holdings').click()
   const request = await slow
   const canceled = page.waitForEvent('requestfailed', { predicate: r => r === request })
@@ -816,7 +939,7 @@ test('navigation displays new service data, cancels stale loads and recovers aft
 
   assert.equal(await page.locator('h1').innerText(), 'Watchlist')
   assert.equal(attempts, 2)
-  assert.equal(await page.locator('.data-status').count(), 0)
+  await page.locator('.data-status').waitFor({ state: 'detached' })
 })
 
 for (const path of ['/?compare=AAPL,NVDA', '/client']) {
@@ -1049,11 +1172,12 @@ test('an empty watchlist filter can be populated from keyboard search and export
 
 test('a late summary drops retired comparisons and stale trade symbols stay safe', async t => {
   const { page, button, errors, settled } = await openPortfolio(t, '/?compare=BTC,NVDA')
-  await page.route('**/api/portfolio/summary?*', async route => {
+  await page.route('**/api/navigation/**', async route => {
     const response = await route.fetch()
     const json = await response.json()
-    json.positions = json.positions.filter(row => row.symbol !== 'BTC')
-    json.assets = json.assets.filter(row => row.symbol !== 'BTC')
+    const snapshot = json.queries[0].data
+    snapshot.positions = snapshot.positions.filter(row => row.symbol !== 'BTC')
+    snapshot.assets = snapshot.assets.filter(row => row.symbol !== 'BTC')
     await route.fulfill({ response, json })
   })
   await button('Transactions').click()
@@ -1087,7 +1211,11 @@ test('markup-like service text stays literal in JSON, scoped cells and the hydra
 
   assert.ok((await page.locator('.popup').innerText()).includes(name))
   assert.equal(await page.locator('#unexpected').count(), 0)
-  assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings', '/api/portfolio/trend?range=1W'])
+  assert.deepEqual([...requests].sort(), [
+    '/api/portfolio/summary?page=Holdings',
+    '/api/portfolio/trend?range=1M',
+    '/api/portfolio/trend?range=1W',
+  ])
   assert.deepEqual(errors, [])
 })
 
@@ -1112,6 +1240,58 @@ test('client-only startup can recover from a required service failure', async t 
   assert.deepEqual(errors, [])
 })
 
+test('comparison starts both widgets before either finishes and hydrates in template order', async t => {
+  const { trends } = JSON.parse(readFileSync('samples/portfolio-service/dist/data.json', 'utf8'))
+  const pending = new Map()
+  const { url, page, requests, errors } = await controlledDashboard(t, (req, res) => {
+    if (!req.url.startsWith('/api/portfolio/trend?')) return
+    const range = new URL(req.url, 'http://localhost').searchParams.get('range')
+    pending.set(range, res)
+    if (pending.size === 2) {
+      // The weekly request cannot complete until the monthly request starts.
+      for (const period of ['1M', '1W']) {
+        const response = pending.get(period)
+        response.setHeader('Content-Type', 'application/json')
+        response.end(JSON.stringify(trends[period]))
+      }
+    }
+    return true
+  })
+  const response = await page.goto(url + '/holdings?compare=AAPL')
+
+  await checkHTML(await response.text())
+  assert.deepEqual(await page.locator('.comparison strong').filter({ hasText: 'Portfolio last' }).allTextContents(), [
+    'Portfolio last week · ' + trends['1W'].percent,
+    'Portfolio last month · ' + trends['1M'].percent,
+  ])
+  assert.equal(requests.length, 3)
+  assert.deepEqual(errors, [])
+})
+
+test('a monthly error leaves weekly data in place and retry loads only the month', async t => {
+  let failing = true
+  const { url, page, requests, button, errors } = await controlledDashboard(t, (req, res) => {
+    if (!failing || !req.url.endsWith('trend?range=1M')) return
+    res.writeHead(503).end('private monthly error')
+    return true
+  })
+  const response = await page.goto(url + '/holdings?compare=AAPL')
+  const html = await response.text()
+  assert.equal(response.status(), 200)
+  assert.doesNotMatch(html, /private monthly error/)
+  await checkHTML(html)
+  await page.getByText(/Portfolio last week/).waitFor()
+  await page.getByText('Monthly performance unavailable').waitFor()
+  assert.equal(requests.length, 3)
+
+  failing = false
+  await button('Retry monthly performance').click()
+  await page.getByText(/Portfolio last month/).waitFor()
+
+  assert.deepEqual(requests.slice(3), ['/api/portfolio/trend?range=1M'])
+  assert.deepEqual(errors, [])
+})
+
 test('async setup hydrates the public result once and remounts with fresh data', async t => {
   const { trends } = JSON.parse(readFileSync('samples/portfolio-service/dist/data.json', 'utf8'))
   let percent = '2.42% </script><b id="injected">bad</b>'
@@ -1127,22 +1307,28 @@ test('async setup hydrates the public result once and remounts with fresh data',
   assert.doesNotMatch(html, /do-not-serialize/)
 
   const data = await page.locator('#setup-data').textContent()
-  assert.deepEqual(Object.values(JSON.parse(data)), [percent])
+  assert.deepEqual(Object.values(JSON.parse(data)).sort(), [percent, trends['1M'].percent].sort())
   assert.equal(await page.locator('#injected').count(), 0)
   assert.ok((await page.locator('.weekly-context').innerText()).includes(percent))
-  assert.deepEqual(requests, ['/api/portfolio/summary?page=Holdings', '/api/portfolio/trend?range=1W'])
+  assert.deepEqual([...requests].sort(), [
+    '/api/portfolio/summary?page=Holdings',
+    '/api/portfolio/trend?range=1M',
+    '/api/portfolio/trend?range=1W',
+  ])
 
   await button('Clear all').click()
   percent = '3.10%'
   await button('Compare AAPL').click()
   await page.locator('.weekly-context').filter({ hasText: percent }).waitFor()
+  await page.getByText(/Portfolio last month/).waitFor()
 
-  assert.equal(requests.length, 3)
+  assert.equal(requests.length, 5)
   assert.deepEqual(errors, [])
 })
 
 for (const failure of ['503', 'deadline']) {
   test('weekly error boundary hydrates and remounts after ' + failure, { timeout: 10000 }, async t => {
+    const { trends } = JSON.parse(readFileSync('samples/portfolio-service/dist/data.json', 'utf8'))
     let failing = true
     const { url, page, errors, requests, button } = await controlledDashboard(t, (req, res) => {
       if (!failing || !req.url.endsWith('trend?range=1W')) return
@@ -1166,24 +1352,32 @@ for (const failure of ['503', 'deadline']) {
       failure === 'deadline'
         ? { statusCode: 504, statusMessage: 'Gateway Timeout' }
         : { statusCode: 500, statusMessage: 'Internal Server Error' }
-    assert.deepEqual(Object.values(data), [expected])
+    assert.equal(Object.keys(data).length, 2)
+    assert.deepEqual(
+      Object.values(data).find(value => typeof value === 'object'),
+      expected,
+    )
+    assert.ok(Object.values(data).includes(trends['1M'].percent))
+    await page.getByText('Portfolio last month · ' + trends['1M'].percent).waitFor()
 
     await page.getByText('Weekly performance unavailable').waitFor()
     assert.ok(await page.evaluate(() => window.initialWeek === document.querySelector('.weekly-context strong')))
     assert.equal(await page.locator('.projections article').count(), 1)
     assert.match(await page.locator('#comparison-status').innerText(), /1 of 3/)
-    assert.equal(requests.length, 2)
+    assert.equal(requests.length, 3)
 
     failing = false
     await button('Retry weekly performance').click()
     await page.getByText(/Portfolio last week/).waitFor()
-    assert.equal(requests.length, 3)
+    assert.equal(requests.length, 4)
+    assert.equal(requests.at(-1), '/api/portfolio/trend?range=1W')
 
     await button('Clear all').click()
     await button('Compare AAPL').click()
     await page.getByText(/Portfolio last week/).waitFor()
+    await page.getByText(/Portfolio last month/).waitFor()
 
-    assert.equal(requests.length, 4)
+    assert.equal(requests.length, 6)
     assert.deepEqual(errors, [])
   })
 }
@@ -1199,6 +1393,7 @@ test('Suspense shows the pending branch and recovers a failed comparison query',
   await button('Compare AAPL').click()
   const response = await started.promise
   await page.getByText('Loading weekly performance…').waitFor()
+  await page.getByText(/Portfolio last month/).waitFor()
   response.writeHead(503).end('private error')
   await page.getByText('Weekly performance unavailable').waitFor()
 
@@ -1206,22 +1401,491 @@ test('Suspense shows the pending branch and recovers a failed comparison query',
   assert.deepEqual(errors, [])
 })
 
-test('removing an async comparison cancels the pending service request', { timeout: 10000 }, async t => {
+test('removing an async comparison cancels both service requests', { timeout: 10000 }, async t => {
   const started = Promise.withResolvers()
-  const stopped = Promise.withResolvers()
+  const pending = new Map()
   const { url, page, errors, button } = await controlledDashboard(t, (req, res) => {
-    if (!req.url.endsWith('trend?range=1W')) return
-    started.resolve()
-    res.on('close', () => stopped.resolve())
+    if (!req.url.startsWith('/api/portfolio/trend?')) return
+    pending.set(req.url, once(res, 'close'))
+    if (pending.size === 2) started.resolve()
     return true
   })
   await page.goto(url + '/holdings')
   await button('Compare AAPL').click()
   await started.promise
+
   await button('Clear all').click()
-  await stopped.promise
+  await Promise.all(pending.values())
   await page.locator('#comparison-status span').waitFor({ state: 'detached' })
 
-  assert.equal(await page.locator('.weekly-context').count(), 0)
+  assert.equal(await page.locator('.performance-context').count(), 0)
   assert.deepEqual(errors, [])
+})
+
+test('dashboard errors hydrate safe recovery pages and keep navigation failures in JSON', async t => {
+  let offline = true
+  const { url, page, errors } = await controlledDashboard(t, (req, res) => {
+    if (!offline) return
+    res.writeHead(503).end('private upstream details')
+    return true
+  })
+  for (const [path, status] of [
+    ['/missing', 404],
+    ['/?range=bad', 400],
+    ['/holdings', 502],
+  ]) {
+    const response = await page.goto(url + path)
+    assert.equal(response.status(), status)
+    assert.equal(response.headers()['cache-control'], 'no-store')
+    const html = await response.text()
+    assert.doesNotMatch(html, /private upstream details|colada-state|plugin-state/)
+    assert.equal(await page.locator('#pinia-state').textContent(), '{}')
+    const error = JSON.parse(await page.locator('#app-error').textContent())
+    assert.equal(error.statusCode, status)
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), error.statusMessage)
+    await page.waitForFunction(() => document.getElementById('app').__vue_app__)
+  }
+
+  const failure = await fetch(url + '/api/navigation/holdings', {
+    headers: { 'X-Go-SSR-Loaders': '["Holdings"]' },
+  })
+  assert.equal(failure.status, 502)
+  assert.deepEqual(await failure.json(), { error: { statusCode: 502, statusMessage: 'Portfolio unavailable' } })
+
+  offline = false
+  await page.getByRole('link', { name: 'Try again' }).click()
+  await page.getByRole('heading', { name: 'Holdings', level: 1 }).waitFor()
+  assert.deepEqual(errors, [])
+})
+
+test('private watchlists survive a refresh and navigation without crossing accounts', async t => {
+  const tokens = { alice: randomBytes(32).toString('hex'), bob: randomBytes(32).toString('hex') }
+  const service = await start('portfolio-service', ['-db', join(databaseDir, 'private-portfolio.db')])
+  const site = await start('dashboard', ['-service', service], {
+    DASHBOARD_USERS: JSON.stringify(tokens),
+    DASHBOARD_WATCHLIST_DB: join(databaseDir, 'private-watchlists.db'),
+  })
+  const visit = async username => {
+    const page = await browser.newPage({ httpCredentials: { username, password: tokens[username] } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    const response = await page.goto(site + '/holdings')
+    const html = await response.text()
+    assert.ok(!html.includes(tokens.alice) && !html.includes(tokens.bob))
+    assert.equal(await page.locator('.profile b').innerText(), username)
+    return page
+  }
+  const alice = await visit('alice')
+  const bob = await visit('bob')
+  await alice
+    .getByRole('button', { name: /AAPL Apple/ })
+    .first()
+    .click()
+  const save = alice.waitForResponse('**/api/portfolio/watchlist')
+  const refresh = alice.waitForResponse('**/api/portfolio/summary?page=Holdings')
+  await alice.getByRole('button', { name: 'Add to watchlist' }).click()
+  assert.equal((await save).status(), 200)
+  assert.equal((await refresh).status(), 200)
+  await alice.getByRole('button', { name: 'Remove from watchlist' }).waitFor()
+  await alice.getByRole('button', { name: 'Close', exact: true }).click()
+
+  for (const [page, count] of [
+    [alice, 1],
+    [bob, 0],
+  ]) {
+    const navigation = page.waitForResponse('**/api/navigation/watchlist')
+    await page.getByRole('button', { name: 'Watchlist', exact: true }).click()
+    assert.equal((await navigation).status(), 200)
+    await page.getByRole('heading', { name: 'Watchlist', level: 1 }).waitFor()
+    assert.equal(await page.locator('tbody .asset').count(), count)
+    await page.reload()
+    assert.equal(await page.locator('tbody .asset').count(), count)
+  }
+})
+
+const privatePortfolio = async username => {
+  const dir = mkdtempSync(join(databaseDir, 'private-'))
+  const password = randomBytes(32).toString('hex')
+  const service = await start('portfolio-service', ['-db', join(dir, 'portfolio.db')])
+  const site = await start('dashboard', ['-service', service], {
+    DASHBOARD_USERS: JSON.stringify({ [username]: password }),
+    DASHBOARD_WATCHLIST_DB: join(dir, 'watchlists.db'),
+  })
+  return { site, httpCredentials: { username, password } }
+}
+
+for (const mode of ['private', 'anonymous']) {
+  for (const first of ['save', 'navigation']) {
+    test(
+      mode + ' watchlist keeps additions and removals when ' + first + ' finishes first',
+      { timeout: 20000 },
+      async t => {
+        const { site, httpCredentials } =
+          mode === 'private' ? await privatePortfolio('owner') : { site: await isolatedDashboard() }
+        const page = await browser.newPage({ httpCredentials })
+        t.after(() => page.close())
+        page.setDefaultTimeout(5000)
+        const button = name => page.getByRole('button', { name, exact: true })
+        const ticker = page.locator('tbody .asset b').filter({ hasText: /^VOO$/ })
+
+        for (const add of [true, false]) {
+          await page.goto(site + '/holdings')
+          await page.waitForFunction(() => document.getElementById('app').__vue_app__)
+          const captured = Promise.withResolvers()
+          const navigation = Promise.withResolvers()
+          const save = Promise.withResolvers()
+          t.after(() => {
+            navigation.resolve()
+            save.resolve()
+          })
+          await page.route('**/api/navigation/watchlist', async route => {
+            const response = await route.fetch()
+            captured.resolve()
+            await navigation.promise
+            await route.fulfill({ response })
+          })
+          await page.route('**/api/portfolio/watchlist', async route => {
+            await save.promise
+            await route.continue()
+          })
+
+          await button('Watchlist').click()
+          await captured.promise
+          await ticker.click()
+          const write = page.waitForRequest('**/api/portfolio/watchlist')
+          await button(add ? 'Add to watchlist' : 'Remove from watchlist').click()
+          await write
+          const destination = page.getByRole('heading', { name: 'Watchlist', level: 1 })
+          if (first === 'navigation') {
+            navigation.resolve()
+            await destination.waitFor()
+          }
+          const refresh = page.waitForResponse('**/api/portfolio/summary?page=*')
+          save.resolve()
+          assert.equal((await refresh).status(), 200)
+          if (first === 'save') {
+            await button(add ? 'Remove from watchlist' : 'Add to watchlist').waitFor()
+            await button('Close').click()
+            navigation.resolve()
+            await destination.waitFor()
+          }
+          await ticker.waitFor({ state: add ? 'attached' : 'detached' })
+          await page.unrouteAll({ behavior: 'wait' })
+          await page.reload()
+          assert.equal(await ticker.count(), Number(add))
+        }
+      },
+    )
+  }
+}
+
+test('maximum account name fits the desktop and mobile profile controls', async t => {
+  const username = 'W'.repeat(64)
+  const { site, httpCredentials } = await privatePortfolio(username)
+  const page = await browser.newPage({ httpCredentials })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.goto(site + '/holdings')
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 820 })
+    if (width === 390) await page.getByLabel('Open navigation').click()
+    await page.locator('.profile').click()
+    await page.locator('.popup').waitFor()
+    await page.evaluate(() => document.fonts.ready)
+    for (const selector of ['.rail', '.popup']) {
+      const element = page.locator(selector)
+      assert.ok((await element.textContent()).includes(username))
+      assert.ok(await element.evaluate(el => el.scrollWidth <= el.clientWidth), selector + ' at ' + width)
+    }
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('.popup').waitFor({ state: 'detached' })
+  }
+})
+
+test('a late acknowledgement cannot persist over a newer watchlist edit in another tab', async t => {
+  const site = await isolatedDashboard()
+  const { page, button, settled } = await openPortfolio(t, '/holdings', {}, site)
+  const saved = Promise.withResolvers()
+  const acknowledge = Promise.withResolvers()
+  const captured = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  t.after(() => {
+    acknowledge.resolve()
+    release.resolve()
+  })
+  await page.route('**/api/portfolio/watchlist', async route => {
+    const response = await route.fetch()
+    saved.resolve()
+    await acknowledge.promise
+    await route.fulfill({ response })
+  })
+  await page.route('**/api/navigation/watchlist', async route => {
+    const response = await route.fetch()
+    captured.resolve()
+    await release.promise
+    await route.fulfill({ response })
+  })
+
+  const ticker = page.locator('tbody .asset b').filter({ hasText: /^VOO$/ })
+  await ticker.click()
+  await button('Add to watchlist').click()
+  await saved.promise
+  await button('Close').click()
+  const newer = await fetch(site + '/api/portfolio/watchlist', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ symbol: 'VOO', watched: false }),
+  })
+  assert.equal(newer.status, 200)
+  await button('Watchlist').click()
+  await captured.promise
+  const refresh = page.waitForResponse('**/api/portfolio/summary?page=Holdings')
+  acknowledge.resolve()
+  await refresh
+  const current = page.waitForResponse('**/api/portfolio/summary?page=Watchlist')
+  release.resolve()
+  await settled('Watchlist')
+  await current
+  await ticker.waitFor({ state: 'detached' })
+  assert.equal(await ticker.count(), 0)
+})
+
+test('retry preserves history after failed multi-entry Back and Forward', async t => {
+  const { page, button, settled } = await openPortfolio(t, '/')
+  for (const name of ['Holdings', 'Watchlist', 'Transactions']) {
+    await button(name).click()
+    await settled(name)
+  }
+  const position = () => page.evaluate(() => history.state.position)
+  const end = await position()
+  const traverse = async (delta, destination) => {
+    await page.evaluate(distance => history.go(distance), delta)
+    await settled(destination)
+  }
+
+  for (const [delta, destination] of [
+    [-2, 'Holdings'],
+    [2, 'Transactions'],
+  ]) {
+    const start = await position()
+    const url = '**/api/navigation/' + destination.toLowerCase()
+    await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 })
+    await page.evaluate(distance => history.go(distance), delta)
+    await button('Retry').waitFor()
+    await page.waitForFunction(expected => history.state.position === expected, start)
+    await button('Retry').click()
+    await settled(destination)
+    assert.equal(await position(), start + delta)
+  }
+
+  assert.equal(await position(), end)
+  await traverse(-1, 'Watchlist')
+  await traverse(-1, 'Holdings')
+  await traverse(-1, 'Overview')
+  await traverse(1, 'Holdings')
+})
+
+test('reselecting the effective range keeps the URL, history and portfolio unchanged', async t => {
+  for (const path of ['/?range=6M', '/?range=', '/']) {
+    const { page, button, requests } = await openPortfolio(t, path)
+    const start = await page.evaluate(() => history.state.position)
+
+    await button('6M').click()
+    await page.waitForLoadState('networkidle')
+
+    assert.deepEqual(requests, [])
+    assert.equal(page.url(), origin + path)
+    assert.equal(await page.evaluate(() => history.state.position), start)
+    await button('1M').click()
+    await page.locator('.periods [aria-pressed=true]').filter({ hasText: '1M' }).waitFor()
+    await button('6M').click()
+    await page.locator('.periods [aria-pressed=true]').filter({ hasText: '6M' }).waitFor()
+    assert.deepEqual(requests, ['/api/navigation/?range=1M', '/api/navigation/'])
+  }
+})
+
+test('a visit already in progress keeps a newer trade draft open', async t => {
+  const { page, button } = await openPortfolio(t, '/')
+  const release = Promise.withResolvers()
+  t.after(() => release.resolve())
+  await page.route('**/api/navigation/transactions', async route => {
+    await release.promise
+    await route.continue()
+  })
+
+  await button('Transactions').click()
+  await page.getByText('Refreshing portfolio…').waitFor()
+  await button('Add transaction').click()
+  await page.getByLabel('Quantity').fill('2')
+  release.resolve()
+  await page.waitForURL('**/transactions')
+
+  assert.equal(await page.getByLabel('Quantity').inputValue(), '2')
+  await button('Close').click()
+  await button('Add transaction').click()
+  assert.equal(await page.getByLabel('Quantity').inputValue(), '')
+})
+
+test('retry downloads holdings once and abandoning an export clears the intent', async t => {
+  const { page, button, settled } = await openPortfolio(t, '/')
+  const files = []
+  page.on('download', download => files.push(download.suggestedFilename()))
+  let failures = 2
+  await page.route('**/api/navigation/holdings', route => {
+    if (failures > 0) {
+      failures--
+      return route.fulfill({ status: 503 })
+    }
+    return route.continue()
+  })
+  const exportHoldings = async () => {
+    await button('Notifications').click()
+    await button('Download holdings').click()
+    await button('Retry').waitFor()
+  }
+
+  await exportHoldings()
+  const failed = page.waitForResponse('**/api/navigation/holdings')
+  await button('Retry').click()
+  assert.equal((await failed).status(), 503)
+  assert.deepEqual(files, [])
+  const download = page.waitForEvent('download')
+  await button('Retry').click()
+  await settled('Holdings')
+  await download
+  assert.deepEqual(files, ['verdant-holdings.csv'])
+
+  await button('Overview').click()
+  await settled('Overview')
+  failures = 1
+  await exportHoldings()
+  await button('Watchlist').click()
+  await settled('Watchlist')
+  await button('Holdings').click()
+  await settled('Holdings')
+  assert.deepEqual(files, ['verdant-holdings.csv'])
+})
+
+const openPreview = async t => {
+  const { preview } = await import('vite')
+  const server = await preview({
+    configFile: false,
+    root: 'samples/dashboard',
+    build: { outDir: 'dist/client' },
+    preview: {
+      host: '127.0.0.1',
+      port: 0,
+      proxy: { '/api/portfolio': origin, '/api/navigation': origin },
+    },
+  })
+  t.after(() => server.close())
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  const visit = async path => {
+    await page.goto('http://127.0.0.1:' + server.httpServer.address().port + path)
+    await page.waitForLoadState('networkidle')
+  }
+  return { page, visit, errors }
+}
+
+test('preview startup shows a public error and a working recovery link', async t => {
+  const { page, visit, errors } = await openPreview(t)
+  for (const [path, status] of [
+    ['/missing', 404],
+    ['/holdings?filter=Bad', 400],
+  ]) {
+    await visit(path)
+    assert.equal(await page.locator('.portfolio-error strong').textContent(), 'Verdant · ' + status)
+    assert.equal(await page.getByText('Try again', { exact: true }).count(), 0)
+    await page.getByRole('link', { name: 'Go to Overview' }).click()
+    await page.getByRole('heading', { name: 'Overview', level: 1 }).waitFor()
+  }
+
+  await page.route(
+    '**/api/navigation/holdings',
+    route =>
+      route.fulfill({
+        status: 502,
+        json: { error: { statusCode: 502, statusMessage: 'Portfolio unavailable' } },
+      }),
+    { times: 1 },
+  )
+  await visit('/holdings')
+  assert.equal(await page.locator('.portfolio-error h1').innerText(), 'Portfolio unavailable')
+  await page.getByRole('link', { name: 'Try again' }).click()
+  await page.getByRole('heading', { name: 'Holdings', level: 1 }).waitFor()
+  assert.deepEqual(errors, [])
+})
+
+test('preview comparison links enforce the same selection limits as Go documents', async t => {
+  const { page, visit, errors } = await openPreview(t)
+  for (const compare of ['AAPL,NVDA,BTC,VOO', 'AAPL,AAPL', 'AAPL&compare=BTC', '', 'AAPL,,BTC', 'RETIRED']) {
+    const path = '/holdings?compare=' + compare
+    assert.equal((await fetch(origin + path)).status, 400)
+    if (compare !== 'RETIRED') {
+      const response = await fetch(origin + '/api/navigation' + path, {
+        headers: { 'X-Go-SSR-Loaders': '["Holdings"]' },
+      })
+      assert.equal(response.status, 400, compare)
+      assert.equal((await response.json()).error.statusCode, 400)
+    }
+    await visit(path)
+    assert.equal(await page.locator('.portfolio-error strong').textContent(), 'Verdant · 400', compare)
+    assert.equal(await page.locator('.comparison').count(), 0)
+  }
+  await visit('/holdings?compare=AAPL,NVDA,BTC')
+  assert.equal(await page.locator('.projections article').count(), 3)
+  assert.deepEqual(errors, [])
+})
+
+test('chart retry stays independent of a failed pending destination', async t => {
+  let chartOffline = true
+  let holdingsOffline = true
+  const { url, page, button, requests, errors } = await controlledDashboard(t, (req, res) => {
+    const failedChart = chartOffline && req.url.startsWith('/api/portfolio/trend?')
+    const failedVisit = holdingsOffline && req.url.endsWith('summary?page=Holdings')
+    if (!failedChart && !failedVisit) return
+    res.writeHead(503).end('offline')
+    return true
+  })
+  await page.goto(url)
+  await button('Retry chart').waitFor()
+  await button('Holdings').click()
+  await button('Retry').waitFor()
+  const initialReads = requests.length
+  assert.ok(await button('Retry chart').isVisible())
+  const failure = page.waitForResponse('**/api/portfolio/trend?range=6M')
+  await button('Retry chart').click()
+  assert.equal((await failure).status(), 502)
+  await button('Retry chart').waitFor()
+  assert.ok(await button('Retry').isVisible())
+
+  chartOffline = false
+  await button('Retry chart').click()
+  await page.locator('.plot svg').waitFor()
+  assert.deepEqual(requests.slice(initialReads), ['/api/portfolio/trend?range=6M', '/api/portfolio/trend?range=6M'])
+  holdingsOffline = false
+  await button('Retry').click()
+  await page.getByRole('heading', { name: 'Holdings', level: 1 }).waitFor()
+  assert.equal(requests.at(-1), '/api/portfolio/summary?page=Holdings')
+  assert.deepEqual(errors, [])
+})
+
+test('history cannot restore malformed comparisons through a local-only visit', async t => {
+  const { page, requests } = await openPortfolio(t, '/holdings')
+  // A browser history entry from an older client can predate validation.
+  await page.evaluate(() => {
+    const state = history.state
+    history.pushState({ ...state, position: state.position + 1 }, '', '?compare=AAPL,NVDA,BTC,VOO')
+    history.pushState({ ...state, position: state.position + 2 }, '', '/holdings')
+    history.back()
+  })
+  await page.waitForURL('**/holdings?compare=*')
+  await page.locator('.portfolio-error, .comparison').first().waitFor()
+  assert.equal(await page.locator('.comparison').count(), 0)
+  assert.equal(await page.locator('.portfolio-error strong').textContent(), 'Verdant · 400')
+  assert.deepEqual(requests, [])
 })

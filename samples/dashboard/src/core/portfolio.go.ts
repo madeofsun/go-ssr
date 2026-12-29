@@ -199,9 +199,9 @@ export const loadDashboardSequential = async (params: PortfolioQuery): Promise<P
   })
 }
 
-// WeeklyNote handles a rejected request at the component boundary.
-// Only the public percentage belongs in the hydration payload.
-export const loadWeekPercent = async (): Promise<string> => {
-  const trend = await fetchTrend('1W')
-  return trend ? trend.percent : ''
+// Keep the full chart out of the comparison hydration payload.
+export const loadPeriodPercent = async (range: string): Promise<string> => {
+  const trend = await fetchTrend(range)
+  if (!trend || trend.percent === '') throw Error('Missing performance')
+  return trend.percent
 }

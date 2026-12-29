@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { loadWeekPercent } from '../core/portfolio.go'
+import { loadPeriodPercent } from '../core/portfolio.go'
 
-const percent = await loadWeekPercent()
+const percent = await loadPeriodPercent('1W')
 </script>
 
 <template>
-  <strong v-if="percent !== ''">Portfolio last week · {{ percent }}</strong>
-  <strong v-else>Weekly performance unavailable</strong>
+  <strong>Portfolio last week · {{ percent }}</strong>
 </template>

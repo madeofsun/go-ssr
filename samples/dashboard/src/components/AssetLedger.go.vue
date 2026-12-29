@@ -3,23 +3,18 @@ import { storeToRefs } from 'pinia'
 import { VAvatar, VBtn, VCard, VChip, VTable } from 'vuetify/components'
 import AssetRows from './AssetRows.go.vue'
 import Comparison from './Comparison.go.vue'
+import { useDashboardActions } from '../composables/useDashboardActions.client'
 import { usePortfolioStore } from '../stores/portfolio.go'
 
 defineOptions({ inheritAttrs: false })
 defineProps<{
   title: string
-  weekly: boolean
+  showPerformance: boolean
 }>()
 
 const portfolio = usePortfolioStore()
 const { model, visible, comparison } = storeToRefs(portfolio)
-const emit = defineEmits<{
-  open: [dialog: 'filter']
-  asset: [symbol: string]
-  compare: [symbol: string]
-  clearComparison: []
-  export: []
-}>()
+const actions = useDashboardActions()
 </script>
 
 <template>
@@ -27,18 +22,18 @@ const emit = defineEmits<{
     <div class="section-title ledger-top">
       <h2>{{ title }}<span class="count">{{ visible.length }}</span></h2>
       <div class="table-actions">
-        <VBtn variant="text" class="filter" @click="emit('open', 'filter')"
+        <VBtn variant="text" class="filter" @click="actions.open('filter')"
           ><i class="ico sliders"></i>{{ model.filter === 'All' ? 'Filter' : model.filter }}</VBtn
         >
-        <VBtn variant="text" class="export" @click="emit('export')"><i class="ico download"></i>Export</VBtn>
+        <VBtn variant="text" class="export" @click="actions.exportCurrent()"><i class="ico download"></i>Export</VBtn>
       </div>
     </div>
     <Comparison
       v-if="comparison.length > 0"
       :items="comparison"
-      :weekly="weekly"
-      @remove="emit('compare', $event)"
-      @clear="emit('clearComparison')"
+      :show-performance="showPerformance"
+      @remove="actions.compare($event)"
+      @clear="actions.clearComparison()"
     >
       <template v-for="position in comparison" #[position.symbol]="{ amount, down }">
         <small v-if="model.hidden">Position change · •••</small>
@@ -61,8 +56,8 @@ const emit = defineEmits<{
       <AssetRows
         v-slot="{ asset, selected }"
         :items="visible"
-        @open="emit('asset', $event)"
-        @compare="emit('compare', $event)"
+        @open="actions.openAsset($event)"
+        @compare="actions.compare($event)"
       >
         <td>
           <button :class="['asset', { selected }]">

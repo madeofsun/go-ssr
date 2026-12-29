@@ -111,9 +111,15 @@ const request = async (endpoint: string | undefined, fullPath: string, names: st
   return data
 }
 
-type Pending = {
-  origin: VueRoute
+type QueryUpdate = (query: QuerySnapshot) => void
+
+type PendingRead = {
   controller: AbortController
+  updates?: QueryUpdate[]
+}
+
+type Pending = PendingRead & {
+  origin: VueRoute
   response: Promise<LoaderResponse | undefined>
   data?: LoaderResponse
   error?: unknown
@@ -138,17 +144,29 @@ export const navigationLoaders = (
   let initial: RouteLocation | undefined
   let leaving: ReturnType<Router['push']> | string | undefined
   let navigating: Pending | undefined
-  let refreshing: AbortController | undefined
+  let refreshing: PendingRead | undefined
 
-  const publish = (data: LoaderResponse) => {
-    if (data.queries) merge(data.queries)
+  // A mutation may finish after the request starts but before its route
+  // module is ready. Carry updates only on that read, through publication.
+  const updatePending = (update: QueryUpdate) => {
+    const read = navigating ?? refreshing
+    read?.updates?.push(update)
+  }
+
+  const publish = (data: LoaderResponse, read: PendingRead) => {
+    if (data.queries) {
+      for (const update of read.updates ?? []) {
+        for (const query of data.queries) update(query)
+      }
+      merge(data.queries)
+    }
     for (const { name, dependencies } of data.loaders ?? []) active.set(name, dependencies)
   }
 
   const supersede = () => {
     navigating?.controller.abort()
     navigating = undefined
-    refreshing?.abort()
+    refreshing?.controller.abort()
   }
 
   // Leave guards precede beforeEach, and duplicate destinations skip it.
@@ -198,6 +216,7 @@ export const navigationLoaders = (
 
       if (!selected.length) return
 
+      attempt.updates = []
       attempt.response = request(endpoint, target.fullPath, selected, controller.signal).catch(error => {
         attempt.error = error
         return undefined
@@ -236,17 +255,17 @@ export const navigationLoaders = (
     if (!attempt) return
     navigating = undefined
     attempt.controller.abort()
-    return attempt.data
+    return attempt
   }
 
   router.afterEach((to, _, failure) => {
-    const data = finish(to, failure)
+    const attempt = finish(to, failure)
     if (failure) return
     const names = new Set(loaderNames(to))
     for (const name of active.keys()) {
       if (!names.has(name)) active.delete(name)
     }
-    if (data) publish(data)
+    if (attempt?.data) publish(attempt.data, attempt)
   })
   router.onError((_, to) => finish(to))
 
@@ -258,23 +277,24 @@ export const navigationLoaders = (
     const selected = name === undefined ? names : [name]
     if (!selected.length) return
 
-    refreshing?.abort()
+    refreshing?.controller.abort()
     const controller = new AbortController()
-    refreshing = controller
+    const read: PendingRead = { controller, updates: [] }
+    refreshing = read
     try {
       const data = await request(endpoint, loaderLocation(to).fullPath, selected, controller.signal)
       if (controller.signal.aborted || router.currentRoute.value !== to) return
       if (data.redirect) {
         await router.push(data.redirect)
       } else {
-        publish(data)
+        publish(data, read)
       }
     } catch (error) {
       if (!controller.signal.aborted) throw error
     } finally {
-      if (refreshing === controller) refreshing = undefined
+      if (refreshing === read) refreshing = undefined
     }
   }
 
-  return { refresh }
+  return { refresh, updatePending }
 }

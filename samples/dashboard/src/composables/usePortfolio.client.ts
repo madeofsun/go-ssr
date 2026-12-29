@@ -1,74 +1,67 @@
-import { onScopeDispose, shallowRef, watch, type Ref } from 'vue'
-import { useQuery, useQueryCache, type UseQueryEntry } from '@pinia/colada'
+import { onScopeDispose, watch, type Ref } from 'vue'
+import { useQuery, useQueryCache } from '@pinia/colada'
 import { useRouter } from 'vue-router'
-import { portfolioQueryOptions, trendQueryOptions, type PortfolioQuery } from '../core/portfolio.go'
+import { portfolioQueryOptions, trendQueryOptions } from '../core/portfolio.go'
 import { selectedRange } from './useNavigation.client'
 import { usePortfolioStore } from '../stores/portfolio.go'
-import { createPortfolioEdits, type Order } from '../core/portfolio.client'
+import { usePluginServices } from '@go-ssr/platform-vue'
+import type { BrowserContext } from '../../.go-ssr/application'
+import type { Order } from '../core/portfolio.client'
 
-export const usePortfolio = (status: Ref<string>) => {
+export const usePortfolio = (navigationStatus: Readonly<Ref<string>>, refreshingChart: Ref<boolean>) => {
   const portfolio = usePortfolioStore()
-  const edits = createPortfolioEdits()
+  const { trades } = usePluginServices() as BrowserContext
   const cache = useQueryCache()
-  const route = useRouter().currentRoute.value
-  const displayed = shallowRef({ page: String(route.name), range: selectedRange(route.query) })
-  const { data } = useQuery(() => portfolioQueryOptions(displayed.value))
+  const router = useRouter()
+  const currentQuery = () => {
+    const { name, query } = router.currentRoute.value
+    return portfolioQueryOptions({ page: String(name), range: selectedRange(query) })
+  }
+  const { data } = useQuery(currentQuery)
   if (!data.value) throw new Error('Missing prefetched portfolio')
 
   // Only view choices travel through Pinia. Rebuild the editable copy once.
   portfolio.model = { ...portfolio.model, ...data.value }
 
   const applyEdits = () => {
-    if (data.value) portfolio.applySnapshot(edits.apply({ ...portfolio.model, ...data.value }))
+    if (data.value) portfolio.applySnapshot(trades.apply({ ...portfolio.model, ...data.value }))
   }
-
-  watch(data, applyEdits, { flush: 'sync' })
+  watch(data, applyEdits)
 
   const record = (order: Order) => {
-    edits.record(order)
+    trades.record(order)
     applyEdits()
   }
 
   let cancelPending: (() => void) | undefined
-  onScopeDispose(() => {
+  const cancelChart = () => {
     cancelPending?.()
     cancelPending = undefined
+    refreshingChart.value = false
+  }
+  const stop = router.beforeEach((to, from) => {
+    if (to.name !== from.name || selectedRange(to.query) !== selectedRange(from.query)) cancelChart()
+  })
+  onScopeDispose(() => {
+    stop()
+    cancelChart()
   })
 
-  const refresh = async <T>(kind: 'chart' | 'loading', entry: UseQueryEntry<T>, apply: (value: T) => void) => {
-    cancelPending?.()
+  const retryChart = async () => {
+    if (navigationStatus.value === 'loading' || refreshingChart.value || !data.value) return
+    const entry = cache.ensure(trendQueryOptions(data.value.selectedRange))
     const cancel = () => cache.cancel(entry)
     cancelPending = cancel
-    status.value = kind
+    refreshingChart.value = true
 
-    // Navigation and explicit retries always request fresh service data.
     const result = await cache.fetch(entry).catch(() => undefined)
     if (cancelPending !== cancel) return
     cancelPending = undefined
-    if (result?.status !== 'success') {
-      status.value = 'failed'
-      return
+    refreshingChart.value = false
+    if (result?.status === 'success') {
+      cache.setQueryData(currentQuery().key, { ...data.value, trend: result.data })
     }
-
-    status.value = ''
-    apply(result.data)
   }
 
-  const reload = (query: PortfolioQuery) => {
-    return refresh('loading', cache.ensure(portfolioQueryOptions(query)), () => {
-      displayed.value = query
-    })
-  }
-
-  const retryChart = () => {
-    if (status.value || !data.value) return
-    const snapshot = data.value
-    const range = snapshot.selectedRange
-    const chart = cache.ensure(trendQueryOptions(range))
-    return refresh('chart', chart, trend => {
-      cache.setQueryData(portfolioQueryOptions(displayed.value).key, { ...snapshot, trend })
-    })
-  }
-
-  return { reload, retryChart, record }
+  return { record, retryChart }
 }

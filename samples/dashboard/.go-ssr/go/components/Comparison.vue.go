@@ -14,8 +14,8 @@ import (
 )
 
 type ComparisonProps struct {
-	Items  []view1.Position `json:"items"`
-	Weekly bool             `json:"weekly"`
+	Items           []view1.Position `json:"items"`
+	ShowPerformance bool             `json:"showPerformance"`
 }
 
 func (v *ComparisonProps) UnmarshalJSON(data []byte) error {
@@ -51,7 +51,7 @@ func (v ComparisonProps) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(v))
 }
 
-type _spread21 struct {
+type _spread22 struct {
 	Amount string
 	Down   bool
 }
@@ -61,8 +61,8 @@ func renderComparison(out *ssr.Buffer, props *ComparisonProps) {
 	renderComparisonWith(out, props, nil, nil, ssr.Scope{})
 }
 
-func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Attrs, slots ssr.NamedSlots[*_spread21], scopeIDs ssr.Scope) {
-	vNote := ssr.Computed(func() bool { return props.Weekly })
+func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Attrs, slots ssr.NamedSlots[*_spread22], scopeIDs ssr.Scope) {
+	vNote := ssr.Computed(func() bool { return props.ShowPerformance })
 	vChange := 5
 	vFactor := ssr.Computed(func() float64 { return (ssr.Number(float64(vChange)) / float64(100)) })
 	vImpact := func(argItem *view1.Position) string {
@@ -123,14 +123,14 @@ func renderComparisonWith(out *ssr.Buffer, props *ComparisonProps, attrs ssr.Att
 		out.WriteString(" → $")
 		out.Fixed(float64(ssr.Number(props.Items[i0].Price)*(ssr.Number(float64(1))+vFactor())), float64(2))
 		out.WriteString("</span>")
-		out.Slot(ssr.BindSlot(slots[props.Items[i0].Symbol], &_spread21{Amount: vImpact(&props.Items[i0]), Down: (vChange < 0)}), "", nil)
+		out.Slot(ssr.BindSlot(slots[props.Items[i0].Symbol], &_spread22{Amount: vImpact(&props.Items[i0]), Down: (vChange < 0)}), "", nil)
 		out.WriteString("</div><button type=\"button\"")
 		out.Attr("aria-label", ("Remove " + props.Items[i0].Symbol))
 		out.WriteString("><i class=\"ico close\"></i></button></article>")
 	}
 	out.WriteString("</div>")
 	if vNote() {
-		renderWeeklyNoteWith(out, nil, nil, ssr.Scope{})
+		renderPerformanceNoteWith(out, nil, nil, ssr.Scope{})
 	} else {
 		renderScenarioNoteWith(out, nil, nil, ssr.Scope{})
 	}

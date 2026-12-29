@@ -34,6 +34,7 @@ type Page struct {
 	shell  *shell
 	access *accessLog
 
+	navigation   bool
 	errorPage    ErrorRenderer
 	setupPlugins func() (Services, []hydrationValue, error)
 	pluginState  []hydrationValue
@@ -51,7 +52,11 @@ func (p *Page) ClientOnly() {
 func (p *Page) Match(match func(string) *router.Route) bool {
 	p.Out.Route = match(p.r.URL.EscapedPath())
 	if p.Out.Route == nil {
-		http.NotFound(p.w, p.r)
+		if p.errorPage != nil || p.navigation {
+			p.WriteError(ErrBlocked)
+		} else {
+			http.NotFound(p.w, p.r)
+		}
 		return false
 	}
 	return true
@@ -62,6 +67,16 @@ var ErrBlocked = errors.New("navigation blocked")
 func (p *Page) fail(err error) {
 	if p.OnError != nil {
 		p.OnError(p.w, err)
+		return
+	}
+	p.WriteError(err)
+}
+
+// WriteError sends a public error in the current handler's response format.
+// Hosts can call it from Prepare, Document or OnError after mapping a failure.
+func (p *Page) WriteError(err error) {
+	if p.navigation {
+		p.navigationError(p.w, err)
 	} else if p.errorPage != nil {
 		p.renderError(err)
 	} else if errors.Is(err, context.DeadlineExceeded) {

@@ -1,4 +1,5 @@
 import { diagnose, failure } from '@go-ssr/compiler/core'
+import { walkBlockDeclarations, walkFunctionParams } from '@vue/compiler-dom'
 import { babelParse } from 'vue/compiler-sfc'
 
 const quote = JSON.stringify
@@ -50,8 +51,7 @@ const serviceType = (node, ctx?: string): ServiceType => {
   if (from) return { from }
 }
 
-// Keep the TypeScript return type for each key. Native components can only
-// consume values whose scalar type follows from literal data or another service.
+// Keep the inferred TypeScript keys. Native consumers also need a known scalar type.
 export const pluginServices = (source: string) => {
   const { program } = babelParse(source, { sourceType: 'module', plugins: ['typescript'] })
   const entry = program.body.find(node => node.type === 'ExportDefaultDeclaration')?.declaration
@@ -76,18 +76,44 @@ export const pluginServices = (source: string) => {
   }
   const ctx = setup.params[0]?.type === 'Identifier' ? setup.params[0].name : undefined
   const body = setup.body
-  const constants = new Map()
+  const globals = new Map()
+  const locals = new Map()
+  const binding = node => {
+    if (node?.type !== 'Identifier') return
+    const inSetup = node.start >= body.start! && node.end <= body.end!
+    if (inSetup && locals.has(node.name)) return locals.get(node.name)
+    return globals.get(node.name)
+  }
   const resolve = node => {
     if (node?.type === 'TSAsExpression' || node?.type === 'TSSatisfiesExpression') return resolve(node.expression)
-    return node?.type === 'Identifier' ? constants.get(node.name) : node
+    return node?.type === 'Identifier' ? binding(node)?.value : node
   }
-  const statements = body.type === 'BlockStatement' ? [...program.body, ...body.body] : program.body
-  for (const statement of statements) {
-    if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') continue
-    for (const { id, init } of statement.declarations) {
-      if (id.type === 'Identifier') constants.set(id.name, resolve(init))
+  const register = (statements, scope) => {
+    for (const statement of statements) {
+      if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') continue
+      for (const { id, init } of statement.declarations) {
+        if (id.type !== 'Identifier') continue
+        // Paired plugins can restore scalar services from dynamic hydration data.
+        const annotation = id.typeAnnotation?.typeAnnotation?.type
+        let type = binding(init)?.type
+        if (annotation === 'TSStringKeyword') type = 'string'
+        if (annotation === 'TSNumberKeyword') type = 'float64'
+        if (annotation === 'TSBooleanKeyword') type = 'bool'
+        scope.set(id.name, { value: resolve(init), type })
+      }
     }
   }
+  register(program.body, globals)
+
+  // Even bindings with no inferable type shadow outer names throughout setup.
+  const declareLocal = (id: { name: string }) => locals.set(id.name, undefined)
+  if (setup.type === 'FunctionExpression' && setup.id) declareLocal(setup.id)
+  walkFunctionParams(setup, declareLocal)
+  if (body.type === 'BlockStatement') {
+    walkBlockDeclarations(body, declareLocal)
+    register(body.body, locals)
+  }
+
   const visiting = new Set()
   const collect = provided => {
     if (visiting.has(provided)) throw failure(provided, 'Circular plugin service spread')
@@ -101,7 +127,9 @@ export const pluginServices = (source: string) => {
       }
       if (item.computed) continue
       const key = item.key.name ?? item.key.value
-      if (typeof key === 'string') services.set(key, serviceType(resolve(item.value), ctx))
+      if (typeof key !== 'string') continue
+      const type = binding(item.value)?.type
+      services.set(key, type ?? serviceType(resolve(item.value), ctx))
     }
     visiting.delete(provided)
   }

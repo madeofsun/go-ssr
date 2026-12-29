@@ -1,7 +1,10 @@
 import type { RouteRecordName } from 'vue-router'
 import { renderPage as renderVue } from '@go-ssr/platform-vue/server'
-import { app } from './app'
+import { plugins } from '../.go-ssr/templates/registrations.server'
+import { createDashboard } from './app'
 import { portfolioQueryOptions, type Portfolio } from '../src/core/portfolio.go'
+
+const app = createDashboard(plugins)
 
 export const renderPage = async (initialState: Portfolio, setup?: Record<string, unknown>) => {
   const { filter, compared, hidden, drawer, ...data } = initialState

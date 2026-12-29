@@ -5,14 +5,14 @@ package vueApp
 
 import (
 	"github.com/madeofsun/go-ssr/go-forks/vue-router"
-	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/middleware"
+	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/loaders"
 )
 
 var routeTable = router.NewTable([]router.Record{
-	{Name: "Holdings", Pattern: "^/holdings$", Segments: []string{"holdings"}, Middleware: []router.Middleware{view1.MiddlewarePortfolioGlobal}},
-	{Name: "Overview", Pattern: "^/$", Segments: []string{}, Middleware: []router.Middleware{view1.MiddlewarePortfolioGlobal}},
-	{Name: "Transactions", Pattern: "^/transactions$", Segments: []string{"transactions"}, Middleware: []router.Middleware{view1.MiddlewarePortfolioGlobal}},
-	{Name: "Watchlist", Pattern: "^/watchlist$", Segments: []string{"watchlist"}, Middleware: []router.Middleware{view1.MiddlewarePortfolioGlobal}},
+	{Name: "Holdings", Pattern: "^/holdings$", Segments: []string{"holdings"}, Loader: view1.RouteLoaderPortfolio},
+	{Name: "Overview", Pattern: "^/$", Segments: []string{}, Loader: view1.RouteLoaderPortfolio},
+	{Name: "Transactions", Pattern: "^/transactions$", Segments: []string{"transactions"}, Loader: view1.RouteLoaderPortfolio},
+	{Name: "Watchlist", Pattern: "^/watchlist$", Segments: []string{"watchlist"}, Loader: view1.RouteLoaderPortfolio},
 })
 
 func MatchRoute(path string) *router.Route {

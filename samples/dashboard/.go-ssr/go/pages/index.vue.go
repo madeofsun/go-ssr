@@ -224,6 +224,6 @@ func RenderPageIndexWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scop
 		{Name: "default", Render: slot2},
 	})
 	out.WriteString("</section>")
-	view2.RenderAssetLedgerWith(out, &view2.AssetLedgerProps{Title: "Holdings", Weekly: false}, nil, nil, ssr.Scope{})
+	view2.RenderAssetLedgerWith(out, &view2.AssetLedgerProps{Title: "Holdings", ShowPerformance: false}, nil, nil, ssr.Scope{})
 	out.WriteString("<!--]-->")
 }

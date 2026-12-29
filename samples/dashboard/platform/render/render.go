@@ -7,6 +7,7 @@ import (
 	"github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go"
 	core "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
 	stores "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/stores"
+	"github.com/madeofsun/go-ssr/samples/dashboard/src/plugins"
 )
 
 func Page(out *ssr.Buffer) {
@@ -28,7 +29,8 @@ func Model(snapshot *core.PortfolioSnapshot) *core.Portfolio {
 // HTML is for the in-memory Overview benchmark, which has no async children.
 func HTML(state *core.Portfolio) string {
 	out := ssr.Buffer{Route: vueApp.MatchRoute("/")}
-	out.SetRequest(context.Background(), nil)
+	ctx := context.Background()
+	out.SetRequest(ssr.WithServices(ctx, plugins.Account(ctx)), nil)
 	stores.SeedPortfolioStore(&out.Pinia, &stores.PortfolioStoreState{Model: state})
 	Page(&out)
 	if err := out.Err(); err != nil {

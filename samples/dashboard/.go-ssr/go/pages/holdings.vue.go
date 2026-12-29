@@ -16,6 +16,6 @@ func renderPageHoldings(out *ssr.Buffer) {
 func RenderPageHoldingsWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	outletAttrs0 := scopeIDs.Apply(attrs)
 	outletProp1 := ssr.TakeProp(&outletAttrs0, "title", ssr.Some[string]("Holdings"), true)
-	outletProp2 := ssr.TakeProp(&outletAttrs0, "weekly", ssr.Some[bool](true), true)
-	view1.RenderAssetLedgerWith(out, &view1.AssetLedgerProps{Title: *outletProp1, Weekly: *outletProp2}, outletAttrs0, nil, ssr.Scope{})
+	outletProp2 := ssr.TakeProp(&outletAttrs0, "showPerformance", ssr.Some[bool](true), true)
+	view1.RenderAssetLedgerWith(out, &view1.AssetLedgerProps{Title: *outletProp1, ShowPerformance: *outletProp2}, outletAttrs0, nil, ssr.Scope{})
 }

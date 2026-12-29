@@ -4,10 +4,9 @@
 package vueApp
 
 import (
-	_integration1 "github.com/madeofsun/go-ssr/go-forks/vuetify"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
-	view2 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/pages"
-	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/stores"
+	view2 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/layouts"
+	view1 "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/pages"
 )
 
 func RenderApp(out *ssr.Buffer) {
@@ -16,172 +15,40 @@ func RenderApp(out *ssr.Buffer) {
 }
 
 func renderAppWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
-	vPortfolio := view1.UsePortfolioStore(&out.Pinia)
-	vPages := []string{"Overview", "Holdings", "Watchlist", "Transactions"}
-	vStatus := ""
-	vDialog := ""
-	out.WriteString("<div")
-	out.RootAttrs(ssr.MergeAttrs(ssr.Attrs{ssr.OptionalAttr("data-refresh", func() *string {
-		if vStatus != "" {
-			return ssr.Some[string](vStatus)
-		}
-		return (*string)(nil)
-	}())}, attrs), scopeIDs)
-	out.WriteString("><div class=\"")
-	out.Text(ssr.Classes(ssr.ClassString("dashboard"), ssr.Classes(ssr.ClassIf("drawer-open", vPortfolio.State.Model.Drawer), ssr.ClassIf("private", vPortfolio.State.Model.Hidden))))
-	out.WriteString("\">")
-	if vPortfolio.State.Model.Drawer {
-		out.WriteString("<button class=\"scrim\" aria-label=\"Close navigation\"></button>")
-	} else {
-		out.WriteString("<!---->")
-	}
-	out.WriteString("<aside class=\"rail\"><div class=\"brand\"><svg viewBox=\"0 0 36 36\" width=\"36\" height=\"36\" aria-hidden=\"true\"><path d=\"M1 6h9l9 18-4 8z\" fill=\"#52c69d\"></path><path d=\"M13 6h8l3 6-4 8z\" fill=\"#a2e8a4\"></path><path d=\"M26 6h9L22 32h-9z\" fill=\"#c6f796\"></path></svg>Verdant </div><nav aria-label=\"Portfolio\"><!--[-->")
-	for i0 := range vPages {
-		out.WriteString("<button class=\"")
-		out.Text(ssr.Classes(ssr.ClassString("nav-item"), ssr.Classes(ssr.ClassIf("current", (vPortfolio.State.Model.Page == vPages[i0])))))
-		out.WriteString("\"")
-		out.Attr("aria-current", func() string {
-			if vPortfolio.State.Model.Page == vPages[i0] {
-				return "page"
-			}
-			return "false"
-		}())
-		out.WriteString("><i class=\"")
-		out.Text(ssr.Classes(ssr.ClassString("ico"), ssr.ClassString(vPages[i0])))
-		out.WriteString("\"></i>")
-		out.Text(vPages[i0])
-		out.WriteString("</button>")
-	}
-	var slot0 func(*ssr.Buffer, string)
-	out.WriteString("<!--]--></nav><div class=\"markets\"><h3>Markets</h3><div class=\"index\"><span>S&amp;P 500</span><strong>6,204.95</strong><small>+0.52%</small></div><div class=\"index\"><span>Nasdaq</span><strong>20,369.73</strong><small>+0.47%</small></div><div class=\"index\"><span>Dow Jones</span><strong>44,094.77</strong><small class=\"red\">−0.18%</small></div></div><div class=\"contours\"></div><button class=\"profile\">")
-	slot0 = func(out *ssr.Buffer, slotScope string) {
-		out.SlotContent()
-		out.WriteString("JD")
-	}
-	_integration1.VAvatar(out, struct{}{}, ssr.Attrs{{Name: "class", Value: ssr.ClassString("person")}}, ssr.Slots{
-		{Name: "default", Render: slot0},
-	})
-	var slot1 func(*ssr.Buffer, string)
-	out.WriteString("<span><b>Jamie Davis</b><small>Personal account</small></span><i class=\"ico settings\"></i></button></aside><main><header class=\"top\">")
-	slot1 = func(out *ssr.Buffer, slotScope string) {
-		out.SlotContent()
-		out.WriteString("<i class=\"ico menu\"")
-		out.WriteString(slotScope)
-		out.WriteString("></i>")
-	}
-	_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{
-		{Name: "class", Value: ssr.ClassString("mobile-menu square")},
-		{Name: "aria-label", Value: "Open navigation"},
-	}, ssr.Slots{
-		{Name: "default", Render: slot1},
-	})
-	out.WriteString("<div><h1>")
-	out.Text(vPortfolio.State.Model.Page)
-	var slot2 func(*ssr.Buffer, string)
-	out.WriteString("</h1><p>June 30, 2025</p></div><div class=\"actions\">")
-	slot2 = func(out *ssr.Buffer, slotScope string) {
-		out.SlotContent()
-		out.WriteString("<i class=\"ico magnify\"")
-		out.WriteString(slotScope)
-		out.WriteString("></i><span")
-		out.WriteString(slotScope)
-		out.WriteString(">Search assets</span><kbd")
-		out.WriteString(slotScope)
-		out.WriteString(">⌘ K</kbd>")
-	}
-	_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{
-		{Name: "class", Value: ssr.ClassString("search")},
-		{Name: "aria-label", Value: "Search assets"},
-	}, ssr.Slots{
-		{Name: "default", Render: slot2},
-	})
-	var slot3 func(*ssr.Buffer, string)
-	slot3 = func(out *ssr.Buffer, slotScope string) {
-		out.SlotContent()
-		out.WriteString("<i class=\"ico notify\"")
-		out.WriteString(slotScope)
-		out.WriteString("></i>")
-		if vPortfolio.State.Model.Unread {
-			out.WriteString("<b")
-			out.WriteString(slotScope)
-			out.WriteString("></b>")
-		} else {
-			out.WriteString("<!---->")
-		}
-	}
-	_integration1.VBtn(out, _integration1.VBtnProps{Variant: "text"}, ssr.Attrs{
-		{Name: "class", Value: ssr.ClassString("square bell")},
-		{Name: "aria-label", Value: "Notifications"},
-	}, ssr.Slots{
-		{Name: "default", Render: slot3},
-	})
-	var slot4 func(*ssr.Buffer, string)
-	slot4 = func(out *ssr.Buffer, slotScope string) {
-		out.SlotContent()
-		out.WriteString("<i class=\"ico plus\"")
-		out.WriteString(slotScope)
-		out.WriteString("></i><span")
-		out.WriteString(slotScope)
-		out.WriteString(">Add transaction</span>")
-	}
-	_integration1.VBtn(out, _integration1.VBtnProps{Variant: "flat"}, ssr.Attrs{
-		{Name: "class", Value: ssr.ClassString("primary-btn")},
-		{Name: "aria-label", Value: "Add transaction"},
-	}, ssr.Slots{
-		{Name: "default", Render: slot4},
-	})
-	out.WriteString("</div></header>")
 	switch out.Route.Name {
 	case "Holdings":
-		view2.RenderPageHoldingsWith(out, nil, nil, ssr.Scope{})
+		pageSlot := func(out *ssr.Buffer, slotScope string) {
+			out.SlotContent()
+			view1.RenderPageHoldingsWith(out, scopeIDs.Apply(attrs), nil, ssr.Scope{Slotted: slotScope})
+		}
+		view2.RenderLayoutDashboardWith(out, nil, ssr.Slots{
+			{Name: "default", Render: pageSlot},
+		}, ssr.Scope{})
 	case "Overview":
-		view2.RenderPageIndexWith(out, nil, nil, ssr.Scope{})
+		pageSlot := func(out *ssr.Buffer, slotScope string) {
+			out.SlotContent()
+			view1.RenderPageIndexWith(out, scopeIDs.Apply(attrs), nil, ssr.Scope{Slotted: slotScope})
+		}
+		view2.RenderLayoutDashboardWith(out, nil, ssr.Slots{
+			{Name: "default", Render: pageSlot},
+		}, ssr.Scope{})
 	case "Transactions":
-		view2.RenderPageTransactionsWith(out, nil, nil, ssr.Scope{})
+		pageSlot := func(out *ssr.Buffer, slotScope string) {
+			out.SlotContent()
+			view1.RenderPageTransactionsWith(out, scopeIDs.Apply(attrs), nil, ssr.Scope{Slotted: slotScope})
+		}
+		view2.RenderLayoutDashboardWith(out, nil, ssr.Slots{
+			{Name: "default", Render: pageSlot},
+		}, ssr.Scope{})
 	case "Watchlist":
-		view2.RenderPageWatchlistWith(out, nil, nil, ssr.Scope{})
+		pageSlot := func(out *ssr.Buffer, slotScope string) {
+			out.SlotContent()
+			view1.RenderPageWatchlistWith(out, scopeIDs.Apply(attrs), nil, ssr.Scope{Slotted: slotScope})
+		}
+		view2.RenderLayoutDashboardWith(out, nil, ssr.Slots{
+			{Name: "default", Render: pageSlot},
+		}, ssr.Scope{})
 	default:
 		out.WriteString("<!---->")
 	}
-	out.WriteString("<footer>Verdant demo · Illustrative data, in USD</footer></main></div>")
-	if vStatus != "" {
-		out.WriteString("<div class=\"data-status\" role=\"status\">")
-		if vStatus == "failed" {
-			out.WriteString("<!--[--> Refresh failed. Showing previous data. <button>Retry</button><!--]-->")
-		} else {
-			if vStatus == "chart" {
-				out.WriteString("<!--[-->Refreshing chart…<!--]-->")
-			} else {
-				out.WriteString("<!--[-->Refreshing portfolio…<!--]-->")
-			}
-		}
-		out.WriteString("</div>")
-	} else {
-		out.WriteString("<!---->")
-	}
-	if vDialog != "" {
-		var slot5 func(*ssr.Buffer, string)
-		var slot6 func(*ssr.Buffer, string)
-		slot5 = func(out *ssr.Buffer, slotScope string) {
-			out.SlotContent()
-			out.WriteString("<div class=\"data-status\" role=\"status\"")
-			out.WriteString(slotScope)
-			out.WriteString(">Loading dialog…</div>")
-		}
-		slot6 = func(out *ssr.Buffer, slotScope string) {
-			out.SlotContent()
-			out.WriteString("<div class=\"data-status\" role=\"alert\"")
-			out.WriteString(slotScope)
-			out.WriteString("> Could not load the dialog. <button type=\"button\"")
-			out.WriteString(slotScope)
-			out.WriteString(">Dismiss</button></div>")
-		}
-		out.Slot(ssr.Slots{
-			{Name: "fallback", Render: slot5},
-			{Name: "error", Render: slot6},
-		}.Get("fallback"), "", nil)
-	} else {
-		out.WriteString("<!---->")
-	}
-	out.WriteString("</div>")
 }

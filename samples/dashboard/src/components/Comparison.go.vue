@@ -2,13 +2,13 @@
 import { computed, ref } from 'vue'
 import { formatFixed } from '@go-ssr/runtime/format'
 import { VAvatar } from 'vuetify/components'
-import WeeklyNote from './WeeklyNote.go.vue'
+import PerformanceNote from './PerformanceNote.go.vue'
 import ScenarioNote from './ScenarioNote.go.vue'
 import type { Position } from '../core/portfolio.go'
 
 const props = defineProps<{
   items: Position[]
-  weekly: boolean
+  showPerformance: boolean
 }>()
 
 const emit = defineEmits<{
@@ -16,7 +16,7 @@ const emit = defineEmits<{
   clear: []
 }>()
 
-const note = computed(() => (props.weekly ? WeeklyNote : ScenarioNote))
+const note = computed(() => (props.showPerformance ? PerformanceNote : ScenarioNote))
 const change = ref(5)
 const factor = computed(() => change.value / 100)
 
@@ -50,10 +50,7 @@ const impact = (item: Position) => {
         </button>
       </article>
     </TransitionGroup>
-    <Suspense>
-      <component :is="note" />
-      <template #fallback><p>Loading weekly performance…</p></template>
-    </Suspense>
+    <component :is="note" />
     <Teleport to="#comparison-status">
       <span>Comparing {{ items.length }} of 3 assets at {{ change }}% price change.</span>
     </Teleport>

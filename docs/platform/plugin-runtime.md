@@ -61,7 +61,9 @@ const count = services.count
 ```
 
 Native rendering supports strings, booleans and numbers inferred from literals
-or forwarded services. Paired Go providers must supply `string`, `bool` and
+or forwarded services. For a paired plugin restoring dynamic data, declare
+a local constant with a scalar type such as `const accountName: string`
+and return it in `provide`. Paired Go providers must supply `string`, `bool` and
 `float64`, respectively. Missing or mismatched values fail the render.
 Keep objects and functions in plugins or ordinary Vue code. Browser-only
 providers contribute to `BrowserContext` and are unavailable to shared setup.

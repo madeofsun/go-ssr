@@ -1,31 +1,26 @@
 <script setup lang="ts">
+import portfolioLoader from '../loaders/portfolio.go'
 import { storeToRefs } from 'pinia'
 import { VBtn, VCard, VChip } from 'vuetify/components'
 import AssetLedger from '../components/AssetLedger.go.vue'
+import { useDashboardActions } from '../composables/useDashboardActions.client'
 import { usePortfolioStore } from '../stores/portfolio.go'
 
-definePage({ name: 'Overview' })
+definePage({ name: 'Overview', meta: { layout: 'dashboard', loader: portfolioLoader } })
 
 const portfolio = usePortfolioStore()
 const { model, heldCount } = storeToRefs(portfolio)
-const emit = defineEmits<{
-  navigate: [page: 'Holdings', filter: string]
-  open: [dialog: 'allocation' | 'filter']
-  asset: [symbol: string]
-  range: [period: string]
-  retryChart: []
-  privacy: []
-  compare: [symbol: string]
-  clearComparison: []
-  export: []
-}>()
+const actions = useDashboardActions()
 </script>
 
 <template>
   <section class="summary" aria-label="Performance">
     <VCard variant="flat" class="panel balance">
       <div class="total-label">
-        Total balance<button :aria-label="model.hidden ? 'Show balances' : 'Hide balances'" @click="emit('privacy')">
+        Total balance<button
+          :aria-label="model.hidden ? 'Show balances' : 'Hide balances'"
+          @click="actions.togglePrivacy()"
+        >
           <i :class="['ico', model.hidden ? 'reveal' : 'eye']"></i>
         </button>
       </div>
@@ -41,7 +36,7 @@ const emit = defineEmits<{
           v-for="range in model.ranges"
           :key="range"
           :aria-pressed="model.selectedRange === range"
-          @click="emit('range', range)"
+          @click="actions.selectRange(range)"
         >
           {{ range }}
         </button>
@@ -79,13 +74,13 @@ const emit = defineEmits<{
       </div>
       <div v-else class="chart chart-missing">
         <p role="status">Performance chart unavailable for this period.</p>
-        <button type="button" @click="emit('retryChart')">Retry chart</button>
+        <button type="button" @click="actions.retryChart()">Retry chart</button>
       </div>
     </VCard>
     <VCard variant="flat" class="panel allocation">
       <div class="section-title">
         <h2>Allocation</h2>
-        <VBtn variant="text" class="small-icon" aria-label="Allocation details" @click="emit('open', 'allocation')"
+        <VBtn variant="text" class="small-icon" aria-label="Allocation details" @click="actions.open('allocation')"
           ><i class="ico expand"></i
         ></VBtn>
       </div>
@@ -96,7 +91,7 @@ const emit = defineEmits<{
         <button
           v-for="segment in model.segments"
           :key="segment.name"
-          @click="segment.name === 'Cash' ? emit('open', 'allocation') : emit('navigate', 'Holdings', segment.name)"
+          @click="segment.name === 'Cash' ? actions.open('allocation') : actions.visit('Holdings', segment.name)"
         >
           <i :style="{ background: segment.color }"></i><span>{{ segment.name }}</span
           ><strong>{{ segment.share }}</strong>
@@ -104,13 +99,5 @@ const emit = defineEmits<{
       </div>
     </VCard>
   </section>
-  <AssetLedger
-    title="Holdings"
-    :weekly="false"
-    @open="emit('open', $event)"
-    @asset="emit('asset', $event)"
-    @compare="emit('compare', $event)"
-    @clear-comparison="emit('clearComparison')"
-    @export="emit('export')"
-  />
+  <AssetLedger title="Holdings" :show-performance="false" />
 </template>

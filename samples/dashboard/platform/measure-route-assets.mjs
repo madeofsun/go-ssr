@@ -11,19 +11,33 @@ import { build } from 'vite'
 import { generate } from '@go-ssr/platform-vue/generate'
 import { projectVite } from '@go-ssr/platform-vue/vite'
 import { project } from './project.ts'
+import { routeFixture } from './route-fixture.mjs'
 
 const paths = { Overview: '/', Holdings: '/holdings', Transactions: '/transactions', Watchlist: '/watchlist' }
 const modes = ['async', 'sync']
 const rounds = 7
+const copies = Number(process.env.ROUTE_COPIES ?? 1)
+assert.ok(Number.isInteger(copies) && copies >= 1 && copies <= 100, 'ROUTE_COPIES must be an integer from 1 to 100')
+const state = routeFixture(copies)
+const holdings = state.positions.filter(asset => asset.units !== 0).length
+const expectedRows = {
+  Overview: holdings,
+  Holdings: holdings,
+  Watchlist: state.positions.filter(asset => asset.watched).length,
+  Transactions: state.trades.length,
+}
 const workspace = fileURLToPath(new URL('../../../', import.meta.url))
 const client = fileURLToPath(new URL('dist/client', project.root))
 mkdirSync(join(workspace, 'dist'), { recursive: true })
 const scratch = mkdtempSync(join(workspace, 'dist/route-assets-'))
 const saved = join(scratch, 'client')
 const children = []
+const fixture = join(scratch, 'fixture.json')
+writeFileSync(fixture, JSON.stringify({ state }))
+console.log('Rows per route', expectedRows)
 
 const server = async binary => {
-  const process = spawn(binary, ['-addr', '127.0.0.1:0'], { cwd: workspace })
+  const process = spawn(binary, ['-addr', '127.0.0.1:0', '-fixture', fixture], { cwd: workspace })
   children.push(process)
   const [origin] = await Promise.race([
     once(createInterface({ input: process.stdout }), 'line'),
@@ -79,6 +93,7 @@ const measure = async (browser, origin, name, directory, matched) => {
     const response = await page.goto(origin + paths[name], { waitUntil: 'networkidle' })
     assert.equal(response.status(), 200)
     assert.equal(await page.locator('#app h1').textContent(), name)
+    assert.equal(await page.locator('tbody tr').count(), expectedRows[name])
     assert.deepEqual(errors, [])
 
     const { modules, styles } = matched[name] ?? { modules: [], styles: [] }

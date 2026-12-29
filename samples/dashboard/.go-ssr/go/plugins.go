@@ -4,10 +4,16 @@ package vueApp
 
 import (
 	platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
+	ssr "github.com/madeofsun/go-ssr/packages/runtime/go/ssr"
+	plugins1 "github.com/madeofsun/go-ssr/samples/dashboard/src/plugins"
 )
 
 func Plugins() []platform.Plugin {
-	plugins := []platform.Plugin{}
-
+	plugins := []platform.Plugin{plugins1.PluginAccount}
+	plugins[0].Filename = "account.go"
 	return plugins
+}
+
+func ErrorPage(out *ssr.Buffer, code int, message string) {
+	RenderError(out, &ErrorProps{StatusCode: float64(code), StatusMessage: message})
 }

@@ -5,6 +5,7 @@ package main
 import (
 	"flag"
 	"log"
+	"net/http"
 	"os"
 	"time"
 
@@ -29,9 +30,26 @@ func main() {
 		log.Fatal(err)
 	}
 
-	handler, err := liveDashboard(client)
-	if err != nil {
+	if err := serveDashboard(*addr, client); err != nil {
 		log.Fatal(err)
 	}
-	log.Fatal(platform.Serve(*addr, handler))
+}
+
+func serveDashboard(addr string, client *data.Client) error {
+	users, err := openAccounts(addr)
+	if err != nil {
+		return err
+	}
+
+	var handler http.Handler
+	if users == nil {
+		handler, err = liveDashboard(client)
+	} else {
+		defer users.db.Close()
+		handler, err = users.dashboard(client)
+	}
+	if err != nil {
+		return err
+	}
+	return platform.Serve(addr, handler)
 }

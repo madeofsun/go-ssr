@@ -677,18 +677,16 @@ func LoadDashboardSequential(ctx context.Context, client *data.Client, argParams
 	return routine.Finish[*PortfolioSnapshot](ctx, value1)
 }
 
-func LoadWeekPercent(ctx context.Context, client *data.Client) (string, error) {
+func LoadPeriodPercent(ctx context.Context, client *data.Client, argRange string) (string, error) {
 	if err := routine.Err(ctx); err != nil {
 		return "", err
 	}
-	value0, err := sharedFetchTrend(ctx, client, "1W")
+	value0, err := sharedFetchTrend(ctx, client, argRange)
 	if err := routine.Check(ctx, err); err != nil {
 		return "", err
 	}
-	return routine.Finish[string](ctx, func() string {
-		if value0 != nil {
-			return value0.Percent
-		}
-		return ""
-	}())
+	if !(value0 != nil) || (value0.Percent == "") {
+		return "", routine.Check(ctx, errors.New("Missing performance"))
+	}
+	return routine.Finish[string](ctx, value0.Percent)
 }

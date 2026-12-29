@@ -97,14 +97,29 @@ const checkPath = (path: string) => {
   }
 }
 
+// A browser may mount multiple apps. Only the opted-in declaration gets credentials,
+// even when another query uses the same URL.
+const credentialed = new WeakMap<object, Record<string, string>>()
+
+export const allowSameOriginCredentials = (
+  endpoint: { readonly path: string },
+  headers: Record<string, string> = {},
+) => {
+  if (typeof window === 'undefined') throw new Error('Browser credentials require a browser')
+  checkPath(endpoint.path)
+  credentialed.set(endpoint, { ...headers })
+}
+
 const request = async <Output extends object>(
+  endpoint: object,
   url: string,
   options: RequestOptions,
   intent: 'Query' | 'Mutation',
   contract?: EndpointContract,
 ): Promise<Output> => {
   const { signal, body } = options
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const authenticated = credentialed.get(endpoint)
+  const headers: Record<string, string> = { ...authenticated, Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
 
   const response = await fetch(url, {
@@ -112,7 +127,7 @@ const request = async <Output extends object>(
     body,
     signal,
     cache: 'no-store',
-    credentials: 'omit',
+    credentials: authenticated ? 'same-origin' : 'omit',
     redirect: 'error',
     mode: 'same-origin',
     headers,
@@ -151,7 +166,7 @@ export function defineQuery<Input extends object, Output extends object>(
     if (method === 'POST') {
       const body = jsonBody(params, contract)
       checkCancelled?.()
-      return request(path, { body, signal }, 'Query', contract)
+      return request(endpoint, path, { body, signal }, 'Query', contract)
     }
 
     const query = new URLSearchParams()
@@ -165,10 +180,11 @@ export function defineQuery<Input extends object, Output extends object>(
     const url = query.size ? path + '?' + query : path
     // URL encoding can exhaust the deadline before the timer callback runs.
     checkCancelled?.()
-    return request(url, { signal }, 'Query', contract)
+    return request(endpoint, url, { signal }, 'Query', contract)
   }
 
-  return Object.assign(bindQuery(load), { path })
+  const endpoint = Object.assign(bindQuery(load), { path })
+  return endpoint
 }
 
 export const defineMutation = <Input extends object, Output extends object>(
@@ -176,13 +192,13 @@ export const defineMutation = <Input extends object, Output extends object>(
   contract?: EndpointContract,
 ) => {
   checkPath(path)
-  return {
+  const endpoint = {
     path,
     useMutation() {
       const mutation = useMutation({
         mutation: async (params: Input, { signal }) => {
           if (typeof window === 'undefined') throw new Error('Mutations require a browser')
-          return request<Output>(path, { signal, body: jsonBody(params, contract) }, 'Mutation', contract)
+          return request<Output>(endpoint, path, { signal, body: jsonBody(params, contract) }, 'Mutation', contract)
         },
       })
       return {
@@ -194,4 +210,5 @@ export const defineMutation = <Input extends object, Output extends object>(
       }
     },
   }
+  return endpoint
 }

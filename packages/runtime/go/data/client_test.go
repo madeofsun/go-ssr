@@ -231,3 +231,56 @@ func TestOutboundQueriesOnlySendDeclaredData(t *testing.T) {
 	})
 	host.ServeHTTP(httptest.NewRecorder(), incoming)
 }
+
+func TestResultHookRunsOnlyAfterDecodingOnItsOwnClient(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/invalid" {
+			io.WriteString(w, "null")
+			return
+		}
+		io.WriteString(w, `{"label":"base"}`)
+	}))
+	defer upstream.Close()
+
+	base, err := NewClient(upstream.URL, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type ownerKey struct{}
+	ctx := context.WithValue(t.Context(), ownerKey{}, "alice")
+	denied := errors.New("missing owner")
+	private := base.WithResultHook(func(ctx context.Context, path string, value any) error {
+		if path != "/portfolio" {
+			t.Fatalf("unexpected result hook for %s", path)
+		}
+		owner, ok := ctx.Value(ownerKey{}).(string)
+		if !ok {
+			return denied
+		}
+		record := value.(*result)
+		record.Label += " " + owner
+		return nil
+	})
+
+	value, err := Get[result](ctx, private, "/portfolio", nil)
+	if err != nil || value.Label != "base alice" {
+		t.Fatalf("private result %v, error %v", value, err)
+	}
+
+	value, err = Get[result](ctx, base, "/portfolio", nil)
+	if err != nil || value.Label != "base" {
+		t.Fatalf("base result %v, error %v", value, err)
+	}
+
+	value, err = Get[result](t.Context(), private, "/portfolio", nil)
+	if !errors.Is(err, denied) || value != nil {
+		t.Fatalf("unowned result %v, error %v", value, err)
+	}
+
+	value, err = Get[result](ctx, private, "/invalid", nil)
+	if err == nil || value != nil {
+		t.Fatalf("invalid result %v, error %v", value, err)
+	}
+}

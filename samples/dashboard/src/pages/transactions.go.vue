@@ -1,24 +1,23 @@
 <script setup lang="ts">
+import portfolioLoader from '../loaders/portfolio.go'
 import { storeToRefs } from 'pinia'
 import { VAvatar, VBtn, VCard, VTable } from 'vuetify/components'
+import { useDashboardActions } from '../composables/useDashboardActions.client'
 import { usePortfolioStore } from '../stores/portfolio.go'
 
 defineOptions({ inheritAttrs: false })
-definePage({ name: 'Transactions' })
+definePage({ name: 'Transactions', meta: { layout: 'dashboard', loader: portfolioLoader } })
 
 const portfolio = usePortfolioStore()
 const { model } = storeToRefs(portfolio)
-const emit = defineEmits<{
-  asset: [symbol: string]
-  export: []
-}>()
+const actions = useDashboardActions()
 </script>
 
 <template>
   <VCard variant="flat" class="panel ledger">
     <div class="section-title ledger-top">
       <h2>Transaction history</h2>
-      <VBtn variant="text" class="export" @click="emit('export')"><i class="ico download"></i>Export</VBtn>
+      <VBtn variant="text" class="export" @click="actions.exportCurrent()"><i class="ico download"></i>Export</VBtn>
     </div>
     <VTable class="holdings activity">
       <thead>
@@ -32,7 +31,7 @@ const emit = defineEmits<{
         </tr>
       </thead>
       <tbody>
-        <tr v-for="trade in model.trades" :key="trade.id" @click="emit('asset', trade.symbol)">
+        <tr v-for="trade in model.trades" :key="trade.id" @click="actions.openAsset(trade.symbol)">
           <td>
             <button class="asset">
               <VAvatar :class="['token', trade.symbol]"><i></i></VAvatar><b>{{ trade.symbol }}</b>

@@ -1,4 +1,15 @@
-import { createApp, createSSRApp, defineComponent, h, onErrorCaptured, shallowRef, type App, type Component } from 'vue'
+import {
+  createApp,
+  createSSRApp,
+  defineComponent,
+  h,
+  inject,
+  onErrorCaptured,
+  shallowRef,
+  type App,
+  type Component,
+  type InjectionKey,
+} from 'vue'
 import { createPinia, type Pinia, type StateTree } from 'pinia'
 import {
   createMemoryHistory,
@@ -47,6 +58,17 @@ export type QuerySnapshot = {
   error?: true
 }
 
+type NavigationLoaders = ReturnType<typeof navigationLoaders>
+const pendingUpdates: InjectionKey<NavigationLoaders['updatePending']> = Symbol('pending query updates')
+
+// Register a synchronous edit for snapshots from a read already in flight.
+// The edit runs before merge and is discarded if the read is superseded.
+export const usePendingQueryUpdates = (): NavigationLoaders['updatePending'] => {
+  const update = inject(pendingUpdates)
+  if (!update) throw new Error('Pending query updates require a browser app created with defineApp')
+  return update
+}
+
 type QueryCache = {
   install(app: App): void
   storeIds: readonly string[]
@@ -80,6 +102,7 @@ type MountOptions = {
 type Application = {
   root: Component
   errorPage?: Component
+  navigationErrors?: 'inline' | 'page'
   routes: readonly RouteRecordRaw[]
   middleware: Record<string, Middleware>
   navigationEndpoint?: string
@@ -90,13 +113,14 @@ type Application = {
 export const defineApp = ({
   root,
   errorPage,
+  navigationErrors = 'page',
   routes,
   middleware,
   navigationEndpoint,
   plugins = {},
   install,
 }: Application) => {
-  let browser: ReturnType<typeof navigationLoaders> | undefined
+  let browser: NavigationLoaders | undefined
   const browserPlan = planPlugins(plugins)
   const shared = Object.entries(plugins).filter(([file]) => !file.endsWith('.client.ts'))
   const serverPlan =
@@ -132,16 +156,18 @@ export const defineApp = ({
       // A redirect supplies its own params, independent of the previous route.
       resolve: target => router.resolve(target as RouteLocationRaw, START_LOCATION),
     })
+    let loaders: NavigationLoaders | undefined
     if (ssr) {
       router.beforeEach(guard)
     } else {
-      browser = navigationLoaders(
+      loaders = navigationLoaders(
         router,
         navigationEndpoint,
         readState<LoaderState[]>('loader-state'),
         queries.merge,
         guard,
       )
+      browser = loaders
     }
 
     const failure = shallowRef<PublicError>()
@@ -163,7 +189,7 @@ export const defineApp = ({
         })
       : root
     if (errorPage) {
-      router.onError(showError)
+      if (navigationErrors === 'page') router.onError(showError)
       router.afterEach((_to, _from, problem) => {
         if (!problem) failure.value = undefined
       })
@@ -175,6 +201,7 @@ export const defineApp = ({
       queries.install(instance)
       instance.use(router)
       instance.provide(servicesKey, plugins.services)
+      if (loaders) instance.provide(pendingUpdates, loaders.updatePending)
       provideSetup(instance, setup)
       install?.(instance, ssr)
       return instance

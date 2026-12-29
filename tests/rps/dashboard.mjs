@@ -61,12 +61,14 @@ try {
     // Match Go's fixed-age benchmark fixture.
     for (const entry of queries) entry.ageMs = 0
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end(routeHead(state.page) + stateScripts() + mount + html + tail)
+    // The Node benchmark runs a fixed route with the same page and range reads as Go.
+    const loaders = [{ name: state.page, dependencies: { name: true, query: { keys: ['range'] } } }]
+    res.end(routeHead(state.page) + stateScripts(undefined, loaders) + mount + html + tail)
   })
   node.listen(0, '127.0.0.1')
   await once(node, 'listening')
   const servers = { Node: node.address().port, Go: Number(new URL(origin).port) }
-  await benchmark(servers, pages, [1, 4, 16, 64])
+  await benchmark(servers, pages, process.argv.includes('--check') ? [] : [1, 4, 16, 64])
 } finally {
   node.close()
   go.kill()

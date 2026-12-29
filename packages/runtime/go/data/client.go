@@ -20,8 +20,9 @@ const maxBodyBytes = 2 << 20
 
 // Client can be shared across requests. It holds no user state or response cache.
 type Client struct {
-	origin url.URL
-	http   *http.Client
+	origin     url.URL
+	http       *http.Client
+	resultHook func(context.Context, string, any) error
 }
 
 func validOrigin(u *url.URL) bool {
@@ -43,6 +44,14 @@ func NewClient(origin string, timeout time.Duration) (*Client, error) {
 		},
 	}
 	return &Client{origin: *u, http: client}, nil
+}
+
+// WithResultHook returns a separate client that applies host policy to each
+// decoded result before publication. The hook receives the declared path and
+// a pointer to the fresh result. It must be safe for concurrent calls.
+func (client Client) WithResultHook(hook func(context.Context, string, any) error) *Client {
+	client.resultHook = hook
+	return &client
 }
 
 // Get sends the declared URL parameters to the configured origin.
@@ -98,6 +107,11 @@ func request[T any](ctx context.Context, client *Client, method, path string, pa
 	var result T
 	if err := routine.Check(ctx, json.Unmarshal(raw, &result)); err != nil {
 		return nil, err
+	}
+	if client.resultHook != nil {
+		if err := routine.Check(ctx, client.resultHook(ctx, path, &result)); err != nil {
+			return nil, err
+		}
 	}
 	return &result, nil
 }

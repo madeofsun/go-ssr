@@ -78,7 +78,7 @@ on descendant pages. Only an exact match gets `aria-current="page"`.
   custom regular expressions, query-driven rendering, custom
   link slots and dynamic registration are outside the current native subset.
 
-The [dashboard](../samples/dashboard.md) uses the same scanner and middleware with four flat pages.
+The [dashboard](../samples/dashboard.md) uses the same scanner and one navigation loader across four flat pages.
 
 ## Named layouts and page state
 
@@ -291,6 +291,12 @@ JSON in `{ "error": { "statusCode": 403, "statusMessage": "Access denied" } }`.
 A host-provided `Page.OnError` takes precedence. For a custom response, the
 browser uses the message only when the JSON error status matches the HTTP
 status. Other response bodies stay out of the error page.
+
+Use `Page.WriteError` in `Prepare`, `Document` or `OnError` to send a mapped
+public error in the format of the current handler. A configured error page
+also handles unmatched document routes. By default, a router error displays
+that page. Set `navigationErrors: 'inline'` when your app provides its own
+`router.onError` recovery UI and keeps the previous route mounted.
 
 ## Navigation loaders
 

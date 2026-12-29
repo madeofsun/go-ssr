@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePluginServices } from '@go-ssr/platform-vue'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { VAvatar, VBtn, VCard, VDialog } from 'vuetify/components'
@@ -7,6 +8,8 @@ import type { Order } from '../core/portfolio.client'
 import AssetDetails from './dialogs/AssetDetails.vue'
 import AssetSearch from './dialogs/AssetSearch.vue'
 import TradeForm from './dialogs/TradeForm.vue'
+
+const { accountName, accountInitials } = usePluginServices()
 
 const { model: portfolio } = storeToRefs(usePortfolioStore())
 const dialog = defineModel<string>({ required: true })
@@ -99,7 +102,7 @@ const togglePrivacy = () => {
         <VBtn class="primary-btn" variant="flat" @click="exportHoldings">Download holdings</VBtn>
       </template>
       <template v-else-if="dialog === 'profile'">
-        <div class="choice"><VAvatar class="person">JD</VAvatar>Jamie Davis</div>
+        <div class="choice"><VAvatar class="person">{{ accountInitials }}</VAvatar>{{ accountName }}</div>
         <p>Personal demo portfolio · USD</p>
         <VBtn class="primary-btn" variant="flat" @click="togglePrivacy">
           {{ portfolio.hidden ? 'Show' : 'Hide' }} balances

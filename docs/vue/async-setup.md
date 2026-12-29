@@ -15,13 +15,13 @@ await it directly in a top-level `const`.
 
 ```vue
 <script setup lang="ts">
-import { loadWeekPercent } from '../core/portfolio.go'
+import { loadPeriodPercent } from '../core/portfolio.go'
 
-const percent = await loadWeekPercent()
+const percent = await loadPeriodPercent('1W')
 </script>
 
 <template>
-  <p>{{ percent === '' ? 'Weekly performance unavailable' : percent }}</p>
+  <strong>Portfolio last week · {{ percent }}</strong>
 </template>
 ```
 
@@ -30,6 +30,13 @@ HTML, Teleports and setup data in template order. On a new browser mount,
 Vue can show a Suspense `#fallback` while those setups run. Each loader
 still runs its own awaits in order. Use `Routine.parallel` when independent
 reads need to overlap inside one loader.
+
+In the dashboard, open Holdings and compare an asset. The
+[comparison panel](../../samples/dashboard/src/components/PerformanceNote.go.vue)
+loads the weekly and [monthly](../../samples/dashboard/src/components/MonthlyContext.go.vue)
+percentages in separate components. Each has a 500 ms deadline and its own
+Suspense and error boundaries. Retrying one period leaves the other visible.
+Only the two percentages or their public errors enter the setup payload.
 
 **Every awaited setup result is public hydration data.** Return only the
 fields needed in the browser. Supported values are JSON scalars, named records,

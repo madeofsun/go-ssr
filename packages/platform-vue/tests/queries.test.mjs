@@ -52,3 +52,29 @@ for (const status of ['success', 'error']) {
     })
   })
 }
+
+test('browser credentials apply only to the selected declaration at the same path', async t => {
+  const { allowSameOriginCredentials, defineQuery } = await import('@go-ssr/runtime/data')
+  const personal = defineQuery('/api/summary')
+  const publicQuery = defineQuery('/api/summary')
+  assert.throws(() => allowSameOriginCredentials(personal), /require a browser/)
+
+  globalThis.window = {}
+  t.after(() => {
+    delete globalThis.window
+  })
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    requests.push([options.credentials, options.headers['X-Profile'], options.mode, options.redirect])
+    return Response.json({})
+  })
+
+  allowSameOriginCredentials(personal, { 'X-Profile': 'current' })
+  await personal({})
+  await publicQuery({})
+
+  assert.deepEqual(requests, [
+    ['same-origin', 'current', 'same-origin', 'error'],
+    ['omit', undefined, 'same-origin', 'error'],
+  ])
+})

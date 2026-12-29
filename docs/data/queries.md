@@ -160,7 +160,7 @@ the summary, `selectedRange` and nullable chart into a `PortfolioSnapshot`.
 The [compiler](../../packages/compiler/src/modules.ts) generates a typed Go query,
 a path constant and a [native loader](../../samples/dashboard/.go-ssr/go/core/portfolio.ts.go).
 The [HTTP handler](../../samples/dashboard/platform/http.go) validates the URL and runs the
-[compiled middleware](../../samples/dashboard/.go-ssr/go/middleware/portfolio.global.ts.go)
+[compiled route loader](../../samples/dashboard/.go-ssr/go/loaders/portfolio.ts.go)
 with the incoming request context before rendering. Only the page name and
 chart range go to the loader.
 
@@ -174,8 +174,9 @@ Keep secrets out of the response type.
 [Browser startup](../../samples/dashboard/platform/entry-client.ts) reuses the embedded
 state even when the chart is missing. Hydration issues no queries. The
 client-only route runs the loader on startup. On page or range changes, including
-through browser history, [usePortfolio](../../samples/dashboard/src/composables/usePortfolio.client.ts) calls the
-[TypeScript client](../../packages/runtime/src/data.ts) and aborts superseded requests.
+through browser history, the [navigation adapter](../vue/routing.md#navigation-loaders)
+requests the next snapshot from Go and cancels superseded requests.
+A browser can also run the same loader directly.
 
 ```ts
 import { Routine } from '@go-ssr/runtime/async'
@@ -186,10 +187,11 @@ const state = await Routine.run(root, loadDashboard, { page: 'Watchlist', range:
 
 The [same-origin Go routes](../../samples/dashboard/platform/queries.go) validate each
 browser query and forward only that query to the service. Vite preview proxies
-the same paths to the service. The combined `/api/portfolio?page=Overview&range=6M`
+the same paths to the dashboard host. The combined `/api/portfolio?page=Overview&range=6M`
 endpoint remains available to callers that need the full snapshot.
 The [sample data](../../samples/portfolio-service/src/fixture.mjs) is
-fictional. The watchlist is saved in the service. Simulated trades are local to
+fictional. The service stores the shared watchlist. The dashboard host stores
+private watchlists. Simulated trades are local to
 the mounted browser view.
 
 `defineQuery` declares a read. Use it for endpoints that the host allows during
@@ -249,17 +251,32 @@ const save = async () => {
 Colada tracks pending and error state. The [dashboard action](../../samples/dashboard/src/components/dialogs/AssetDetails.vue)
 shows pending, retry and active query invalidation.
 
+A navigation response can still be in flight when a mutation succeeds.
+In browser setup, `usePendingQueryUpdates()` from `@go-ssr/platform-vue`
+returns a function that registers a synchronous edit on the current navigation
+or route refresh. The edit receives each query snapshot just before it enters
+the cache. Check the key before editing. A canceled read discards its edits.
+Later reads and the current cache are unaffected. The dashboard applies
+acknowledged membership to both asset lists and revalidates the destination
+for changes made in other tabs.
+
 ### Host and credential handling
 
 The Go client constructs a fresh request to the configured origin. The
 incoming cookie, authorization, `Sec-Fetch-*` headers and raw URL stay on the
-host. Browser transport uses `credentials: 'omit'`, same-origin mode and a
+host. By default, browser transport uses `credentials: 'omit'`, same-origin mode and a
 redirect error policy. Browsers can add their own Fetch Metadata headers.
-Applications that need credentials must add them in an application-owned
-helper after deciding which origin and endpoints should receive them.
+To enable same-origin browser credentials for specific declarations,
+call `allowSameOriginCredentials` from `@go-ssr/runtime/data` during browser
+startup. The [dashboard plugin](../../samples/dashboard/src/plugins/credentials.client.ts)
+opts in only when the host enables private accounts. The optional second
+argument adds request headers. Configuration follows the declaration object
+for its lifetime, so use separate declarations for anonymous calls to the
+same endpoint. Redirects still fail. Go never forwards incoming credentials
+to the service.
 
-The host owns endpoint validation, authentication, authorization and any
-policy for cross-site requests. The sample accepts anonymous updates to demo data. Choosing and testing a CSRF
-policy remains open before adding authenticated mutations.
+The host owns endpoint validation, authentication, authorization and
+cross-site request policy. See the [local watchlist example](../samples/dashboard.md#private-watchlists-on-the-local-dashboard)
+for an application-specific policy. Anonymous mode still edits shared demo data.
 
 Run `npm run test:dashboard` to exercise the two servers and the browser flow.

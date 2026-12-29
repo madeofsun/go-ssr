@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { usePendingQueryUpdates } from '@go-ssr/platform-vue'
 import { useQueryCache } from '@pinia/colada'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { VAvatar, VBtn } from 'vuetify/components'
-import { updateWatchlist, type Position } from '../../core/portfolio.go'
+import { updateWatchlist, type PortfolioSnapshot, type Position } from '../../core/portfolio.go'
 import { money } from '../../utils/portfolioView'
 
 const props = defineProps<{
@@ -14,6 +15,7 @@ const emit = defineEmits<{
   trade: []
 }>()
 const cache = useQueryCache()
+const updatePending = usePendingQueryUpdates()
 const watchlist = updateWatchlist.useMutation()
 const { error, isLoading } = watchlist
 const refreshing = ref(false)
@@ -41,6 +43,19 @@ const toggle = async () => {
     return
   }
 
+  // Cache invalidation cannot reach a snapshot still held by the router.
+  updatePending(query => {
+    if (query.key[0] !== 'portfolio' || !query.data) return
+    const snapshot = query.data as PortfolioSnapshot
+    for (const items of [snapshot.positions, snapshot.assets]) {
+      const match = items.find(item => item.symbol === symbol)
+      if (match) match.watched = !watched
+    }
+
+    // A different tab may have changed membership before this save was acknowledged.
+    // Revalidate the destination once its query has become active.
+    void nextTick(() => cache.invalidateQueries({ key: query.key, active: true }))
+  })
   await refresh()
 }
 </script>

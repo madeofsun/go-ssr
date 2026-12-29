@@ -371,3 +371,30 @@ for (const source of ['middleware', 'loader']) {
     assert.deepEqual(requests, [['home'], ['home']])
   })
 }
+
+test('pending edits affect only the overlapping read, in acknowledgement order', async t => {
+  const router = routerWithProducts()
+  const publications = []
+  const api = navigationLoaders(router, '/navigation', [], entries => publications.push(entries[0].data))
+  t.mock.method(globalThis, 'fetch', async () => result(['shop'], 'snapshot'))
+
+  await router.push('/shop/a')
+  const refresh = api.refresh()
+  api.updatePending(query => {
+    query.data += ' first'
+  })
+  api.updatePending(query => {
+    query.data += ' second'
+  })
+  await refresh
+
+  const obsolete = api.refresh()
+  api.updatePending(query => {
+    query.data = 'obsolete'
+  })
+  await router.push('/shop/b')
+  await obsolete
+  await api.refresh()
+
+  assert.deepEqual(publications, ['snapshot', 'snapshot first second', 'snapshot', 'snapshot'])
+})

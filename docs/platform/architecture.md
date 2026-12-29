@@ -80,7 +80,7 @@ the app root. See the [dashboard shell](../../samples/dashboard/index.html).
 
 Both frontends start their shared component tree at `src/App.go.vue`.
 The [playground app](../../samples/playground/src/App.go.vue) passes its books to the
-active [route](../vue/routing.md#playground-routing). The [dashboard app](../../samples/dashboard/src/App.go.vue) hosts the
+active [route](../vue/routing.md#playground-routing). The [dashboard layout](../../samples/dashboard/src/layouts/dashboard.go.vue) hosts the
 active dashboard page, navigation, refresh status and browser dialogs. Both the browser and
 server use that same root component. Use `.go.vue` for shared components
 and plain `.vue` for [browser-only components](../vue/client-only.md#client-only-components) inside
@@ -89,7 +89,7 @@ and plain `.vue` for [browser-only components](../vue/client-only.md#client-only
 | Location | Responsibility | Example |
 | --- | --- | --- |
 | `pages/` | Compose a complete screen | [index.go.vue](../../samples/playground/src/pages/%5Bshelf%5D/index.go.vue) |
-| `middleware/` | Run shared navigation rules before mounting | [portfolio.global.go.ts](../../samples/dashboard/src/middleware/portfolio.global.go.ts) |
+| `loaders/` | Load data for matching route records | [portfolio.go.ts](../../samples/dashboard/src/loaders/portfolio.go.ts) |
 | `components/` | Render parts of a screen, including client-only widgets | [AssetRows.go.vue](../../samples/dashboard/src/components/AssetRows.go.vue) |
 | `stores/` | Share Pinia state across components | [counter.go.ts](../../samples/playground/src/stores/counter.go.ts), [portfolio.go.ts](../../samples/dashboard/src/stores/portfolio.go.ts) |
 | `composables/` | Keep Vue composables that use reactivity or lifecycle hooks | [useNavigation.client.ts](../../samples/dashboard/src/composables/useNavigation.client.ts), [useChartTooltip.client.ts](../../samples/dashboard/src/composables/useChartTooltip.client.ts) |

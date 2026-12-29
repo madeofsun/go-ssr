@@ -41,7 +41,7 @@ const increment = $clientOnly(() => {
 - **Variables follow their uses.** In this example `count` contributes to
   the HTML, so it stays shared. Only `increment` uses `history`, so its
   initializer runs exclusively in the browser. The same rule applies to
-  [dashboard composables](../../samples/dashboard/src/App.go.vue) and their imports.
+  [dashboard composables](../../samples/dashboard/src/layouts/dashboard.go.vue) and their imports.
   Destructured bindings share one initializer. A shared use of any field
   keeps the whole declaration in SSR.
 - **Functions declare their boundary.** Pass one inline arrow or function

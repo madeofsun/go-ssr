@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 
+	"github.com/madeofsun/go-ssr/packages/runtime/go/apperror"
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 	core "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
 	portfolio "github.com/madeofsun/go-ssr/samples/portfolio-service/src"
@@ -18,17 +19,20 @@ import (
 const portfolioAddr = "127.0.0.1:4182"
 
 func liveDashboard(client *data.Client) (http.Handler, error) {
+	return dashboardAPI(client, watchlistAPI(client))
+}
+
+func dashboardAPI(client *data.Client, watchlist http.HandlerFunc) (http.Handler, error) {
 	mux, err := dashboardWithClient(nil, client)
 	if err != nil {
 		return nil, err
 	}
-	// The browser already runs the shared loader. Each endpoint forwards only
-	// its own typed query, never a second invocation of the whole loader.
+	// Cache invalidation and chart-only retries still read individual queries.
 	api := queryAPI(client)
 	mux.HandleFunc(core.LoadSummaryPath, api)
 	mux.HandleFunc(core.LoadTrendPath, api)
 	mux.HandleFunc(core.LoadPortfolioPath, api)
-	mux.HandleFunc(core.UpdateWatchlistPath, watchlistAPI(client))
+	mux.HandleFunc(core.UpdateWatchlistPath, watchlist)
 	return mux, nil
 }
 
@@ -52,12 +56,16 @@ func viewOptions(query url.Values) (period, filter string, ok bool) {
 	return period, filter, validRange(period) && slices.Contains([]string{"Stocks", "Crypto", "ETFs", "All"}, filter)
 }
 
-func unavailable(w http.ResponseWriter, err error) {
+func portfolioError(err error) apperror.Error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		http.Error(w, "portfolio service timed out", http.StatusGatewayTimeout)
-		return
+		return apperror.New(http.StatusGatewayTimeout, "Portfolio request timed out")
 	}
-	http.Error(w, "portfolio service unavailable", http.StatusBadGateway)
+	return apperror.New(http.StatusBadGateway, "Portfolio unavailable")
+}
+
+func unavailable(w http.ResponseWriter, err error) {
+	public := portfolioError(err)
+	http.Error(w, public.StatusMessage, public.StatusCode)
 }
 
 func validHoldings(positions []core.Position, assets []core.Asset) bool {

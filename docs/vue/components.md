@@ -90,8 +90,8 @@ or `v-model`. A missing optional string renders empty content.
 
 ## Composing components
 
-- Select an imported component with `<component :is="weekly ? WeeklyNote : ScenarioNote" />`.
-  A `const` or `computed(() => props.weekly ? WeeklyNote : ScenarioNote)`
+- Select an imported component with `<component :is="showPerformance ? PerformanceNote : ScenarioNote" />`.
+  A `const` or `computed(() => props.showPerformance ? PerformanceNote : ScenarioNote)`
   can also name the choice. The compiler checks both branches and emits Go
   calls for each. Inline conditions also accept `null` and a small set of
   literal native tags such as `button` and `section` in unscoped SFCs.

@@ -18,21 +18,15 @@ func renderWeeklyContext(out *ssr.Buffer) {
 func renderWeeklyContextWith(out *ssr.Buffer, attrs ssr.Attrs, slots ssr.Slots, scopeIDs ssr.Scope) {
 	defer out.EnterSetup("src/components/WeeklyContext.go.vue")()
 	vPercent := ssr.Await(out, "percent", func(ctx context.Context, client *data.Client) (string, error) {
-		return view1.LoadWeekPercent(ctx, client)
+		return view1.LoadPeriodPercent(ctx, client, "1W")
 	})
 	if out.Err() != nil {
 		return
 	}
 	_ = vPercent
-	if vPercent != "" {
-		out.WriteString("<strong")
-		out.RootAttrs(attrs, scopeIDs)
-		out.WriteString(">Portfolio last week · ")
-		out.Text(vPercent)
-		out.WriteString("</strong>")
-	} else {
-		out.WriteString("<strong")
-		out.RootAttrs(attrs, scopeIDs)
-		out.WriteString(">Weekly performance unavailable</strong>")
-	}
+	out.WriteString("<strong")
+	out.RootAttrs(attrs, scopeIDs)
+	out.WriteString(">Portfolio last week · ")
+	out.Text(vPercent)
+	out.WriteString("</strong>")
 }

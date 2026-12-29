@@ -16,8 +16,9 @@ import (
 // Keep the SSR benchmark symmetric. Neither timed server contacts the API.
 func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "HTTP listen address")
+	fixturePath := flag.String("fixture", "samples/portfolio-service/dist/data.json", "in-memory portfolio fixture")
 	flag.Parse()
-	raw, err := os.ReadFile("samples/portfolio-service/dist/data.json")
+	raw, err := os.ReadFile(*fixturePath)
 	if err != nil {
 		log.Fatal(err)
 	}

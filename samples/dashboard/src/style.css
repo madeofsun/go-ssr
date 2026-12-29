@@ -205,6 +205,7 @@ body .token {
 
 /* Navigation */
 .rail {
+  --rail-padding: 19px;
   display: flex;
   position: fixed;
   inset: 0 auto 0 0;
@@ -214,7 +215,7 @@ body .token {
   color: #eaf7f2;
   flex-direction: column;
   overflow: auto;
-  padding: 32px 19px 24px;
+  padding: 32px var(--rail-padding) 24px;
 }
 .brand,
 .nav-item,
@@ -297,7 +298,7 @@ body .token {
 .contours {
   flex: 1;
   min-height: 20px;
-  margin: 0 -19px;
+  margin: 0 calc(-1 * var(--rail-padding));
   opacity: 0.29;
   background: url('./assets/contours.svg') no-repeat center bottom/cover;
   mask-image: linear-gradient(transparent, black 45%, transparent);
@@ -308,6 +309,10 @@ body .token {
   width: 100%;
   text-align: left;
   border-top: 1px solid #ffffff1f;
+}
+.profile span,
+.popup .choice {
+  overflow-wrap: anywhere;
 }
 .profile small,
 .asset small {
@@ -544,14 +549,10 @@ body .negative {
 .chart-missing button:hover {
   background: #e2f7ed;
 }
-/* A summary-only page has no chart yet when navigating back to Overview.
-   Keep its space while loading. A failed refresh has its own retry. */
+/* Keep the chart space while loading the page or retrying just the chart. */
 [data-refresh='loading'] .chart-missing,
 [data-refresh='chart'] .chart-missing {
   visibility: hidden;
-}
-[data-refresh='failed'] .chart-missing button {
-  display: none;
 }
 .axis,
 .plot {
@@ -918,9 +919,19 @@ body .export {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.weekly-context strong {
-  margin-right: 8px;
+.performance-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: baseline;
+}
+.performance-context strong {
   color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+.performance-context button {
+  margin-left: 8px;
+  text-decoration: underline;
 }
 .comparison p {
   color: #536861;
@@ -1008,7 +1019,7 @@ button.choice:hover {
     --rail: 200px;
   }
   .rail {
-    padding-inline: 13px;
+    --rail-padding: 13px;
   }
   .dashboard main {
     padding-inline: 22px;
@@ -1273,6 +1284,17 @@ button.choice:hover {
   color: #c6f796;
   margin-left: 6px;
 }
+.refresh-leave-active {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .refresh-leave-active {
+    transition: opacity 160ms ease-out;
+  }
+  .refresh-leave-to {
+    opacity: 0;
+  }
+}
 
 @media (max-width: 560px) {
   .holdings.v-table:not(.activity) .v-table__wrapper tr > :nth-child(2) {
@@ -1290,4 +1312,28 @@ button.choice:hover {
   body .export {
     padding-inline: 5px;
   }
+}
+
+.portfolio-error {
+  max-width: 32rem;
+  margin: 15vh auto;
+  padding: 2rem;
+  background: white;
+  border: 1px solid var(--faint);
+  border-radius: 1rem;
+}
+.portfolio-error strong,
+.portfolio-error a {
+  color: var(--green);
+}
+.portfolio-error h1 {
+  margin: 1rem 0 0.5rem;
+}
+.portfolio-error p {
+  margin-bottom: 1.5rem;
+}
+.portfolio-error a {
+  display: inline-block;
+  margin-right: 1.5rem;
+  font-weight: 600;
 }

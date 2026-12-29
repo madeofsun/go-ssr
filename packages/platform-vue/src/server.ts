@@ -1,3 +1,4 @@
+import type { LoaderState } from './navigation.js'
 import { resolveHead } from '@go-ssr/runtime/head'
 import { renderToString, type SSRContext } from 'vue/server-renderer'
 import type { Navigation, QuerySnapshot, RenderOptions } from './index.js'
@@ -31,8 +32,15 @@ export const renderPage = async (navigation: Navigation, options?: ServerRenderO
     stores,
     queries,
     teleports: context.teleports ?? {},
-    stateScripts: (state?: unknown) =>
-      stateScripts(options?.serializeStores === false ? undefined : stores, state, options?.setup, queries, plugins),
+    stateScripts: (state?: unknown, loaders?: readonly LoaderState[]) =>
+      stateScripts(
+        options?.serializeStores === false ? undefined : stores,
+        state,
+        options?.setup,
+        queries,
+        plugins,
+        loaders,
+      ),
   }
 }
 
@@ -51,11 +59,13 @@ export const stateScripts = (
   setup?: object,
   queries?: QuerySnapshot[],
   plugins?: Record<string, unknown>,
+  loaders?: readonly LoaderState[],
 ) => {
   return (
     (state === undefined ? '' : script('state', state)) +
     (stores === undefined ? '' : script('pinia-state', stores)) +
     (queries?.length ? script('colada-state', queries) : '') +
+    (loaders?.length ? script('loader-state', loaders) : '') +
     (setup === undefined ? '' : script('setup-data', setup)) +
     (stores === undefined || (plugins && Object.keys(plugins).length) ? script('plugin-state', plugins ?? {}) : '')
   )

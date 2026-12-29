@@ -137,7 +137,7 @@ func TestOverviewLoaders(t *testing.T) {
 				}
 
 				if tc.status != 200 {
-					if strings.Contains(body, "<script") {
+					if strings.Contains(body, "colada-state") || !strings.Contains(body, "app-error") {
 						t.Fatal("published a failed snapshot")
 					}
 					return

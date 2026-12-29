@@ -3,10 +3,23 @@ import { once } from 'node:events'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { before } from 'node:test'
 import { devServer } from '../../../packages/platform-vue/tests/dev.mjs'
 import { initial, cash, history } from '../../portfolio-service/src/fixture.mjs'
 import { portfolio } from '../src/utils/portfolioView.ts'
+
+// A dev renderer inherits the environment of the test process. Keep it
+// away from any account database configured for the local preview.
+before(t => {
+  for (const key of ['DASHBOARD_USERS', 'DASHBOARD_WATCHLIST_DB']) {
+    const value = process.env[key]
+    if (value === undefined) continue
+    delete process.env[key]
+    t.after(() => {
+      process.env[key] = value
+    })
+  }
+})
 
 const serviceFiles = [
   'samples/portfolio-service/embed.go',

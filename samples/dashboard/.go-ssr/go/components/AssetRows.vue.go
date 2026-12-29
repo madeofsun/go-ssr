@@ -51,7 +51,7 @@ func (v AssetRowsProps) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(v))
 }
 
-type _spread22 struct {
+type _spread23 struct {
 	Asset    *view1.Asset
 	Selected bool
 }
@@ -63,7 +63,7 @@ func renderAssetRows(out *ssr.Buffer, props *AssetRowsProps) {
 
 type slotsAssetRows struct {
 	ssr.Slots
-	Render0 func(*ssr.Buffer, string, *_spread22)
+	Render0 func(*ssr.Buffer, string, *_spread23)
 }
 
 func (s slotsAssetRows) Has(key string) bool {
@@ -80,7 +80,7 @@ func renderAssetRowsWith(out *ssr.Buffer, props *AssetRowsProps, attrs ssr.Attrs
 	out.WriteString(">")
 	for i0 := range props.Items {
 		out.WriteString("<tr>")
-		out.Slot(ssr.BindSlot(slots.Render0, &_spread22{Asset: &props.Items[i0], Selected: slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol)}), "", nil)
+		out.Slot(ssr.BindSlot(slots.Render0, &_spread23{Asset: &props.Items[i0], Selected: slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol)}), "", nil)
 		out.WriteString("<td><button type=\"button\" class=\"compare-toggle\"")
 		out.Attr("aria-label", ("Compare " + props.Items[i0].Symbol))
 		out.Attr("aria-pressed", strconv.FormatBool(slices.Contains(vPortfolio.State.Model.Compared, props.Items[i0].Symbol)))

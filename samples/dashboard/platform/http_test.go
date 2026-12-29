@@ -16,6 +16,7 @@ import (
 
 	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
 	core "github.com/madeofsun/go-ssr/samples/dashboard/.go-ssr/go/core"
+	"github.com/madeofsun/go-ssr/samples/dashboard/src/plugins"
 )
 
 func TestIsolatedDashboardRequests(t *testing.T) {
@@ -189,8 +190,44 @@ func TestServiceErrors(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		cancel()
-		if w.Code != tc.code || strings.Contains(w.Body.String(), "private") || strings.Contains(w.Body.String(), "<script") {
+		if w.Code != tc.code || strings.Contains(w.Body.String(), "private") || !strings.Contains(w.Body.String(), `id="pinia-state">{}</script>`) || !strings.Contains(w.Body.String(), "app-error") {
 			t.Errorf("unsafe failure response %d: %s", w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestPortfolioAccountIsRequestScoped(t *testing.T) {
+	raw, err := os.ReadFile("../../portfolio-service/dist/data.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var demo struct{ State core.PortfolioSnapshot }
+	if err := json.Unmarshal(raw, &demo); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := dashboard(func(_ context.Context, q core.PortfolioQuery) (*core.PortfolioSnapshot, error) {
+		state := demo.State
+		state.Page = q.Page
+		return &state, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{"alice", "bob", ""} {
+		t.Run("owner="+owner, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequestWithContext(plugins.WithOwner(t.Context(), owner), "GET", "/", nil)
+			req.Header.Set("Authorization", "private-credential")
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, req)
+			name := owner
+			if name == "" {
+				name = "Jamie Davis"
+			}
+			body := response.Body.String()
+			if response.Code != http.StatusOK || !strings.Contains(body, "<b>"+name+"</b>") || !strings.Contains(body, `"accountName":"`+name+`"`) || strings.Contains(body, "private-credential") {
+				t.Fatalf("incorrect account or hydration data for %q, HTTP %d", name, response.Code)
+			}
+		})
 	}
 }

@@ -115,17 +115,20 @@ func NewHandlers(client Client, options HandlerOptions) (Handlers, error) {
 		return Handlers{}, err
 	}
 
-	document := options.routeHandler(app, plugins, "go-ssr.document", func(page *Page) {
-		page.errorPage = options.ErrorPage
+	document := options.routeHandler(app, plugins, false, func(page *Page) {
 		if page.Navigate(options.DataClient) {
 			options.Document(page.w, page.r, page)
 		}
 	})
-	navigation := options.routeHandler(app, plugins, "go-ssr.navigation", options.serveNavigation)
+	navigation := options.routeHandler(app, plugins, true, options.serveNavigation)
 	return Handlers{Document: document, Navigation: navigation, Assets: app.assets}, nil
 }
 
-func (options HandlerOptions) routeHandler(app clientBuild, plugins pluginPlan, operation string, serve func(*Page)) http.Handler {
+func (options HandlerOptions) routeHandler(app clientBuild, plugins pluginPlan, navigation bool, serve func(*Page)) http.Handler {
+	operation := "go-ssr.document"
+	if navigation {
+		operation = "go-ssr.navigation"
+	}
 	return app.pageHandler(operation, options.Logger, options.Tracer, func(w http.ResponseWriter, r *http.Request, page *Page) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -134,6 +137,10 @@ func (options HandlerOptions) routeHandler(app clientBuild, plugins pluginPlan, 
 			return
 		}
 
+		page.navigation = navigation
+		if !navigation {
+			page.errorPage = options.ErrorPage
+		}
 		if !page.Match(options.Match) {
 			return
 		}
@@ -161,10 +168,6 @@ type navigationResponse struct {
 }
 
 func (options HandlerOptions) serveNavigation(page *Page) {
-	if page.OnError == nil {
-		page.OnError = page.navigationError
-	}
-
 	var selected []string
 	if headers := page.r.Header.Values("X-Go-SSR-Loaders"); len(headers) != 0 {
 		if len(headers) != 1 || json.Unmarshal([]byte(headers[0]), &selected) != nil || len(selected) == 0 {
