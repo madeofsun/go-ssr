@@ -192,6 +192,7 @@ export type FunctionBinding = {
   code: string
   params: string[]
   result: string
+  minArgs?: number
   needsBuffer?: boolean
   signature: string
 }
@@ -206,14 +207,32 @@ export const pureFunction = (fn, env, code: string): FunctionBinding => {
     },
   })
   const params: string[] = []
+  let minArgs = 0
+  const defaults: string[] = []
   const args = fn.params.map((param, index) => {
-    check(
-      ['Identifier', 'ObjectPattern', 'ArrayPattern'].includes(param.type) && !param.optional,
-      'Expected a typed parameter',
-    )
-    const type = typeOf(param.typeAnnotation?.typeAnnotation, env.types)
-    const arg = param.type === 'Identifier' ? 'arg' + declare(param.name, param) : 'pattern' + index
-    bindPattern(param, { type, code: arg }, env, scope, (target, value) => scope.set(target.name, value))
+    const fallback = param.type === 'AssignmentPattern'
+    const target = fallback ? param.left : param
+    check(['Identifier', 'ObjectPattern', 'ArrayPattern'].includes(target.type), 'Expected a typed parameter')
+    const annotation = target.typeAnnotation?.typeAnnotation
+    let type = annotation && typeOf(annotation, env.types)
+    if (!type && fallback) {
+      const inferred = initializer(param.right, undefined, env, scope)
+      type = inferred.type === 'int' ? 'float64' : inferred.type
+    }
+    check(type, 'Expected a typed parameter', target)
+    const arg = target.type === 'Identifier' ? 'arg' + declare(target.name, target) : 'pattern' + index
+    if (fallback || target.optional) type = union([type, 'undefined'])
+    else minArgs = index + 1
+    bindPattern(param, { type, code: arg }, env, scope, (id, value) => {
+      if (fallback) {
+        const code = 'default' + defaults.length
+        defaults.push(`${code} := ${value.code}
+_ = ${code}`)
+        scope.set(id.name, { type: value.type, code })
+      } else {
+        scope.set(id.name, value)
+      }
+    })
     params.push(type)
     return `${arg} ${goType(type)}`
   })
@@ -223,8 +242,8 @@ export const pureFunction = (fn, env, code: string): FunctionBinding => {
   const result = declared ?? value.type
   const body = value.type === result ? resultBody(value) : 'return ' + expect(value, result)
   if (needsBuffer) args.unshift('out *ssr.Buffer')
-  const signature = `(${args.join(', ')}) ${goType(result)} {\n${body}\n}`
-  return { type: 'function', code, params, result, signature, needsBuffer }
+  const signature = `(${args.join(', ')}) ${goType(result)} {\n${[...defaults, body].join('\n')}\n}`
+  return { type: 'function', code, params, minArgs, result, signature, needsBuffer }
 }
 
 // Paired functions have closed signatures. Imported JS never runs in Go.

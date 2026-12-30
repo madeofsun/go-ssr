@@ -517,23 +517,36 @@ export default definePlugin({
     join(app, 'src/plugins/session.go'),
     `package plugins
 
-import platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
+import (
+  "fmt"
+  platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
+)
+
+type User struct { Name string }
 
 var PluginSession = platform.Plugin{
   Setup: func(ctx *platform.PluginContext) (platform.Services, error) {
-    return platform.Services{"answer": float64(42),"user":map[string]any{"name":"Sam"},"formatPrice":func(n float64)string{return "USD"}}, ctx.Publish("session", "public session")
+    return platform.Services{
+      "answer": float64(42),
+      "user": map[string]any{"name": "Sam"},
+      "profile": func(user *User) *User { return user },
+      "formatPrice": func(n float64) string { return fmt.Sprintf("USD %g", n) },
+    }, ctx.Publish("session", "public session")
   },
 }
 `,
   )
+  writeFileSync(join(app, 'src/price.ts'), "export const formatPrice = (value: number) => 'USD ' + String(value)")
   writeFileSync(
     join(app, 'src/plugins/session.ts'),
     `import { definePlugin } from '@go-ssr/platform-vue'
+import { formatPrice } from '../price'
 export default definePlugin({
   dependsOn: ['02-summary'],
   setup(ctx) {
     document.title = [ctx.read('label'), ctx.read('session'), ctx.injections.copy].join(' / ')
-    const services = { answer: 42, user:{name:'Sam'},formatPrice:(_n:number):string=>'USD' }
+    const profile = (user: { name: string } | null) => user
+    const services = { answer: 42, user: { name: 'Sam' }, formatPrice, profile }
     return { provide: services }
   }
 })`,
@@ -578,7 +591,7 @@ useHead({
   mkdirSync(join(app, 'src/composables'))
   writeFileSync(
     join(app, 'src/composables/label.go.ts'),
-    'export function labelForUser():string{return $injections.user.name}',
+    "export function labelForUser():string{return $injections.profile({name:$injections.user.name})?.name ?? 'missing'}",
   )
   const original = readFileSync(page, 'utf8')
     .replace(
@@ -607,7 +620,7 @@ definePage(`,
   assert.equal(response.status, 200)
   const html = await response.text()
   assert.match(html, /<h1>Hello from Go<\/h1>/)
-  assert.match(html, /<p>hello 42 hello Sam Sam USD<\/p>/)
+  assert.match(html, /<p>hello 42 hello Sam Sam USD 100<\/p>/)
   assert.match(html, /<img src="data:image\/svg/)
   const hero = html.match(/<img src="(\/__static\/[^"]+\.svg)"/)?.[1]
   assert.ok(hero, html.slice(0, 1200))
@@ -626,7 +639,7 @@ definePage(`,
   await tab.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
   assert.equal(await tab.title(), 'from Go / public session / hello')
 
-  assert.equal(await tab.locator('#app p').textContent(), 'hello 42 hello Sam Sam USD')
+  assert.equal(await tab.locator('#app p').textContent(), 'hello 42 hello Sam Sam USD 100')
 
   const details = await (await fetch(origin + '/details')).text()
   assert.equal(details.match(/<title\b/g)?.length, 1)

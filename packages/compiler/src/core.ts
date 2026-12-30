@@ -2,7 +2,7 @@ export { bindPattern, normalizePatternInitializers } from './patterns.js'
 export { applicationError, errorModule, importError } from './app-error.js'
 // Building blocks for framework compilers. Applications use the package root.
 export { diagnose, failure } from './diagnostics.js'
-export { condition, display, expression, resultBody } from './expressions.js'
+export { callArguments, condition, display, expression, resultBody } from './expressions.js'
 export { branch, member } from './flow.js'
 export {
   check,
@@ -18,10 +18,14 @@ export {
 } from './functions.js'
 export { goPackages } from './go-imports.js'
 export {
+  compilerOptions,
+  goSignature,
   importIntegration,
   integrationRegistry,
+  nativeSignature,
   type IntegratedComponent,
   type IntegrationRegistry,
+  type NativeSignature,
 } from './integrations.js'
 export { compileBody, requireNode, type AsyncBinding } from './loaders.js'
 export { asyncModule, compileModule, dataModule, formatModule } from './modules.js'

@@ -1,6 +1,7 @@
 import {
   expect,
   failure,
+  goSignature,
   member,
   sourceFile as sharedFile,
   type ModelTable,
@@ -26,8 +27,9 @@ export const serviceBinding = (
   const keys = [...path, key]
   const args = keys.map(part => JSON.stringify(part)).join(', ')
   if (typeof type === 'object') {
+    if ('unsupported' in type) throw failure(node, `Cannot call $injections.${keys.join('.')}: ${type.unsupported}`)
     if ('fields' in type) return { type: 'pluginServices', services: type.fields, path: keys }
-    const signature = 'func(' + type.params.join(', ') + ') ' + type.result
+    const signature = goSignature(type)
     return { type: 'function', ...type, code: `ssr.PluginValue[${signature}](out, ${args})` }
   }
   return { type, code: `ssr.PluginValue[${type}](out, ${args})` }
@@ -99,6 +101,8 @@ const bindings = {
 
     if (local?.members) {
       const member = local.members.get(key)
+      // Template-only components also have fields on their native bindings struct.
+      if (!member && local.type) return
       if (!member) throw new Error(`Unknown template binding ${key}`)
       readBinding(member, node)
       return member

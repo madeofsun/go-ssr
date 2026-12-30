@@ -15,14 +15,29 @@ import {
   union,
 } from './types.js'
 import { branch, logical, member, predicate, presence } from './flow.js'
-import { arrayValue, objectValue } from './spread.js'
+import { arrayValue, objectValue, convertRecord } from './spread.js'
 import { failure, located } from './diagnostics.js'
 import { goPackages } from './go-imports.js'
 
 type Callable = ExpressionResult & {
   type: 'function'
+  minArgs?: number
   params: string[]
   result: string
+}
+
+export const callArguments = (target, args, evaluate, imports) => {
+  const count = target.params.length
+  if (args.length < (target.minArgs ?? count) || args.length > count) {
+    throw new Error(`Unsupported function or argument count for ${target.code}`)
+  }
+  return target.params.map((type, i) => {
+    if (i >= args.length) return 'nil'
+    const value = evaluate(args[i], type)
+    if (isOptional(type) && !isRecord(type) && !isOptional(value.type) && !isLiteral(value.type))
+      imports.add(goPackages.ssr)
+    return expect(value, type)
+  })
 }
 
 const isCallable = (value: ExpressionResult): value is Callable =>
@@ -91,12 +106,12 @@ export const expression = (
     const value = evaluate(node, scope, models, imports, asCondition, declared)
     if (
       declared &&
-      value.type?.startsWith('*_spread') &&
+      value.type?.startsWith('*') &&
+      baseType(value.type) !== baseType(declared) &&
       models.has(baseType(declared)) &&
-      value.type !== baseType(declared)
+      (value.type.startsWith('*_spread') || value.type.startsWith('*struct{') || declared.startsWith('*struct{'))
     ) {
-      // Reuse object spread's field checks when passing an inferred shape to a named parameter.
-      return objectValue({ properties: [{ type: 'SpreadElement' }] }, () => value, models, declared)
+      return convertRecord(value, declared, models)
     }
     return value
   } catch (error) {
@@ -349,11 +364,11 @@ const evaluate = (
       }
 
       const target = sub(fn)
-      if (!isCallable(target) || target.params.length !== node.arguments.length || node.typeParameters) {
+      if (!isCallable(target) || node.typeParameters) {
         throw new Error(`Unsupported function or argument count for ${target.code}`)
       }
 
-      const args = node.arguments.map((arg, i) => expect(sub(arg, target.params[i]), target.params[i]))
+      const args = callArguments(target, node.arguments, sub, imports)
       if ('needsBuffer' in target && target.needsBuffer) {
         scope.get('$renderContext')?.use()
         args.unshift('out')

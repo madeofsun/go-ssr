@@ -60,6 +60,16 @@ import { loaderEdits, type TransformResult } from './transforms.js'
 import { watchParts } from './safety.js'
 import { asyncComponentImport } from './async-component.js'
 
+export const registerServiceRecords = (models, services: ReadonlyMap<string, ServiceType>) => {
+  for (const service of services.values()) {
+    if (!service || typeof service !== 'object') continue
+    if ('fields' in service) registerServiceRecords(models, service.fields)
+    if ('records' in service && service.records) {
+      for (const [type, fields] of service.records) models.set(type, fields)
+    }
+  }
+}
+
 const sharedModule = (filename, source, common, importer = filename) => {
   const hook = routeHook(filename)
   const middleware = hook === 'middleware'
@@ -71,10 +81,9 @@ const sharedModule = (filename, source, common, importer = filename) => {
 
   const result = compileModule(filename, source, common, (node, env, exports) => {
     if (!hook && source.includes('$injections') && !env.scope.has('$injections')) {
-      env.scope.set('$injections', {
-        type: 'pluginServices',
-        services: common.services ?? common.injections?.() ?? new Map(),
-      })
+      const services = common.services ?? common.injections?.() ?? new Map()
+      if (!common.services) registerServiceRecords(env.models, services)
+      env.scope.set('$injections', { type: 'pluginServices', services })
     }
     if (queryModule(node, env, exports, hook)) return true
     if (hook === 'loader' && node.type === 'ImportDeclaration' && node.source.value === 'vue-router/experimental') {

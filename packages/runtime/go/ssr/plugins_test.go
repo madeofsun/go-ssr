@@ -20,3 +20,17 @@ func TestPluginValueRejectsMissingOrMismatchedServices(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordFunctionRejectsIncompatibleProviderWithoutCallingIt(t *testing.T) {
+	type User struct{ Name string }
+	var out Buffer
+	out.SetRequest(WithServices(t.Context(), Services{
+		"profile": func(user *User) *User { t.Fatal("called incompatible provider"); return user },
+	}), nil)
+	type Product struct{ Price float64 }
+	read := PluginValue[func(*Product) *Product](&out, "profile")
+	_ = read(&Product{}).Price
+	if out.Err() == nil {
+		t.Fatal("missing provider mismatch")
+	}
+}

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { compile, compileFiles, writeGenerated } from '@go-ssr/compiler'
 
-const setup = t => {
+const setup = (t, countParameter = 'count: number') => {
   const root = mkdtempSync(join(tmpdir(), 'shared-integration-'))
   t.after(() => rmSync(root, { force: true, recursive: true }))
   const js = join(root, 'node_modules', '@example', 'library')
@@ -17,7 +17,7 @@ const setup = t => {
   writeFileSync(
     join(js, 'format.d.ts'),
     `
-    declare function makeLabel(name: string, count: number): string
+    declare function makeLabel(name: string, ${countParameter}): string
     export { makeLabel as label }
     export declare const prefix: string
     export declare const wrong: number
@@ -69,6 +69,17 @@ test('resolves original JS exports from a subpath and links the aliased Go funct
 
   assert.equal(execFileSync('go', ['run', 'main.go'], { cwd: root, encoding: 'utf8' }), 'Item 2')
   assert.match(compile({ ...options, modules }), /_integration1\.MakeLabel\(_integration1\.Prefix, argN\)/)
+})
+
+test('a supplied optional argument uses its declared Go value type', t => {
+  const { options, modules } = setup(t, 'count?: number')
+  const filename = 'src/nested/label.go.ts'
+
+  const code = compile({ ...options, modules })
+
+  assert.match(code, /_integration1\.MakeLabel\(_integration1\.Prefix, argN\)/)
+  const omitted = modules[filename].replace('format(start, n)', 'format(start)')
+  assert.throws(() => compile({ ...options, modules: { [filename]: omitted } }), /argument count/)
 })
 
 test('rejects duplicate registrations and translated Go name collisions', t => {

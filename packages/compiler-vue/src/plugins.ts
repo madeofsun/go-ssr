@@ -1,6 +1,7 @@
-import { diagnose, failure } from '@go-ssr/compiler/core'
+import { diagnose, failure, type NativeSignature } from '@go-ssr/compiler/core'
 import { walkBlockDeclarations, walkFunctionParams } from '@vue/compiler-dom'
 import { babelParse } from 'vue/compiler-sfc'
+import { inferPluginFunctions } from './plugin-types.js'
 
 const quote = JSON.stringify
 
@@ -46,10 +47,8 @@ export type ServiceType =
   | Scalar
   | { from: string }
   | { fields: Map<string, ServiceType> }
-  | {
-      params: Scalar[]
-      result: Scalar
-    }
+  | NativeSignature
+  | { unsupported: string }
   | undefined
 
 const scalar = (node): Scalar | undefined => {
@@ -73,24 +72,17 @@ const serviceType = (node, ctx?: string): ServiceType => {
     const members = new Map<string, ServiceType>()
     for (const field of node.properties ?? node.members) {
       if (!field.key || field.computed) continue
-      members.set(
-        field.key.name ?? field.key.value,
-        serviceType(field.typeAnnotation?.typeAnnotation ?? field.value ?? field, ctx),
-      )
+      const value = field.type === 'TSPropertySignature' ? field.typeAnnotation?.typeAnnotation : field.value
+      members.set(field.key.name ?? field.key.value, serviceType(value, ctx))
     }
     return { fields: members }
-  }
-  if (node && ['ArrowFunctionExpression', 'FunctionExpression', 'ObjectMethod', 'TSFunctionType'].includes(node.type)) {
-    const params = (node.params ?? node.parameters).map(param => scalar(param.typeAnnotation?.typeAnnotation))
-    const result = scalar(node.returnType?.typeAnnotation ?? node.typeAnnotation?.typeAnnotation ?? node.body)
-    if (result && params.every(Boolean)) return { params, result }
   }
   const from = node && serviceRead(node, ctx)
   if (from) return { from }
 }
 
 // Keep the inferred TypeScript keys. Native consumers also need a known type.
-export const pluginServices = (source: string) => {
+const declaredServices = (source: string) => {
   const { program } = babelParse(source, { sourceType: 'module', plugins: ['typescript'] })
   const entry = program.body.find(node => node.type === 'ExportDefaultDeclaration')?.declaration
   const plugin = entry?.type === 'CallExpression' ? entry.arguments[0] : entry
@@ -183,6 +175,20 @@ export const pluginServices = (source: string) => {
   }
   return services
 }
+
+export const pluginServicesForFiles = (
+  sources: ReadonlyMap<string, string>,
+  root?: URL,
+  templates?: ReadonlyMap<string, string>,
+) => {
+  const files = new Map<string, Map<string, ServiceType>>()
+  for (const [file, source] of sources) files.set(file, declaredServices(source))
+  inferPluginFunctions(files, sources, root, templates)
+  return files
+}
+
+export const pluginServices = (source: string) =>
+  pluginServicesForFiles(new Map([['plugin.ts', source]])).get('plugin.ts')!
 
 const valueCode = (node, ctx: string | undefined, locals: ReadonlyMap<string, string>): string => {
   switch (node?.type) {

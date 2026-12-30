@@ -25,7 +25,7 @@ import { isBooleanAttr, isSVGTag, camelize, capitalize, hyphenate } from '@vue/s
 import { attributes, attrName, isHiddenFlag, properties } from './attributes.js'
 import { forms } from './forms.js'
 import type { ServiceType } from './plugins.js'
-import { prepareScripts } from './setup.js'
+import { prepareScripts, registerServiceRecords } from './setup.js'
 import { linkProps, pagePart, paramType, routerPackage, viewCases, type ComponentSource, type Pages } from './router.js'
 import { slotBindings, slotContract } from './slots.js'
 import { ssrBody } from './template.js'
@@ -95,7 +95,7 @@ const renderParameters = (name, setup) => {
   return { input: '', pass: '' }
 }
 
-const component = (name, spec, components, models, imports, resolve, development: boolean) => {
+const component = (name, spec, components, models, imports, resolve, development: boolean, services) => {
   const lines: string[] = []
   const contract = slotContract(name, models)
   const { setup } = spec
@@ -1063,7 +1063,13 @@ const component = (name, spec, components, models, imports, resolve, development
     }
   }
 
-  const ctx = setup ? { members: setup.members } : { type: name + 'Bindings', code: 'ctx' }
+  const ctx = setup
+    ? { members: setup.members }
+    : {
+        type: name + 'Bindings',
+        code: 'ctx',
+        members: new Map([['$injections', { type: 'pluginServices', services }]]),
+      }
   const scope = new Map<string, any>([['_ctx', ctx], ...assets])
 
   try {
@@ -1109,7 +1115,7 @@ const lower = (
     records = {},
     components = {},
     readComponent,
-    services,
+    services = new Map(),
     modules = {},
     pages,
     development = false,
@@ -1129,6 +1135,7 @@ const lower = (
   const registry = integrationRegistry(options, nativeModules)
   const imports = new Set<string>()
   const models = new Map(Object.entries(records).map(([name, fields]) => ['*' + name, fields]))
+  registerServiceRecords(models, services)
   models.set('*ssr.BoundarySlot', { error: '*apperror.Error', clearBoundaryError: 'function' })
   models.set('*apperror.Error', { status: 'int', statusText: 'string', message: 'string' })
   const { files, prepared } = prepareScripts(
@@ -1164,6 +1171,7 @@ const lower = (
         imports,
         resolve,
         development,
+        services,
       ),
     )
     compiled.set(name, result)
@@ -1199,4 +1207,4 @@ export const { compile, compileFiles, writeGenerated } = createCompiler<CompileO
   outputName,
   lower,
 )
-export { sharedPlugin, pluginServices, type ServiceType } from './plugins.js'
+export { sharedPlugin, pluginServices, pluginServicesForFiles, type ServiceType } from './plugins.js'

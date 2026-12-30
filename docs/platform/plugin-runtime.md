@@ -58,12 +58,42 @@ const label = $injections.user.name
 const price = $injections.formatPrice(100)
 ```
 
-Native rendering supports scalars, known object fields and typed functions
-with scalar arguments and results. Supply a matching Go function from a
-paired plugin. For example, `(value: number) => string` corresponds to
-`func(float64) string`. Use type annotations when restoring dynamic data.
-Missing or mismatched values fail the render. Browser-only
-providers contribute to `BrowserContext` and are unavailable to shared setup.
+Native rendering supports scalars, known object fields and functions from
+paired plugins. The compiler asks TypeScript for the function signature,
+including the inferred return type. It can follow imported functions and
+type aliases without executing the plugin.
+
+```ts
+export default definePlugin({
+  setup() {
+    const formatPrice = (value: number) => 'USD ' + String(value)
+    return { provide: { formatPrice } }
+  },
+})
+```
+
+Provide a matching Go function for each service used during SSR.
+
+| TypeScript signature | Go signature |
+| --- | --- |
+| `(value: number) => string` | `func(float64) string` |
+| `(names: string[]) => number[]` | `func([]string) []float64` |
+| `(name: string) => string \| undefined` | `func(string) *string` |
+
+These calls follow the [package integration rules](../compiler/integrations.md).
+Optional and defaulted parameters on injected functions use pointers.
+Omitting a trailing argument or passing `undefined` sends nil. The paired Go
+provider applies the default when it receives nil, preserving an explicit
+empty string, zero or false. A required `string | undefined` parameter still
+requires an argument. For a record, use a pointer to a
+Go struct whose exported fields match the declaration order, names and
+types. For example, `{ id: string, title: string }` maps to
+`*struct { ID string; Title string }`. A named Go struct with that layout
+works too. A nullable record uses the same pointer with nil representing
+`null`. Recursive types, overloads and generic functions are unsupported.
+Use type annotations when restoring dynamic data. Missing or mismatched
+Go services fail the render. Browser-only providers contribute to
+`BrowserContext` and are unavailable to shared setup.
 
 A Go plugin returns a `platform.Services` map. Other plugins can read a value
 with `ctx.Service(name)`. Go middleware can use `ssr.Service(ctx, name)` and a

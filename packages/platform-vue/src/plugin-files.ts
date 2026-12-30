@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { globSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
-import { pluginServices, sharedPlugin, type ServiceType } from '@go-ssr/compiler-vue'
+import { pluginServicesForFiles, sharedPlugin, type ServiceType } from '@go-ssr/compiler-vue'
 import type { ResolvedProject } from './project.js'
 
 export const discoverPlugins = ({
@@ -20,6 +20,7 @@ export const discoverPlugins = ({
   const browser = new Map<string, string>()
   const shared = new Map<string, string>()
   const paired = new Map<string, string>()
+  const pluginSources = new Map<string, string>()
   const services = new Map<string, ServiceType>()
   const providers = new Map<string, string>()
   for (const [name, file] of sources) {
@@ -38,7 +39,11 @@ export const discoverPlugins = ({
     } else if (!sources.has(name.slice(0, -3) + '.go')) {
       throw new Error(`Missing Go plugin for ${file}. Use .client.ts for a browser-only plugin.`)
     }
-    for (const [key, type] of pluginServices(source)) {
+    pluginSources.set(file, source)
+  }
+
+  for (const [file, provided] of pluginServicesForFiles(pluginSources, root, templates)) {
+    for (const [key, type] of provided) {
       if (providers.has(key)) throw new Error(`Duplicate plugin service ${key} in ${providers.get(key)} and ${file}`)
       providers.set(key, file)
       services.set(key, type)

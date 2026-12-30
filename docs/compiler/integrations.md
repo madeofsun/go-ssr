@@ -37,8 +37,9 @@ resolves the JavaScript and Go packages from the application.
 
 The compiler checks Go implementations of exports used during SSR. An
 exported TypeScript value maps to a Go constant or variable. A TypeScript
-function maps to a synchronous Go function with one result and the same
-required parameters. Supported data includes strings, booleans, numbers,
+function maps to a synchronous Go function with one result. Shared callers
+must supply all arguments, including any optional or defaulted parameters.
+Supported data includes strings, booleans, numbers,
 scalar arrays, and optional values. A TypeScript `number` maps to Go
 `float64`. Bind the same semantics in the browser and in Go, including
 the behavior of values read across concurrent SSR requests.

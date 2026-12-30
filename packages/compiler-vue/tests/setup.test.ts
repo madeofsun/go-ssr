@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { compile } from '@go-ssr/compiler-vue'
+import { compile, pluginServices } from '@go-ssr/compiler-vue'
 
 const generate = (script, template = '<div/>', modules = {}) => {
   const source = `<script setup lang="ts">\n${script}\n</script><template>${template}</template>`
@@ -1054,6 +1054,49 @@ test('injections and shared composables resolve against each render buffer', t =
   assert.equal(render(t, go, calls, 'import "context"'), '<p>A A A</p><p>B B B</p>')
 })
 
+test('inferred injection signatures pass arrays and optional values through native setup and helpers', t => {
+  const services = pluginServices(`
+    export default { setup() {
+      const prices = (names: string[]) => names.map(name => name.length)
+      const label = (name: string) => name ? name : undefined
+      return { provide: { prices, label } }
+    }}
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    modules: {
+      'label.go.ts': `export function title(name: string): string {
+        return $injections.label(name) ?? 'none'
+      }`,
+    },
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+          import { title } from './label.go'
+          const { prices } = $injections
+          const amounts = prices(['one', 'four'])
+        </script>
+        <template><p>{{ amounts.length }} {{ title('') }} {{ title('Book') }}</p></template>`,
+      },
+    },
+  })
+  const calls = `out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+    "prices": func(names []string) []float64 {
+      return []float64{float64(len(names[0])), float64(len(names[1]))}
+    },
+    "label": func(name string) *string {
+      if name == "" { return nil }
+      return &name
+    },
+  }), nil)
+  renderList(&out)
+  if err := out.Err(); err != nil { panic(err) }`
+
+  assert.equal(render(t, go, calls, 'import "context"'), '<p>2 none Book</p>')
+})
+
 test('a destructuring assignment can initialize fresh locals without permitting alias writes', t => {
   const go = generate(
     `
@@ -1156,4 +1199,89 @@ test('local swaps capture both inputs and defaults see earlier assignments', t =
   const go = generate(script, '<p>{{before}} {{read()}} {{second}} {{n}} {{label}} {{pair.first}} {{target.first}}</p>')
   assert.equal(render(t, go, 'renderList(&out)'), '<p>A B A 3 BB B A</p>')
   assert.throws(() => generate("let user = {name:'A'}; ({ name: user.name } = user)"), /read-only/)
+})
+
+test('injections and direct helpers accept the same record and preserve nullable results', t => {
+  const services = pluginServices(`
+    type Book = {
+      id: string
+      title: string
+      pages?: number
+    }
+    const select = (book: Book | null): Book | null => book
+    export default {setup() { return {provide:{select}} }}
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    modules: {
+      'book.go.ts': `
+        export type Book = {
+          id: string
+          title: string
+          pages?: number
+        }
+        export function direct(book: Book | null): Book | null { return book }
+        export function injected(book: Book | null): Book | null { return $injections.select(book) }
+      `,
+    },
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+      import {direct,injected,type Book} from './book.go'
+      const book: Book = {id:'1', title:'News',pages:3}
+      const selected: Book | null = $injections.select(book)
+      const missing = $injections.select(null)
+      const original = direct(book)
+    </script><template><p>{{ selected?.title }} {{ original?.title }} {{ injected(book)?.id }} {{ missing?.title ?? 'none' }} {{ $injections.select({id:'2',title:'More'})?.title }}</p></template>`,
+      },
+    },
+  })
+
+  const calls = `
+    type Book struct {ID string; Title string; Pages *float64}
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "select": func(book *Book) *Book { return book },
+    }), nil)
+    renderList(&out)
+    if err := out.Err(); err != nil { panic(err) }`
+  assert.equal(render(t, go, calls, 'import "context"'), '<p>News News 1 none More</p>')
+})
+
+test('omission and explicit undefined preserve defaults and optional arguments for direct and injected calls', t => {
+  const helpers = `
+    function label(value: string, suffix = value) { return value + suffix }
+    function select(value?: string) { return value ?? 'none' }
+  `
+  const services = pluginServices(helpers + 'export default { setup() { return {provide:{label,select}} } }')
+  const go = compile({
+    packageName: 'main',
+    services,
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+      ${helpers}
+      const first = label('A')
+      const second = $injections.label('A')
+      const empty = $injections.select('')
+    </script><template><p>{{first}} {{second}} {{ label('B', undefined) }} {{ $injections.label('B', undefined) }} {{ select() }} {{ $injections.select() }} {{empty}}!</p></template>`,
+      },
+    },
+  })
+  const calls = `
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "label": func(value string, suffix *string) string {
+        if suffix == nil { return value + value }
+        return value + *suffix
+      },
+      "select": func(value *string) string {
+        if value == nil {return "none"}
+        return *value
+      },
+    }), nil)
+    renderList(&out)
+    if err := out.Err(); err != nil { panic(err) }`
+  assert.equal(render(t, go, calls, 'import "context"'), '<p>AA AA BB BB none none !</p>')
 })

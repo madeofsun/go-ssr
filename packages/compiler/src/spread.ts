@@ -157,3 +157,29 @@ export const objectValue = (node, evaluate, models, declared) => {
 
   return { type, code: `func() ${type} {\n${lines.join('\n')}\nreturn &result\n}()` }
 }
+
+// Structural values can cross a package boundary without sharing a named
+// declaration. Copy the expected fields once, preserving nullable pointers.
+export const convertRecord = (value: TypedValue, target: string, models): TypedValue => {
+  const source = baseType(value.type)
+  const type = baseType(target)
+  const fields = recordFields(models, source)
+  const parts: string[] = []
+  const optional = value.type !== source
+  if (optional && !allows(target, value.type.slice(source.length + 1))) {
+    throw new Error(`Expected ${target}, got ${value.type}`)
+  }
+  for (const [key, expected] of Object.entries(recordFields(models, type))) {
+    if (!Object.hasOwn(fields, key)) {
+      if (allows(expected, 'undefined')) continue
+      throw new Error('Missing record field ' + key)
+    }
+    const name = field(key)
+    const member = { type: fields[key], code: 'source.' + name }
+    const nested = isRecord(expected) && isRecord(member.type) && baseType(expected) !== baseType(member.type)
+    parts.push(name + ': ' + expect(nested ? convertRecord(member, expected, models) : member, expected))
+  }
+  const guard = optional ? 'if source == nil { return nil }; ' : ''
+  const code = `func(source ${source}) ${type} { ${guard}return &${type.slice(1)}{${parts.join(', ')}} }(${value.code})`
+  return { type: optional ? target : type, code }
+}

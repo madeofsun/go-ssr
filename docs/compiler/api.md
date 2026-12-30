@@ -100,6 +100,13 @@ sources in memory.
 
 ## What must match
 
+An integration should accept the same TypeScript operations as an equivalent
+direct call whenever the compiler can preserve their behavior in Go. Reuse
+the compiler's type resolution, argument checks and Go representations.
+When a boundary prevents a safe translation, report the specific mismatch
+where shared code uses the value. For example, [injected functions](../platform/plugin-runtime.md#setup-order-and-services)
+and imported package functions use the same signature checks.
+
 When the structure of a call is known at build time, prefer the upstream
 library's public utilities for the parts they can resolve. Leave application
 expressions for Go to evaluate per request. For example, the

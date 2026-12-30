@@ -38,13 +38,25 @@ func PluginValue[T any](out *Buffer, key string, path ...string) T {
 		raw = serviceField(raw, field)
 	}
 	value, ok := raw.(T)
-	if !ok {
+	t := reflect.TypeFor[T]()
+	if !ok || (t.Kind() == reflect.Func && reflect.ValueOf(value).IsNil()) {
+		if fn, compatible := recordFunction(raw, t); compatible {
+			return fn.Interface().(T)
+		}
 		name := strings.Join(append([]string{key}, path...), ".")
 		out.Fail(fmt.Errorf("plugin service %q must provide a %T", name, value))
 		// A bad callable must fail the render without invoking a nil function.
-		t := reflect.TypeFor[T]()
 		if t.Kind() == reflect.Func {
-			return reflect.MakeFunc(t, func([]reflect.Value) []reflect.Value { return []reflect.Value{reflect.Zero(t.Out(0))} }).Interface().(T)
+			return reflect.MakeFunc(t, func([]reflect.Value) []reflect.Value {
+				result := make([]reflect.Value, t.NumOut())
+				for i := range result {
+					result[i] = reflect.Zero(t.Out(i))
+					if t.Out(i).Kind() == reflect.Pointer && t.Out(i).Elem().Kind() == reflect.Struct {
+						result[i] = reflect.New(t.Out(i).Elem())
+					}
+				}
+				return result
+			}).Interface().(T)
 		}
 	}
 	return value
@@ -75,4 +87,41 @@ func serviceField(raw any, field string) any {
 		}
 	}
 	return nil
+}
+
+// A paired provider may name the struct described by the generated function
+// signature. Go permits pointer conversions when the layouts agree, ignoring
+// JSON tags. Never coerce unrelated scalars or invoke an unchecked function.
+func recordFunction(raw any, target reflect.Type) (reflect.Value, bool) {
+	fn := reflect.ValueOf(raw)
+	if !fn.IsValid() || fn.Kind() != reflect.Func || fn.IsNil() || target.Kind() != reflect.Func {
+		return reflect.Value{}, false
+	}
+	source := fn.Type()
+	if source.IsVariadic() || source.NumIn() != target.NumIn() || source.NumOut() != target.NumOut() {
+		return reflect.Value{}, false
+	}
+	compatible := func(from, to reflect.Type) bool {
+		return from == to || (from.Kind() == reflect.Pointer && from.Elem().Kind() == reflect.Struct && to.Kind() == reflect.Pointer && from.ConvertibleTo(to))
+	}
+	for i := 0; i < source.NumIn(); i++ {
+		if !compatible(target.In(i), source.In(i)) {
+			return reflect.Value{}, false
+		}
+	}
+	for i := 0; i < source.NumOut(); i++ {
+		if !compatible(source.Out(i), target.Out(i)) {
+			return reflect.Value{}, false
+		}
+	}
+	return reflect.MakeFunc(target, func(args []reflect.Value) []reflect.Value {
+		for i, arg := range args {
+			args[i] = arg.Convert(source.In(i))
+		}
+		results := fn.Call(args)
+		for i, value := range results {
+			results[i] = value.Convert(target.Out(i))
+		}
+		return results
+	}), true
 }

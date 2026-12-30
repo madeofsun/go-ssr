@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { diagnose, failure } from './diagnostics.js'
+import { fieldScope } from './symbols.js'
 import { check } from './functions.js'
 import { goImports, goPackages } from './go-imports.js'
 import { type TypedValue, field, goType, union } from './types.js'
@@ -35,12 +36,22 @@ type DataType = {
   literals?: readonly (string | number | boolean)[]
 }
 
-type IntegratedFunction = {
-  type: 'function'
-  code: string
+type SignatureRecords = Map<string, Record<string, string>>
+
+export type NativeSignature = {
+  records?: SignatureRecords
+  minArgs?: number
   params: string[]
   result: string
 }
+
+type IntegratedFunction = NativeSignature & {
+  type: 'function'
+  code: string
+}
+
+export const goSignature = ({ params, result }: NativeSignature) =>
+  `func(${params.map(goType).join(', ')}) ${goType(result)}`
 
 export type IntegratedComponent = {
   type: 'component'
@@ -66,7 +77,7 @@ type SignatureCheck = {
   location: LocatedImport
 }
 
-const compilerOptions: ts.CompilerOptions = {
+export const compilerOptions: ts.CompilerOptions = {
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler,
   target: ts.ScriptTarget.ES2022,
@@ -81,7 +92,42 @@ const goName = (name: string) => {
   return name[0]?.toUpperCase() + name.slice(1)
 }
 
-const dataType = (type: ts.Type, checker: ts.TypeChecker): DataType => {
+const recordType = (type: ts.Type, checker: ts.TypeChecker, records: SignatureRecords, stack: Set<ts.Type>) => {
+  const name = checker.typeToString(type)
+  check(!stack.has(type) && stack.size < 32, 'Recursive record in native signature: ' + name)
+  const fields = type.getProperties()
+  check(
+    fields.length &&
+      !type.getCallSignatures().length &&
+      !type.getConstructSignatures().length &&
+      !checker.getIndexInfosOfType(type).length &&
+      !type.isClass(),
+    'Expected a data record, got ' + name,
+  )
+  const declare = fieldScope()
+  const shape: Record<string, string> = Object.create(null)
+  const nested = new Set(stack).add(type)
+  const members = fields.map(property => {
+    const key = property.getName()
+    const value = dataType(checker.getTypeOfSymbol(property), checker, records, nested)
+    check(!value.literals, 'Unsupported literal field ' + key + ' in ' + name)
+    shape[key] = value.type
+    const tag = key + (value.type.endsWith('|undefined') ? ',omitempty' : '')
+    return declare(key) + ' ' + goType(value.type) + ' `json:"' + tag + '"`'
+  })
+  // An anonymous type keeps the contract independent of the provider's Go
+  // package and of any generated component that happens to consume it.
+  const result = '*struct{' + members.join('; ') + '}'
+  records.set(result, shape)
+  return result
+}
+
+const dataType = (
+  type: ts.Type,
+  checker: ts.TypeChecker,
+  records?: SignatureRecords,
+  stack = new Set<ts.Type>(),
+): DataType => {
   const members = type.isUnion() ? type.types : [type]
   const types: string[] = []
   const literals: (string | number | boolean)[] = []
@@ -90,6 +136,8 @@ const dataType = (type: ts.Type, checker: ts.TypeChecker): DataType => {
   for (const member of members) {
     if (member.flags & ts.TypeFlags.Undefined) {
       types.push('undefined')
+    } else if (records && member.flags & ts.TypeFlags.Null) {
+      types.push('null')
     } else if (member.flags & ts.TypeFlags.StringLike) {
       types.push('string')
       if (member.isStringLiteral()) literals.push(member.value)
@@ -107,6 +155,8 @@ const dataType = (type: ts.Type, checker: ts.TypeChecker): DataType => {
       const item = dataType(element, checker)
       check(['string', 'bool', 'float64'].includes(item.type) && !item.literals, 'Expected a scalar array')
       types.push('[]' + item.type)
+    } else if (records && member.flags & ts.TypeFlags.Object) {
+      types.push(recordType(member, checker, records, stack))
     } else {
       throw new Error(`Unsupported integration type ${checker.typeToString(type)}`)
     }
@@ -174,22 +224,41 @@ const readComponent = (
   }
 }
 
-const readValue = (checker: ts.TypeChecker, type: ts.Type, code: string): IntegrationExport => {
+export const nativeSignature = (
+  checker: ts.TypeChecker,
+  type: ts.Type,
+  records?: SignatureRecords,
+): NativeSignature | undefined => {
   const [signature, extra] = type.getCallSignatures()
-  if (!signature) return { type: dataType(type, checker).type, code }
+  if (!signature) return
 
   check(!extra && !signature.typeParameters?.length, 'Expected one non-generic integration function signature')
-  const params = signature.parameters.map(param => {
+  let minArgs = 0
+  const params = signature.parameters.map((param, index) => {
     const decl = param.valueDeclaration
-    check(
-      decl && ts.isParameter(decl) && !decl.questionToken && !decl.initializer && !decl.dotDotDotToken,
-      'Expected required integration function parameters',
-    )
-    const { type, literals } = dataType(checker.getTypeOfSymbol(param), checker)
+    check(decl && ts.isParameter(decl) && !decl.dotDotDotToken, 'Expected fixed integration function parameters')
+    // Package exports keep their fixed Go signatures. Paired plugins use
+    // nil to distinguish an omitted argument from a supplied zero value.
+    const optional = records && (decl.questionToken || decl.initializer)
+    const supplied =
+      decl.questionToken && decl.type ? checker.getTypeFromTypeNode(decl.type) : checker.getTypeOfSymbol(param)
+    const { type, literals } = dataType(supplied, checker, records)
     check(!literals, 'Integration function parameters must use scalar or scalar array types')
+    if (optional) return union([type, 'undefined'])
+    minArgs = index + 1
     return type
   })
-  return { type: 'function', params, result: dataType(signature.getReturnType(), checker).type, code }
+  const result = dataType(signature.getReturnType(), checker, records).type
+  const native: NativeSignature = { params, result }
+  if (records?.size) native.records = records
+  if (minArgs !== params.length) native.minArgs = minArgs
+  return native
+}
+
+const readValue = (checker: ts.TypeChecker, type: ts.Type, code: string): IntegrationExport => {
+  const signature = nativeSignature(checker, type)
+  if (signature) return { type: 'function', ...signature, code }
+  return { type: dataType(type, checker).type, code }
 }
 
 const readExports = (declaration: string, entry: CompilerIntegration) => {
@@ -242,7 +311,7 @@ const assertion = (value: IntegrationExport) => {
     return `var _ ${signature} = ${value.code}${fields}`
   }
   if ('params' in value) {
-    return `var _ func(${value.params.map(goType).join(', ')}) ${goType(value.result)} = ${value.code}`
+    return `var _ ${goSignature(value)} = ${value.code}`
   }
   return `var _ ${goType(value.type)} = ${value.code}`
 }
