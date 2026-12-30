@@ -100,6 +100,16 @@ sources in memory.
 
 ## What must match
 
+When the structure of a call is known at build time, prefer the upstream
+library's public utilities for the parts they can resolve. Leave application
+expressions for Go to evaluate per request. For example, the
+[SEO compiler](../../packages/compiler-vue/src/seo-meta.ts) gives Unhead the
+shape of a [`useSeoMeta` call](../vue/routing.md#document-head) with a reference
+for each dynamic field. Unhead determines the tags and their order. Go reads
+the current values and merges entries from the components that render.
+The [head tests](../../packages/platform-vue/tests/head.test.mjs) compare
+the same generated renderer with Vue SSR across different inputs.
+
 - [index.go.vue](../../samples/playground/src/pages/%5Bshelf%5D/index.go.vue) uses typed props, a computed list,
   a nested component, conditional content and a client-side filter. The Go version
   renders the initial unfiltered state. Vue takes over interactivity in the browser.

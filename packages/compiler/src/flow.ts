@@ -38,6 +38,9 @@ export const presence = (value, positive) => {
 
 export const predicate = value => {
   const type = (value.original ?? value).type
+  if (value.type === 'string|undefined') {
+    return { type: 'bool', code: `(${value.code} != nil && *${value.code} != "")`, yes: [value] }
+  }
   if (isOptional(type) && (isRecord(type) || isArray(baseType(type)))) {
     return presence(value, true)
   }

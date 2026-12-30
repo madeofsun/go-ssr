@@ -2,9 +2,11 @@
 export { useFirst, useSecond } from '../loaders/pair.go'
 </script>
 <script setup lang="ts">
+import { useHead } from '@unhead/vue'
 import { useFirst, useSecond, useBrowser, useDerived } from '../loaders/pair.go'
 
 definePage({ name: 'pair', meta: { loaders: [useFirst, useBrowser, useDerived] } })
+useHead({ titleTemplate: title => (title ? title + ' | Shop' : 'Shop') })
 const { data: first, isLoading } = useFirst()
 const { data: second } = useSecond()
 const { data: derived } = useDerived()

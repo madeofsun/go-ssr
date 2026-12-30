@@ -133,8 +133,8 @@ test('setup captures pending before the template sees the successful query', t =
     import {useHead,useSeoMeta,useHeadSafe} from '@unhead/vue'
     const {data, ...remaining} = read(message({name:'world'}))
     const initial = remaining.status.value
-    useHead({title:()=>remaining.status.value})
-    useSeoMeta({description:remaining.status.value,ogImage:['one','two']})
+    useHead({title:remaining.status.value, htmlAttrs:{id:initial},bodyAttrs:{id:()=>remaining.status.value}})
+    useSeoMeta({description:remaining.status.value,ogImage:['one','two'],ogSiteName:()=>remaining.status.value})
     useHeadSafe({htmlAttrs:{lang:'en'}})`
   const dir = mkdtempSync(join(tmpdir(), 'query-timing-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -145,10 +145,10 @@ test('setup captures pending before the template sees the successful query', t =
     runner,
     `package main
   import ("context";"fmt"; "github.com/madeofsun/go-ssr/packages/runtime/go/ssr")
-  func main(){var out ssr.Buffer;out.SetRequest(context.Background(),nil);RenderApp(&out);head:=out.ResolveHead();fmt.Print(out.String(),*head.Title,head.Tags,head.HTMLAttrs["lang"])}`,
+  func main(){var out ssr.Buffer;out.SetRequest(context.Background(),nil);RenderApp(&out);head:=out.ResolveHead();fmt.Print(out.String(),*head.Title,head.Tags,head.HTMLAttrs["lang"],head.HTMLAttrs["id"],head.BodyAttrs["id"])}`,
   )
   assert.equal(
     execFileSync('go', ['run', file, runner], { encoding: 'utf8' }),
-    '<p>pending / success</p>success<meta name="description" content="pending"><meta property="og:image" content="one"><meta property="og:image" content="two">en',
+    '<p>pending / success</p>success<meta property="og:image" content="one"><meta property="og:image" content="two"><meta name="description" content="pending"><meta property="og:site_name" content="success">enpendingsuccess',
   )
 })

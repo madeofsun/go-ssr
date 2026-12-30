@@ -84,3 +84,26 @@ func TestDocumentAttributesOverrideShellDefaultsOnce(t *testing.T) {
 		t.Fatalf("got %s, want %s", got, want)
 	}
 }
+
+func TestTitleTemplatesUseTheShellDefaultUnlessAPageOverridesIt(t *testing.T) {
+	const head = `<head><title id="brand">Books &amp; More</title></head>`
+	shell, err := parseShell(head + template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := shell.withHead(&Page{}); got != head {
+		t.Fatalf("changed the original title without head entries: %s", got)
+	}
+
+	var page Page
+	page.Out.UseHead(ssr.Head{TitleTemplate: ssr.Some("%s | Shop")})
+	const start = `<head><title data-go-ssr-default="Books &amp; More">`
+	if got := shell.withHead(&page); got != start+`Books &amp; More | Shop</title></head>` {
+		t.Fatalf("unexpected default title: %s", got)
+	}
+
+	page.Out.UseHead(ssr.Head{Title: ssr.Some("Food & Drink")})
+	if got := shell.withHead(&page); got != start+`Food &amp; Drink | Shop</title></head>` {
+		t.Fatalf("unexpected page title: %s", got)
+	}
+}

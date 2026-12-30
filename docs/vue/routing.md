@@ -271,20 +271,47 @@ useHead({
 })
 ```
 
-Use a getter for a value that should change when a prop or query changes,
-for example `useHead({ title: () => props.title })`. Passing a string ref
-directly also works. A plain string like `status.value` captures the value
-during setup. Getters see the settled query when Go renders the page.
-For metadata, supply
-either `name` or `property` and a `content` value. Later contributions replace
-the same metadata key, canonical URL or title. Other links use the pair
-of `rel` and `href`. Removing or deactivating a component removes its entries.
-The HTML shell supplies the default title. The browser and Vue SSR use
-Unhead. Native rendering supports string title templates, basic SEO fields,
-meta and link entries, and common HTML and body attributes. Use
-`useSeoMeta` for descriptions and Open Graph fields. Shared `useHeadSafe`
-accepts the title, metadata and supported document attributes. Declare links
-with `useHead`.
+An inline `useHead({ title: article.value?.title ?? 'News' })` reads the
+settled query on the server and tracks changes on a reused page. A separate
+`const title = article.value?.title ?? 'News'` captures the setup value.
+Use a getter or ref to track changes in `useSeoMeta` and `useHeadSafe`.
+
+The HTML shell supplies the default title. Use a string or a function such as
+`titleTemplate: title => title ? title + ' | Shop' : 'Shop'` to format the
+final title. Declare meta, link, style, script and noscript entries in arrays.
+Use an object for base, htmlAttrs and bodyAttrs. Static tag priorities,
+explicit keys and groups of Open Graph images are resolved in component order.
+The compiler uses Unhead to normalize attributes and filter `useHeadSafe`.
+Native rendering checks request-dependent URLs and JSON. Keep executable
+scripts, raw HTML and CSS limited to trusted application content. For JSON-LD,
+use `{ type: 'application/ld+json', textContent: { name: props.title } }`.
+
+Use `useSeoMeta` for SEO fields. For example, a page can use a query result
+for the title and the alt text of its cover image.
+
+```ts
+import { useSeoMeta } from '@unhead/vue'
+
+useSeoMeta({
+  title: () => book.value?.title ?? 'Book details',
+  titleTemplate: '%s | Library',
+  ogSiteName: 'Library',
+  ogImage: {
+    url: () => book.value?.cover ?? '/covers/default.png',
+    width: 1200,
+    height: 630,
+    alt: () => book.value?.title ?? 'Book cover',
+  },
+  robots: { index: true, follow: true },
+})
+```
+
+The compiler uses Unhead to turn the field names into tags such as
+`property="og:site_name"`. Go fills in their values for each request.
+Write image objects and arrays directly in the call. Unhead combines
+structured `robots` directives at build time, so their fields must be literals.
+For a policy that varies by request, use a getter returning the complete
+string, such as `robots: () => props.draft ? 'noindex' : 'index, follow'`.
 
 ## Application error page
 

@@ -33,6 +33,7 @@ func jsonScript(id string, value any) (string, error) {
 type shell struct {
 	assetURLs              map[string]string
 	raw, head, mount, tail string
+	defaultTitle           string
 	targets                []target
 	routeLinks             map[string]string
 	assetPosition          int
@@ -51,6 +52,9 @@ func parseShell(raw string) (*shell, error) {
 	}
 
 	s := &shell{raw: raw, head: head, mount: mount}
+	if match := titleTag.FindStringSubmatch(head); match != nil {
+		s.defaultTitle = html.UnescapeString(match[1])
+	}
 	for {
 		before, rest, found := strings.Cut(tail, "<!--teleport:")
 		if !found {
@@ -232,7 +236,7 @@ func (s *shell) withHead(p *Page) string {
 		}
 	}
 
-	doc := p.Out.ResolveHead()
+	doc := p.Out.ResolveHeadWithTitle(s.defaultTitle)
 	title, tags := doc.Title, doc.Tags
 	head = applyAttributes(head, htmlOpening, doc.HTMLAttrs)
 	head = applyAttributes(head, bodyOpening, doc.BodyAttrs)
@@ -240,12 +244,8 @@ func (s *shell) withHead(p *Page) string {
 		return head
 	}
 	if title != nil {
-		original := ""
-		if match := titleTag.FindStringSubmatch(head); match != nil {
-			original = html.UnescapeString(match[1])
-			head = titleTag.ReplaceAllString(head, "")
-		}
-		tags = `<title data-go-ssr-default="` + html.EscapeString(original) + `">` + html.EscapeString(*title) + `</title>` + tags
+		head = titleTag.ReplaceAllString(head, "")
+		tags = tags[:doc.TitleOffset] + `<title data-go-ssr-default="` + html.EscapeString(s.defaultTitle) + `">` + html.EscapeString(*title) + `</title>` + tags[doc.TitleOffset:]
 	}
 	if end := headEnd.FindStringIndex(head); end != nil {
 		return head[:end[0]] + tags + head[end[0]:]
