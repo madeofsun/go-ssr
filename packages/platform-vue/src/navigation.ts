@@ -133,6 +133,10 @@ const request = async (
 
 type QueryUpdate = (query: QuerySnapshot) => void
 
+// The router may move on before it starts a loader for the old location.
+// Keep superseded locations aborted until the router drops them.
+export const navigationSignals = new WeakMap<VueRoute, AbortSignal>()
+
 type PendingRead = {
   controller: AbortController
   updates?: QueryUpdate[]
@@ -213,6 +217,7 @@ export const navigationLoaders = (
     const controller = new AbortController()
     const attempt: Pending = { origin: to.redirectedFrom ?? to, controller, response: Promise.resolve(undefined) }
     navigating = attempt
+    navigationSignals.set(to, controller.signal)
 
     try {
       const decision = await guard?.(to, from)
@@ -284,6 +289,7 @@ export const navigationLoaders = (
   }
 
   router.afterEach((to, _, failure) => {
+    if (!failure) navigationSignals.delete(to)
     const attempt = finish(to)
     if (failure) return
     const names = new Set(loaderNames(to))

@@ -1,5 +1,5 @@
 import { getCurrentContext, type UseDataLoader, type UseDataLoaderResult } from 'vue-router/experimental'
-import { nativeLoaders } from './navigation.js'
+import { nativeLoaders, navigationSignals } from './navigation.js'
 import { scopeQuery } from '@go-ssr/runtime/async'
 import {
   computed,
@@ -145,6 +145,32 @@ export const colada: QueryAdapter = (pinia, seed) => {
     if (snapshot.error) return Promise.reject(new Error('Query failed'))
     return Promise.resolve({ status: 'success' as const, data: snapshot.data as TData, error: null })
   }
+  // Router and Colada create different signals. Only cancel a pending
+  // request started by this navigation, never an existing or newer read.
+  const navigationRead = <Data, Err, Initial extends Data | undefined>(
+    entry: UseQueryEntry<Data, Err, Initial>,
+    run: () => Promise<typeof entry.state.value>,
+  ) => {
+    const [, , to] = getCurrentContext()
+    const signal = to && navigationSignals.get(to)
+    if (!signal) return run()
+    if (signal.aborted) return Promise.resolve(entry.state.value)
+
+    const previous = entry.pending
+    const result = run()
+    const pending = entry.pending
+    if (!pending) return result
+
+    return new Promise<typeof entry.state.value>((resolve, reject) => {
+      const cancel = () => {
+        if (previous !== pending && entry.pending === pending) cache.cancel(entry)
+        resolve(entry.state.value)
+      }
+      if (signal.aborted) cancel()
+      else signal.addEventListener('abort', cancel, { once: true })
+      result.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
+    })
+  }
   const serverReads = new WeakSet()
   cache.refresh = (entry, options) => {
     const result = staged(entry)
@@ -156,14 +182,14 @@ export const colada: QueryAdapter = (pinia, seed) => {
       if (serverReads.has(entry) && entry.state.value.status !== 'pending') return settled(entry)
       serverReads.add(entry)
     }
-    return refresh(entry, options)
+    return navigationRead(entry, () => refresh(entry, options))
   }
   cache.fetch = (entry, options) => {
     const result = staged(entry)
     if (result) return result
     if (reuse(entry, true)) return settled(entry)
     if (server) serverReads.add(entry)
-    return fetch(entry, options)
+    return navigationRead(entry, () => fetch(entry, options))
   }
 
   return {
