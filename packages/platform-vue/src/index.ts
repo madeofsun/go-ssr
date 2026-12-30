@@ -154,7 +154,14 @@ export const defineApp = ({
     const queries = colada(pinia, seed)
     const plugins = await runPlugins(ssr ? serverPlan : browserPlan, { ssr, signal, pinia, seed: pluginState })
     const router = createRouter({ routes, history, strict: true, sensitive: true })
-    const app = { pinia, router, strategy: plugins.strategy }
+    const loaderApp = createSSRApp({}).use(pinia)
+    const app = {
+      pinia,
+      router,
+      strategy: plugins.strategy,
+      injections: plugins.services,
+      runWithContext: loaderApp.runWithContext,
+    }
     queries.scope?.(app)
     const guard = createNavigationGuard({
       app,
@@ -180,7 +187,6 @@ export const defineApp = ({
 
     // Memory navigation precedes root component construction. Give the
     // loader plugin the same Pinia and injection context as the eventual app.
-    const loaderApp = createSSRApp({}).use(pinia)
     queries.install(loaderApp)
     loaderApp.provide(servicesKey, plugins.services)
     loaderApp.use(DataLoaderPlugin, { router, isSSR: ssr })

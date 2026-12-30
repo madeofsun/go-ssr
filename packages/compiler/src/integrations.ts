@@ -39,6 +39,7 @@ type DataType = {
 type SignatureRecords = Map<string, Record<string, string>>
 
 export type NativeSignature = {
+  async?: boolean
   records?: SignatureRecords
   minArgs?: number
   params: string[]
@@ -50,8 +51,11 @@ type IntegratedFunction = NativeSignature & {
   code: string
 }
 
-export const goSignature = ({ params, result }: NativeSignature) =>
-  `func(${params.map(goType).join(', ')}) ${goType(result)}`
+export const goSignature = ({ params, result, async }: NativeSignature) => {
+  const inputs = params.map(goType)
+  if (async) return `func(${['context.Context', ...inputs].join(', ')}) (${goType(result)}, error)`
+  return `func(${inputs.join(', ')}) ${goType(result)}`
+}
 
 export type IntegratedComponent = {
   type: 'component'
@@ -248,8 +252,11 @@ export const nativeSignature = (
     minArgs = index + 1
     return type
   })
-  const result = dataType(signature.getReturnType(), checker, records).type
+  const output = signature.getReturnType()
+  const awaited = records && checker.getAwaitedType(output)
+  const result = dataType(awaited ?? output, checker, records).type
   const native: NativeSignature = { params, result }
+  if (awaited && awaited !== output) native.async = true
   if (records?.size) native.records = records
   if (minArgs !== params.length) native.minArgs = minArgs
   return native

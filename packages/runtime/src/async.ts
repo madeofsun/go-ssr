@@ -54,6 +54,11 @@ export const bindLoader = <Args extends unknown[], T>(
   return entry
 }
 
+// An injected function is already bound to this app. Retain the same
+// cancellation and publication checks as a compiled setup loader.
+export const bindInjection = <Args extends unknown[], T>(service: Loader<Args, T>) =>
+  bindLoader<Args, T>((_, ...args) => service(...args))
+
 type ContextOptions = {
   signal?: AbortSignal
   app?: object

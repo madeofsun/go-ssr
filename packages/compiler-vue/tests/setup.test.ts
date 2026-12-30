@@ -1285,3 +1285,67 @@ test('omission and explicit undefined preserve defaults and optional arguments f
     if err := out.Err(); err != nil { panic(err) }`
   assert.equal(render(t, go, calls, 'import "context"'), '<p>AA AA BB BB none none !</p>')
 })
+
+test('async injections use the active request in setup and in a loader after awaiting', t => {
+  const services = pluginServices(`
+    export default { setup() {
+      const load = async (label = 'fallback'): Promise<string> => label
+      const format = (label: string) => label
+      return { provide: { load, format, suffix: '!' } }
+    }}
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    modules: {
+      'load.go.ts': `
+      function marked(label: string): string {
+        return $injections.format(label)
+      }
+      export async function twice(): Promise<string> {
+        const first = await $injections.load()
+        const second = await $injections.load(marked(first))
+        return second + $injections.suffix
+      }
+    `,
+    },
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        exported: true,
+        source: `<script setup lang="ts">import Item from './Item.go.vue'</script><template><Suspense><Item/></Suspense></template>`,
+      },
+      Item: {
+        filename: 'Item.go.vue',
+        source: `<script setup lang="ts">
+        import {twice} from './load.go'
+        const text = await $injections.load('book')
+        const second = await twice()
+      </script><template><p>{{ text }} {{ second }}</p></template>`,
+      },
+    },
+  })
+  const calls = `
+    type ctxKey struct{}
+    for _, name := range []string{"A","B"} {
+      ctx:=context.WithValue(context.Background(), ctxKey{}, name)
+      out.SetRequest(ssr.WithServices(ctx,ssr.Services{
+        "format":func(label string) string { return "[" + label + "]" },
+        "suffix":name,
+        "load":func(ctx context.Context, label *string) (string,error) {
+          if ctx.Value(ctxKey{})!=name {panic("lost request")}
+          if label == nil {return name,nil}
+          return name+*label,ctx.Err()
+        },
+      }),nil)
+      RenderList(&out)
+      if err:=out.Err();err!=nil {panic(err)}
+    }
+
+    ctx:=ssr.WithServices(context.Background(), ssr.Services{
+      "load":func(context.Context,*string) (string,error) { return "ok",nil },
+      "suffix":"ok",
+    })
+    if _,err:=Twice(ctx,nil);err==nil {panic("missing helper provider error")}`
+  assert.equal(render(t, go, calls, 'import "context"'), '<p>Abook A[A]A</p><p>Bbook B[B]B</p>')
+})

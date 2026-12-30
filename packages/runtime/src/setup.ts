@@ -123,7 +123,14 @@ export const useSetup = (component: string) => {
   guardDisposal()
   const frame = setupFrame(component)
   const { path, values } = frame
-  const ctx = Routine.createContext({ app: { strategy: currentStrategy() } })
+  const app = getCurrentInstance()?.appContext.app
+  const ctx = Routine.createContext({
+    app: {
+      strategy: currentStrategy(),
+      injections: app?.config.globalProperties.$injections,
+      runWithContext: app?.runWithContext,
+    },
+  })
   onScopeDispose(() => ctx.cancel())
 
   const load = async <Args extends unknown[], T>(

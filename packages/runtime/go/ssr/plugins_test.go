@@ -1,6 +1,11 @@
 package ssr
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/madeofsun/go-ssr/packages/runtime/go/data"
+)
 
 func TestPluginValueRejectsMissingOrMismatchedServices(t *testing.T) {
 	var out Buffer
@@ -32,5 +37,25 @@ func TestRecordFunctionRejectsIncompatibleProviderWithoutCallingIt(t *testing.T)
 	_ = read(&Product{}).Price
 	if out.Err() == nil {
 		t.Fatal("missing provider mismatch")
+	}
+}
+
+func TestPluginLoaderForwardsCancellationAndRejectsLateOutput(t *testing.T) {
+	type loader = func(context.Context) (string, error)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var out Buffer
+	out.SetRequest(WithServices(ctx, Services{"read": loader(func(active context.Context) (string, error) {
+		cancel()
+		if active.Err() == nil {
+			t.Fatal("missing cancellation")
+		}
+		return "late", nil
+	})}), nil)
+	value := Await(&out, "read", func(ctx context.Context, _ *data.Client) (string, error) {
+		return PluginLoader[loader](ctx, "read")(ctx)
+	})
+	if value != "" || out.Err() != context.Canceled || len(out.SetupData()) != 0 {
+		t.Fatal(value, out.Err(), out.SetupData())
 	}
 }

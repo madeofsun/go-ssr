@@ -31,6 +31,12 @@ func (b *Buffer) Service(name string) any {
 	return Service(b.request.ctx, name)
 }
 
+// LoaderBuffer gives synchronous helpers the task's services and a private
+// error slot without sharing a component's buffer or replacing the router app.
+func LoaderBuffer(ctx context.Context) *Buffer {
+	return &Buffer{request: &setupState{ctx: ctx}}
+}
+
 // PluginValue reports a mismatched native provider through the buffered render.
 func PluginValue[T any](out *Buffer, key string, path ...string) T {
 	raw := out.Service(key)
@@ -124,4 +130,26 @@ func recordFunction(raw any, target reflect.Type) (reflect.Value, bool) {
 		}
 		return results
 	}), true
+}
+
+// PluginLoader resolves a paired async function from the active task, which
+// can have a shorter deadline than its parent component. A mismatched provider
+// returns an ordinary loader error, without a shared render buffer write.
+func PluginLoader[T any](ctx context.Context, key string, path ...string) T {
+	raw := Service(ctx, key)
+	for _, field := range path {
+		raw = serviceField(raw, field)
+	}
+	if fn, ok := raw.(T); ok && !reflect.ValueOf(fn).IsNil() {
+		return fn
+	}
+	target := reflect.TypeFor[T]()
+	if fn, ok := recordFunction(raw, target); ok {
+		return fn.Interface().(T)
+	}
+	name := strings.Join(append([]string{key}, path...), ".")
+	err := fmt.Errorf("plugin service %q must provide a %v", name, target)
+	return reflect.MakeFunc(target, func([]reflect.Value) []reflect.Value {
+		return []reflect.Value{reflect.Zero(target.Out(0)), reflect.ValueOf(err)}
+	}).Interface().(T)
 }

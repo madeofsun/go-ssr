@@ -519,6 +519,7 @@ export default definePlugin({
 
 import (
   "fmt"
+  "context"
   platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 )
 
@@ -529,6 +530,7 @@ var PluginSession = platform.Plugin{
     return platform.Services{
       "answer": float64(42),
       "user": map[string]any{"name": "Sam"},
+      "read": func(ctx context.Context, user string) (string,error) { return "Hello " + user,ctx.Err() },
       "profile": func(user *User) *User { return user },
       "formatPrice": func(n float64) string { return fmt.Sprintf("USD %g", n) },
     }, ctx.Publish("session", "public session")
@@ -546,7 +548,8 @@ export default definePlugin({
   setup(ctx) {
     document.title = [ctx.read('label'), ctx.read('session'), ctx.injections.copy].join(' / ')
     const profile = (user: { name: string } | null) => user
-    const services = { answer: 42, user: { name: 'Sam' }, formatPrice, profile }
+    const read = async (name: string) => 'Browser ' + name
+    const services = { answer: 42, user: { name: 'Sam' }, formatPrice, profile, read }
     return { provide: services }
   }
 })`,
@@ -591,12 +594,28 @@ useHead({
   mkdirSync(join(app, 'src/composables'))
   writeFileSync(
     join(app, 'src/composables/label.go.ts'),
-    "export function labelForUser():string{return $injections.profile({name:$injections.user.name})?.name ?? 'missing'}",
+    `export function labelForUser():string {
+      return $injections.profile({name:$injections.user.name})?.name ?? 'missing'
+    }
+    export async function welcome(): Promise<string> {
+      const greeting = await $injections.read($injections.user.name)
+      return greeting + ' / ' + labelForUser() + ' / ' + $injections.label
+    }`,
+  )
+  mkdirSync(join(app, 'src/components'), { recursive: true })
+  writeFileSync(
+    join(app, 'src/components/Welcome.go.vue'),
+    `<script setup lang="ts">
+    import {welcome} from '../composables/label.go'
+    const title = await $injections.read('Sam')
+    const message = await welcome()
+  </script><template><b>{{ title }}</b><i>{{ message }}</i></template>`,
   )
   const original = readFileSync(page, 'utf8')
     .replace(
       'definePage(',
       `
+import Welcome from '../components/Welcome.go.vue'
 import hero from './hero.svg?preload'
 import {labelForUser} from '../composables/label.go'
 const userLabel=labelForUser()
@@ -607,7 +626,7 @@ definePage(`,
     )
     .replace(
       '</h1>',
-      '</h1><p>{{ services.copy }} {{ answer }} {{ label }} {{ $injections.user.name }} {{userLabel}} {{ $injections.formatPrice(100) }}</p><img :src="hero"><img src="./dot.svg">',
+      '</h1><Suspense><Welcome/></Suspense><p>{{ services.copy }} {{ answer }} {{ label }} {{ $injections.user.name }} {{userLabel}} {{ $injections.formatPrice(100) }}</p><img :src="hero"><img src="./dot.svg">',
     )
   writeFileSync(page, original.replace("name: 'home'", "name: 'home', meta: {layout:'missing'}"))
   await assert.rejects(typecheck(), /Unknown layout missing/)
@@ -619,6 +638,8 @@ definePage(`,
   const response = await fetch(origin)
   assert.equal(response.status, 200)
   const html = await response.text()
+  assert.match(html, /<b>Hello Sam<\/b>/)
+  assert.match(html, /<i>Hello Sam \/ Sam \/ hello<\/i>/)
   assert.match(html, /<h1>Hello from Go<\/h1>/)
   assert.match(html, /<p>hello 42 hello Sam Sam USD 100<\/p>/)
   assert.match(html, /<img src="data:image\/svg/)
@@ -639,6 +660,8 @@ definePage(`,
   await tab.waitForFunction(() => !!document.querySelector('#app')?.__vue_app__)
   assert.equal(await tab.title(), 'from Go / public session / hello')
 
+  assert.equal(await tab.locator('#app b').textContent(), 'Hello Sam')
+  assert.equal(await tab.locator('#app i').textContent(), 'Hello Sam / Sam / hello')
   assert.equal(await tab.locator('#app p').textContent(), 'hello 42 hello Sam Sam USD 100')
 
   const details = await (await fetch(origin + '/details')).text()
@@ -655,6 +678,8 @@ definePage(`,
   await tab.waitForFunction(() => !document.head.querySelector('meta[name=description], link[rel=canonical]'))
   assert.equal(await tab.title(), 'from Go / public session / hello')
 
+  await tab.getByText('Browser Sam', { exact: true }).waitFor({ timeout: 5000 })
+  await tab.getByText('Browser Sam / Sam / hello', { exact: true }).waitFor({ timeout: 5000 })
   await assert.rejects(navigate(tab, '/?denied=1'), /Access denied/)
   await tab.getByRole('heading', { name: '403' }).waitFor()
   const denied = await tab.goto(origin + '/?denied=1')

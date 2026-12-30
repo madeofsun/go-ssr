@@ -370,7 +370,7 @@ const evaluate = (
 
       const args = callArguments(target, node.arguments, sub, imports)
       if ('needsBuffer' in target && target.needsBuffer) {
-        scope.get('$renderContext')?.use()
+        scope.get('$renderContext')?.use(node)
         args.unshift('out')
       }
       const code = `${target.code}(${args.join(', ')})`

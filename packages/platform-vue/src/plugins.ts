@@ -10,7 +10,7 @@ type Collector = () => unknown | Promise<unknown>
 
 export type PluginContext = {
   readonly ssr: boolean
-  readonly signal: AbortSignal | undefined
+  readonly signal: AbortSignal
   readonly pinia: Pinia
   readonly injections: Services
   setRequestStrategy(strategy: RequestStrategy): void
@@ -103,14 +103,20 @@ const snapshot = (key: string, value: unknown) => {
   return JSON.parse(json) as unknown
 }
 
-type RunOptions = Pick<PluginContext, 'ssr' | 'signal' | 'pinia'> & { seed?: PublicState }
+type RunOptions = Pick<PluginContext, 'ssr' | 'pinia'> & {
+  signal: AbortSignal | undefined
+  seed?: PublicState
+}
 
-export const runPlugins = async (plan: PluginPlan, { ssr, signal, pinia, seed }: RunOptions) => {
+export const runPlugins = async (plan: PluginPlan, { ssr, signal: parent, pinia, seed }: RunOptions) => {
+  const controller = new AbortController()
+  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
+  signal.throwIfAborted()
+
   let strategy: RequestStrategy | undefined
   const provided: Record<string, unknown> = Object.create(null)
   const providers = new Map<string, string>()
   const hydration = new Map<string, RegisteredValue>()
-  signal?.throwIfAborted()
 
   const pending = [...plan]
   const complete = new Set<string>()
@@ -160,16 +166,20 @@ export const runPlugins = async (plan: PluginPlan, { ssr, signal, pinia, seed }:
       }
       complete.add(name)
     } catch (error) {
-      throw new Error(
+      // Another plugin may be waiting for cancellation before the scheduler can resume.
+      signal.throwIfAborted()
+      const failure = new Error(
         `Plugin ${JSON.stringify(name)} failed during setup: ${error instanceof Error ? error.message : 'unknown error'}`,
         { cause: error },
       )
+      controller.abort(failure)
+      throw failure
     }
   }
 
   try {
     while (pending.length || running.size) {
-      signal?.throwIfAborted()
+      signal.throwIfAborted()
       const index = pending.findIndex(entry => (entry.plugin.dependsOn ?? []).every(name => complete.has(name)))
       if (index < 0) {
         await Promise.race(running)
@@ -188,7 +198,7 @@ export const runPlugins = async (plan: PluginPlan, { ssr, signal, pinia, seed }:
         () => {},
       )
     }
-    signal?.throwIfAborted()
+    signal.throwIfAborted()
   } finally {
     await Promise.allSettled(running)
   }
@@ -196,7 +206,7 @@ export const runPlugins = async (plan: PluginPlan, { ssr, signal, pinia, seed }:
   const collectState = async (): Promise<PublicState> => {
     const state: PublicState = Object.create(null)
     for (const [key, { plugin, collect }] of hydration) {
-      signal?.throwIfAborted()
+      signal.throwIfAborted()
       try {
         state[key] = await collect()
       } catch (error) {
@@ -205,7 +215,7 @@ export const runPlugins = async (plan: PluginPlan, { ssr, signal, pinia, seed }:
         })
       }
     }
-    signal?.throwIfAborted()
+    signal.throwIfAborted()
     return state
   }
 

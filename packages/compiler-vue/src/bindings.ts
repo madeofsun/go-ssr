@@ -30,6 +30,8 @@ export const serviceBinding = (
     if ('unsupported' in type) throw failure(node, `Cannot call $injections.${keys.join('.')}: ${type.unsupported}`)
     if ('fields' in type) return { type: 'pluginServices', services: type.fields, path: keys }
     const signature = goSignature(type)
+    if (type.async)
+      return { type: 'async', ...type, injected: true, code: `ssr.PluginLoader[${signature}](ctx, ${args})` }
     return { type: 'function', ...type, code: `ssr.PluginValue[${signature}](out, ${args})` }
   }
   return { type, code: `ssr.PluginValue[${type}](out, ${args})` }
@@ -62,6 +64,21 @@ const readBinding = (binding, node) => {
 
 const bindings = {
   readBinding,
+  asyncService(callee, scope) {
+    const path: string[] = []
+    let root = callee
+    while (root?.type === 'MemberExpression' && !root.computed) {
+      path.unshift(root.property.name)
+      root = root.object
+    }
+    if (root?.type !== 'Identifier') return
+    let value = scope.get(root.name)
+    for (const key of path) {
+      if (value?.type !== 'pluginServices') return
+      value = serviceBinding(value.services, key, callee, value.path)
+    }
+    if (value?.injected) return value
+  },
   resolveMember(node, key, scope) {
     if (
       node.object.type === 'MemberExpression' &&
@@ -90,7 +107,7 @@ const bindings = {
         node.object.object.name === '_ctx' &&
         scope.get('_ctx')?.members?.get(node.object.property.name))
     if (owner?.type === 'pluginServices') {
-      scope.get('$renderContext')?.use()
+      scope.get('$renderContext')?.use(node.object)
       return serviceBinding(owner.services, key, node, owner.path)
     }
     if (owner?.store) return storeMember(owner, key, node)

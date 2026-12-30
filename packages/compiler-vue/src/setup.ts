@@ -2,6 +2,8 @@ import { assetImport, assetBinding } from './template.js'
 import { headModule, setupHead } from './head.js'
 import {
   applicationError,
+  callArguments,
+  goPackages,
   bindPattern,
   importError,
   check,
@@ -39,7 +41,7 @@ import {
 } from '@go-ssr/compiler/core'
 import { posix as path } from 'node:path'
 import { capitalize } from '@vue/shared'
-import { MagicString, parse } from 'vue/compiler-sfc'
+import { extractIdentifiers, MagicString, parse } from 'vue/compiler-sfc'
 import {
   bindOutlets,
   routeHook,
@@ -483,6 +485,8 @@ export const transformSetup = (filename: string, source: string, output = source
   let usesSetup = false
   let usesLoader = false
   let usesQueries = false
+  let usesInjected = false
+  const injectedNames = new Set<string>()
   for (const statement of statements) {
     if (statement.type === 'ExpressionStatement') {
       const call = statement.expression
@@ -499,6 +503,9 @@ export const transformSetup = (filename: string, source: string, output = source
     }
     if (statement.type !== 'VariableDeclaration') continue
     for (const { id, init } of statement.declarations) {
+      if (init?.type === 'Identifier' && init.name === '$injections') {
+        for (const local of extractIdentifiers(id)) injectedNames.add(local.name)
+      }
       if (
         id.type === 'ObjectPattern' &&
         init?.type === 'CallExpression' &&
@@ -541,17 +548,27 @@ export const transformSetup = (filename: string, source: string, output = source
       ) {
         continue
       }
+      const injected =
+        call.type === 'CallExpression' &&
+        (call.callee.type === 'MemberExpression' ||
+          (call.callee.type === 'Identifier' && injectedNames.has(call.callee.name)))
       check(
-        id.type === 'Identifier' && call.type === 'CallExpression' && call.callee.type === 'Identifier',
+        id.type === 'Identifier' && call.type === 'CallExpression' && (call.callee.type === 'Identifier' || injected),
         'Use const value = await loader(...) in async setup',
         init,
       )
+      let loader = source.slice(call.callee.start!, call.callee.end!)
+      if (injected) {
+        if (!usesInjected)
+          js.appendLeft(
+            block.loc.start.offset,
+            `import { bindInjection as ${prefix}Bind } from '@go-ssr/runtime/async'\n`,
+          )
+        usesInjected = true
+        loader = `${prefix}Bind(${loader})`
+      }
       const args = call.arguments.map(arg => source.slice(arg.start!, arg.end!))
-      js.overwrite(
-        call.start!,
-        call.end!,
-        `${prefix}(${[JSON.stringify(id.name), call.callee.name, ...args].join(', ')})`,
-      )
+      js.overwrite(call.start!, call.end!, `${prefix}(${[JSON.stringify(id.name), loader, ...args].join(', ')})`)
     }
   }
   if (usesQueries) js.appendLeft(block.loc.end.offset, `\n;${prefix}.finishQueries()\n`)
@@ -562,7 +579,10 @@ export const transformSetup = (filename: string, source: string, output = source
 
 const awaitSetup = (init, id, code, env) => {
   const call = init.argument
-  const loader = call.type === 'CallExpression' && call.callee.type === 'Identifier' && env.scope.get(call.callee.name)
+  const loader =
+    call.type === 'CallExpression' &&
+    (env.models.bindings.asyncService(call.callee, env.scope) ??
+      (call.callee.type === 'Identifier' && env.scope.get(call.callee.name)))
   check(loader?.type === 'async' && !call.typeParameters, 'Await a directly imported shared loader in setup', init)
   const { result, params } = loader
   check(
@@ -575,10 +595,19 @@ const awaitSetup = (init, id, code, env) => {
     'Setup annotation must match the loader result',
     id,
   )
-  check(params.length === call.arguments.length, `Expected ${params.length} loader arguments`, call)
-  const args = params.map((type, i) => expect(initializer(call.arguments[i], type, env, env.scope), type))
+  if (!loader.injected)
+    check(params.length === call.arguments.length, `Expected ${params.length} loader arguments`, call)
+  const args = callArguments(
+    loader,
+    call.arguments,
+    (node, type) => initializer(node, type, env, env.scope),
+    env.imports,
+  )
+  env.imports.add('context')
+  env.imports.add(goPackages.data)
+  const context = loader.injected ? ['ctx'] : ['ctx', 'client']
 
-  const run = `${loader.code}(${['ctx', 'client', ...args].join(', ')})`
+  const run = `${loader.code}(${[...context, ...args].join(', ')})`
   const body = result.startsWith('[]')
     ? `value, err := ${run}
        if value == nil { value = ${result}{} }

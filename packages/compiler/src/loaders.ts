@@ -1,7 +1,7 @@
 import { localWrite } from './locals.js'
 import { applicationError } from './app-error.js'
 import { goPackages } from './go-imports.js'
-import { condition, contextAccess, errorCode, expression, isAsyncRoutineMethod } from './expressions.js'
+import { callArguments, condition, contextAccess, errorCode, expression, isAsyncRoutineMethod } from './expressions.js'
 import { branch, stableFacts, forgetMutableFacts } from './flow.js'
 import { failure, located } from './diagnostics.js'
 import {
@@ -160,6 +160,14 @@ export const compileLoader = (
 // so nested tasks can capture outer locals without accidentally shadowing them.
 export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?, control?): CompiledBody => {
   env.imports.add(goPackages.routine)
+  let needsServices = false
+  scope.set('$renderContext', {
+    use(node) {
+      needsServices = true
+      env.edits?.loaderService(node)
+    },
+  })
+
   const lines: (string | (() => string))[] = []
   const resolveLocal = (node): string => {
     if (env.resultType && node.type === 'TSTypeReference' && node.typeName.name === env.resultType) {
@@ -355,7 +363,8 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
     if (method === 'result') return captureResult(call, hint, bindings, inner)
     if (method === 'parallel') return parallel(call, hint, bindings, inner, discard)
     if (method === 'sleep' || method === 'withTimeout') return timer(call, method, hint, bindings, inner, discard)
-    const target = call.callee?.type === 'Identifier' && bindings.get(call.callee.name)
+    const service = env.models.bindings?.asyncService?.(call.callee, bindings)
+    const target = service ?? (call.callee?.type === 'Identifier' && bindings.get(call.callee.name))
     requireNode(
       call.type === 'CallExpression' &&
         target?.type === 'async' &&
@@ -365,19 +374,27 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
       'Await a previously declared query or async loader call directly',
       'Declare the loader above its caller in the same *.go.ts file and use await load(...).',
     )
-    requireNode(
-      target.params.length === call.arguments.length,
-      call,
-      `Expected ${target.params.length} argument(s) to ${call.callee.name}. Context is supplied automatically`,
+    if (!service)
+      requireNode(
+        target.params.length === call.arguments.length,
+        call,
+        `Expected ${target.params.length} argument(s) to ${call.callee.name}. Context is supplied automatically`,
+      )
+    const inputs = callArguments(
+      target,
+      call.arguments,
+      (arg, type) => expression(arg, bindings, env.models, env.imports, false, type),
+      env.imports,
     )
-    const inputs = call.arguments.map((arg, index) => {
-      const type = target.params[index]
-      const value = expression(arg, bindings, env.models, env.imports, false, type)
-      const input = expect(value, type)
-      return target.query ? `*${input}` : input
-    })
-    env.edits?.call(call)
-    const invoke = `${target.code}(${['ctx', 'client', ...inputs].join(', ')})`
+    if (service) {
+      env.imports.add(goPackages.ssr)
+      env.edits?.injectedCall(call)
+    } else {
+      env.edits?.call(call)
+    }
+    const args = target.query ? inputs.map(input => '*' + input) : inputs
+    const context = service ? ['ctx'] : ['ctx', 'client']
+    const invoke = `${target.code}(${[...context, ...args].join(', ')})`
     const type = target.result
     const local = 'value' + fresh()
     if (type === 'void') {
@@ -672,5 +689,18 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
     .map(line => (typeof line === 'function' ? line() : line))
     .filter(Boolean)
     .join('\n')
-  return { result, body }
+  if (!needsServices) return { result, body }
+
+  // Each task records its own provider errors, even inside Routine.parallel.
+  env.imports.add(goPackages.ssr)
+  const returnsValue = !slot && result !== 'void'
+  const output = returnsValue ? `(${goType(result)}, error)` : 'error'
+  const names = returnsValue ? 'value, err' : 'err'
+  const scoped = `out := ssr.LoaderBuffer(ctx)
+${names} := func() ${output} {
+${body}
+}()
+if err == nil { err = out.Err() }
+return ${names}`
+  return { result, body: scoped }
 }

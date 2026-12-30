@@ -74,6 +74,46 @@ test(
   },
 )
 
+for (const failing of ['parallel', 'serial']) {
+  test(
+    `a failed ${failing} plugin cancels sibling setup and preserves the first error`,
+    { timeout: 2000 },
+    async () => {
+      const parent = new AbortController()
+      const started = Promise.withResolvers()
+      const failure = new Error('provider failed')
+      let cleaned = false
+      const plugin = mode =>
+        definePlugin({
+          parallel: mode === 'parallel',
+          async setup({ signal }) {
+            if (mode === failing) {
+              await started.promise
+              throw failure
+            }
+
+            started.resolve()
+            await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+            cleaned = true
+            signal.throwIfAborted()
+          },
+        })
+      const app = defineApp({
+        ...application,
+        plugins: { 'parallel.ts': plugin('parallel'), 'serial.ts': plugin('serial') },
+      })
+
+      await assert.rejects(app.navigate('/', { signal: parent.signal }), {
+        message: `Plugin "${failing}" failed during setup: provider failed`,
+        cause: failure,
+      })
+
+      assert.equal(cleaned, true)
+      assert.equal(parent.signal.aborted, false)
+    },
+  )
+}
+
 test('plugin graph errors name the conflicting or blocked registrations', () => {
   const plugin = (name, dependsOn = []) => definePlugin({ name, dependsOn, setup() {} })
   assert.throws(

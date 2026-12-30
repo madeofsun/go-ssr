@@ -20,6 +20,7 @@ export const loaderEdits = (source, filename) => {
   const queryLoader = prefix + 'QueryLoader'
   let cacheOperation = false
   let sharedQuery = false
+  const serviceReads = new Set<number>()
 
   return {
     endpoint(call, contract, method) {
@@ -78,6 +79,23 @@ export const loaderEdits = (source, filename) => {
     },
     bindPinia(call) {
       js.appendLeft(call.end - 1, ctx + '.app.pinia')
+    },
+    injectedCall(node) {
+      let root = node.callee
+      while (root.type === 'MemberExpression') root = root.object
+      js.overwrite(root.start, root.end, ctx + '.app.injections')
+    },
+    loaderService(node) {
+      if (serviceReads.has(node.start)) return
+      serviceReads.add(node.start)
+      if (node.type === 'Identifier') {
+        js.overwrite(node.start, node.end, ctx + '.app.injections')
+        return
+      }
+
+      // Vue's injection context only lives for the synchronous helper call.
+      js.prependRight(node.start, ctx + '.app.runWithContext(() => ')
+      js.appendLeft(node.end, ')')
     },
     call(node) {
       const fn = node.callee

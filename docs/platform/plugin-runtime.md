@@ -22,7 +22,9 @@ provider you rely on.
 
 The runtime rejects duplicate names, missing dependencies and dependency
 cycles when configuring the app. It rejects duplicate service names during
-setup.
+setup. If setup fails, the runtime cancels the other running plugins and
+waits for them to finish. Pass `ctx.signal` to cancellable work so it stops
+on a sibling failure or when the caller cancels the request.
 
 A Vue plugin returns its services from `setup`. A consumer lists the provider
 in `dependsOn` and uses `ctx.injections`. Vue components access the same services
@@ -91,6 +93,17 @@ types. For example, `{ id: string, title: string }` maps to
 `*struct { ID string; Title string }`. A named Go struct with that layout
 works too. A nullable record uses the same pointer with nil representing
 `null`. Recursive types, overloads and generic functions are unsupported.
+For a service returning `Promise<T>`, provide a Go function taking
+`context.Context` before its arguments and returning `(T, error)`. Await it
+directly in a shared loader or in setup under Suspense. The native provider
+receives the current task's cancellation and deadline. After an `await`,
+a loader can still read synchronous injections and call helpers that use
+them. Each concurrent task reports its own provider errors. As with other setup
+loaders, only public JSON results belong in the hydration payload. Hydration
+consumes the saved result once. Later mounts call the browser provider.
+Cancellation suppresses a late result. An ordinary JavaScript promise may
+continue running until the provider finishes.
+
 Use type annotations when restoring dynamic data. Missing or mismatched
 Go services fail the render. Browser-only providers contribute to
 `BrowserContext` and are unavailable to shared setup.
