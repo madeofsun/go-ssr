@@ -1,4 +1,5 @@
 import { localWrite } from './locals.js'
+import { bindPattern } from './patterns.js'
 import { applicationError } from './app-error.js'
 import { goPackages } from './go-imports.js'
 import { callArguments, condition, contextAccess, errorCode, expression, isAsyncRoutineMethod } from './expressions.js'
@@ -548,28 +549,25 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
           'Use one initialized const per loader statement',
         )
 
-        if (item.id.type === 'ObjectPattern') {
-          requireNode(
-            item.init.type === 'AwaitExpression' &&
-              routineMethod(item.init.argument, scope) === 'parallel' &&
-              !item.id.typeAnnotation,
+        if (item.id.type === 'ObjectPattern' || item.id.type === 'ArrayPattern') {
+          const hint = item.id.typeAnnotation && resolveLocal(item.id.typeAnnotation.typeAnnotation)
+          const value = evaluate(item.init, hint, scope, inner)
+          const type = hint ?? value.type
+          const prefix = 'pattern' + fresh()
+          const declarations = [`${prefix} := ${expect(value, type)}`, `_ = ${prefix}`]
+          bindPattern(
             item.id,
-            'Destructure only an awaited Routine.parallel group with inferred types',
+            { type, code: prefix },
+            env,
+            scope,
+            (target, binding) => {
+              requireNode(!scope.has(target.name), target, 'Use a distinct local name in a loader')
+              requireNode(binding.type && binding.code, target, 'Destructure a typed data value')
+              scope.set(target.name, { type: binding.type, code: binding.code })
+            },
+            { prefix, lines: declarations },
           )
-          const value = evaluate(item.init, undefined, scope, inner)
-          const fields = env.models.get(value.type)
-
-          for (const prop of item.id.properties) {
-            requireNode(
-              prop.type === 'ObjectProperty' && !prop.computed && prop.value.type === 'Identifier',
-              prop,
-              'Use named parallel results without rest or defaults',
-            )
-            const key = prop.key.name ?? prop.key.value
-            requireNode(Object.hasOwn(fields, key), prop, 'Unknown parallel result ' + key)
-            requireNode(!scope.has(prop.value.name), prop, 'Use a distinct local name in a loader')
-            scope.set(prop.value.name, { type: fields[key], code: value.code + '.' + field(key) })
-          }
+          lines.push(...declarations)
           continue
         }
 

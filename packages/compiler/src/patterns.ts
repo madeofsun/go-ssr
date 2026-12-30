@@ -14,6 +14,11 @@ type Binding = {
 
 type Declare = (target, value: Binding) => void
 
+type PatternLocals = {
+  prefix: string
+  lines: string[]
+}
+
 // A dynamic key can miss the record. A single optional Go type can
 // represent the result when all possible fields share a base type.
 const dynamicField = (key, members: Map<string, Binding>, env, scope): Binding => {
@@ -37,7 +42,16 @@ const dynamicField = (key, members: Map<string, Binding>, env, scope): Binding =
 
 // All sources use the same pattern walker. The source supplies the available
 // fields, which lets ref-producing APIs retain the identity of their refs.
-export const bindPattern = (pattern, source: Binding, env, scope, declare: Declare) => {
+export const bindPattern = (pattern, source: Binding, env, scope, declare: Declare, locals?: PatternLocals) => {
+  // Defaults and computed keys can read mutable locals. Evaluate each once,
+  // before binding the next field, even when the target is read much later.
+  const capture = (value: Binding): Binding => {
+    if (!locals || !value.code || value.code === 'nil') return value
+    const code = locals.prefix + '_' + locals.lines.length
+    locals.lines.push(`${code} := ${value.code}\n_ = ${code}`)
+    return { ...value, code }
+  }
+
   const visit = (node, value: Binding) => {
     if (node.type === 'Identifier') {
       declare(node, value)
@@ -46,7 +60,7 @@ export const bindPattern = (pattern, source: Binding, env, scope, declare: Decla
     const { type, code } = value
     if (node.type === 'AssignmentPattern') {
       if (type === 'undefined') {
-        visit(node.left, expression(node.right, scope, env.models, env.imports))
+        visit(node.left, capture(expression(node.right, scope, env.models, env.imports)))
         return
       }
       if (!type?.endsWith('|undefined')) {
@@ -56,10 +70,13 @@ export const bindPattern = (pattern, source: Binding, env, scope, declare: Decla
       const base = baseType(type)
       const fallback = expect(expression(node.right, scope, env.models, env.imports, false, base), base)
       const use = isRecord(base) ? 'v' : '*v'
-      visit(node.left, {
-        type: base,
-        code: `func() ${goType(base)} { if v := ${code}; v != nil { return ${use} }; return ${fallback} }()`,
-      })
+      visit(
+        node.left,
+        capture({
+          type: base,
+          code: `func() ${goType(base)} { if v := ${code}; v != nil { return ${use} }; return ${fallback} }()`,
+        }),
+      )
       return
     }
     if (node.type === 'ArrayPattern' && type && isArray(type)) {
@@ -108,7 +125,7 @@ export const bindPattern = (pattern, source: Binding, env, scope, declare: Decla
         if (!prop.computed || !fields || node.properties.some(field => field.type === 'RestElement')) {
           throw failure(prop, 'Use a statically known destructuring key for rest and ref bindings')
         }
-        visit(prop.value, dynamicField(prop.key, members, env, scope))
+        visit(prop.value, capture(dynamicField(prop.key, members, env, scope)))
         continue
       }
       const child = members.get(key) ?? env.models.bindings?.property(value, key)

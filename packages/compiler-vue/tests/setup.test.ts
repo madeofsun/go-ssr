@@ -1201,6 +1201,31 @@ test('local swaps capture both inputs and defaults see earlier assignments', t =
   assert.throws(() => generate("let user = {name:'A'}; ({ name: user.name } = user)"), /read-only/)
 })
 
+test('destructured defaults and computed keys keep the values from the declaration', t => {
+  const script = `
+    type Names = {
+      first: string
+      last: string
+    }
+    function choose(values: string[]) {
+      let fallback = 'initial'
+      const [value = fallback] = values
+      fallback = 'later'
+      return value + '/' + fallback
+    }
+    let key = 'first'
+    const names: Names = { first: 'Ada', last: 'Lovelace' }
+    const { [key]: name = 'unknown' } = names
+    let fallback = 'before'
+    const values: string[] = []
+    const [value = fallback] = values
+    key = 'last'
+    fallback = 'after'
+  `
+  const go = generate(script, '<p>{{ name }} {{ value }} {{ choose(values) }}</p>')
+  assert.equal(render(t, go, 'renderList(&out)'), '<p>Ada before initial/later</p>')
+})
+
 test('injections and direct helpers accept the same record and preserve nullable results', t => {
   const services = pluginServices(`
     type Book = {

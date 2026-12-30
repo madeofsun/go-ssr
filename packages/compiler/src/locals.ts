@@ -74,7 +74,7 @@ export const localWrite = (statement, env, options: LocalOptions): string | unde
       return
     }
 
-    bindPattern(id, snapshot(evaluate(init)), env, scope, assign)
+    bindPattern(id, snapshot(evaluate(init)), env, scope, assign, { prefix: fresh(), lines })
   }
 
   if (declaration) {

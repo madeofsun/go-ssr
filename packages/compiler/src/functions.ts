@@ -171,12 +171,18 @@ export const functionResult = (fn, env, scope, declared?: string) => {
     check(type !== 'function' && !isLiteral(type), 'Expected a typed local value')
     const binding = constant(type, 'local' + locals.length, !annotation && value)
     if (decl.init.type === 'StringLiteral') Object.assign(binding, { literalKey: decl.init.value })
-    if (decl.id.type === 'Identifier') scope.set(decl.id.name, binding)
-    else {
-      Object.assign(binding, { used: true })
-      bindPattern(decl.id, binding, env, scope, (target, value) => scope.set(target.name, value))
-    }
     const rhs = expect(value, type)
+    if (decl.id.type !== 'Identifier') {
+      const lines = [`${binding.code} := ${rhs}`, `_ = ${binding.code}`]
+      bindPattern(decl.id, binding, env, scope, (target, value) => scope.set(target.name, value), {
+        prefix: binding.code,
+        lines,
+      })
+      locals.push(() => lines.join('\n'))
+      continue
+    }
+
+    scope.set(decl.id.name, binding)
     locals.push(() => ('used' in binding && binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`))
   }
 
@@ -223,15 +229,9 @@ export const pureFunction = (fn, env, code: string): FunctionBinding => {
     const arg = target.type === 'Identifier' ? 'arg' + declare(target.name, target) : 'pattern' + index
     if (fallback || target.optional) type = union([type, 'undefined'])
     else minArgs = index + 1
-    bindPattern(param, { type, code: arg }, env, scope, (id, value) => {
-      if (fallback) {
-        const code = 'default' + defaults.length
-        defaults.push(`${code} := ${value.code}
-_ = ${code}`)
-        scope.set(id.name, { type: value.type, code })
-      } else {
-        scope.set(id.name, value)
-      }
+    bindPattern(param, { type, code: arg }, env, scope, (id, value) => scope.set(id.name, value), {
+      prefix: 'default',
+      lines: defaults,
     })
     params.push(type)
     return `${arg} ${goType(type)}`

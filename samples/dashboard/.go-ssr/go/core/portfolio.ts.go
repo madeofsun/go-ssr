@@ -583,16 +583,18 @@ func LoadDashboard(ctx context.Context, client *data.Client, argParams *Portfoli
 		); err != nil {
 			return err
 		}
-		value7, err := sharedSnapshot(ctx, client, group3.Summary, argParams, func() *Trend {
-			if group3.Chart.OK {
-				return group3.Chart.Value
+		pattern7 := group3
+		_ = pattern7
+		value8, err := sharedSnapshot(ctx, client, (pattern7).Summary, argParams, func() *Trend {
+			if (pattern7).Chart.OK {
+				return (pattern7).Chart.Value
 			}
 			return (*Trend)(nil)
 		}())
 		if err := routine.Check(ctx, err); err != nil {
 			return err
 		}
-		value2 = value7
+		value2 = value8
 		return routine.Err(ctx)
 	}); err != nil {
 		return nil, err

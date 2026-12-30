@@ -223,8 +223,7 @@ for (const [body, failure] of [
     /Shared data is read-only/,
   ],
   ['const rows = [key]; await Task.parallel({ a: async () => { rows.push(key) } })', /push\(\) can mutate/],
-  ['const { b } = await Task.parallel({ a: async () => key })', /Unknown parallel result/],
-  ['const { ...rest } = await Task.parallel({ a: async () => key })', /without rest or defaults/],
+  ['const { b } = await Task.parallel({ a: async () => key })', /Unknown destructuring field b/],
   ['const item: Item = await Task.parallel({ other: async () => key })', /Unknown parallel result/],
   ['const item: Item = await Task.parallel({ name: async () => 1 })', /Expected string/],
   ['const result = await Task.parallel({ a: async () => await warm() })', /standalone await/],
@@ -269,7 +268,7 @@ test('sequential callbacks can rebind locals before parallel readers and after t
         value = value + 'B'
         return value
       })
-      const group = await Routine.parallel({
+      const { first: part, ...rest } = await Routine.parallel({
         first: async () => value,
         second: async () => {
           let copy = value
@@ -277,8 +276,10 @@ test('sequential callbacks can rebind locals before parallel readers and after t
           return copy
         },
       })
-      value = group.first + group.second
-      return initial + value
+      const values: string[] = []
+      const [before = value] = values
+      value = part + rest.second
+      return initial + before + value
     }
   `)
   const dir = mkdtempSync(join(tmpdir(), 'local-rebinding-'))
@@ -292,7 +293,7 @@ test('sequential callbacks can rebind locals before parallel readers and after t
     import ("context"; "testing")
     func TestSnapshot(t *testing.T) {
       got, err := Snapshot(context.Background(), nil)
-      if err != nil || got != "ABABABC" { t.Fatal(got, err) }
+      if err != nil || got != "ABABABABC" { t.Fatal(got, err) }
     }`,
   )
   execFileSync('go', ['test', file, tests], { stdio: 'inherit' })

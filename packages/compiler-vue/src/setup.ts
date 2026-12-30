@@ -657,10 +657,19 @@ const setupValue = (expr, api, env, declared) => {
 }
 
 const bindSetupPattern = (id, source, env) => {
-  bindPattern(id, source, env, env.scope, (target, value) => {
-    env.scope.set(target.name, value)
-    env.members.set(target.name, value.ref ?? value)
-  })
+  const lines: string[] = []
+  bindPattern(
+    id,
+    source,
+    env,
+    env.scope,
+    (target, value) => {
+      env.scope.set(target.name, value)
+      env.members.set(target.name, value.ref ?? value)
+    },
+    { prefix: 'destructured' + env.locals.length, lines },
+  )
+  if (lines.length) env.locals.push({ statement: lines.join('\n') })
 }
 
 const setupDeclaration = (node, env) => {

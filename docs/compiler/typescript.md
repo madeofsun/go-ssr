@@ -65,6 +65,13 @@ Regular TypeScript files and browser handlers can use JavaScript APIs and Vite t
   string and array `.length` and record-array `.filter()`. Calls such as
   `.toUpperCase()`, `.toFixed()` and `Date.now()` fail native compilation.
   Use the paired helpers below for formatting.
+- Destructure records and arrays in setup, shared helpers and loaders. Defaults
+  run when a field is `undefined`. A later assignment to a fallback variable
+  or a computed key leaves an earlier destructured value unchanged.
+  For `const { label, ...attrs } = props`, pass `attrs` to a typed helper or
+  forward the remaining fields with `v-bind="attrs"`. Object rest requires
+  the compiler to know which fields remain, so it cannot accompany a
+  runtime-selected key.
 - Rebind initialized local `let` variables with `=`, including object and array
   patterns. A swap such as `[a, b] = [b, a]` evaluates both inputs before
   writing either variable. Parallel tasks may read an outer variable but
@@ -95,7 +102,8 @@ Guard an optional array first or use `[...(books ?? [])]`.
 - Arrays need a single scalar or record element type. Spread allocates new
   backing storage and preserves source order. Record elements are immutable
   values in Go. Object identity comparisons, sparse arrays, arbitrary
-  iterables, rest patterns and function argument spread are unsupported.
+  iterables and function argument spread are unsupported. Array patterns
+  can skip items or collect the remainder with `[first, , ...others]`.
 - Use `<Row v-bind="row" :title="title" />` to expand a typed record.
   Declared props go to the child. Other supported attributes follow Vue
   fallthrough rules, including class and style merging. Later explicit

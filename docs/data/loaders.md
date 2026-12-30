@@ -103,7 +103,9 @@ the parent cancels nested groups and prevents a successful fallback.
   async arrows. Await each operation inside the callback. For a recoverable
   task you can use `() => Routine.result(load())`. Nested groups are allowed.
 - Read the result as a record or destructure it directly, for example
-  `const { primary, related: extra } = await Routine.parallel(...)`. Use a standalone
+  `const { primary, related: extra } = await Routine.parallel(...)`. Loaders
+  support the same destructuring as shared helpers, including defaults and
+  object rest when the remaining fields are known. Use a standalone
   `await Routine.parallel(...)` if any callback returns `void`.
 - Tasks can read captured data. Writes to that data and captures of a parent
   context are rejected. Use `Routine.CTX().cancelled` inside the task to check
