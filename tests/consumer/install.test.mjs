@@ -523,7 +523,8 @@ import (
   platform "github.com/madeofsun/go-ssr/packages/platform-vue/go"
 )
 
-type User struct { Name string }
+type Profile struct { Name string }
+type User struct { Name string; Reports []User }
 
 var PluginSession = platform.Plugin{
   Setup: func(ctx *platform.PluginContext) (platform.Services, error) {
@@ -531,7 +532,11 @@ var PluginSession = platform.Plugin{
       "answer": float64(42),
       "user": map[string]any{"name": "Sam"},
       "read": func(ctx context.Context, user string) (string,error) { return "Hello " + user,ctx.Err() },
-      "profile": func(user *User) *User { return user },
+      "featured": []User{{Name:"Sam"}},
+      "users": func(ctx context.Context, users []User) ([]User,error) {
+        return append(users, User{Name:"Go", Reports:users}),ctx.Err()
+      },
+      "profile": func(user *Profile) *Profile { return user },
       "formatPrice": func(n float64) string { return fmt.Sprintf("USD %g", n) },
     }, ctx.Publish("session", "public session")
   },
@@ -543,13 +548,19 @@ var PluginSession = platform.Plugin{
     join(app, 'src/plugins/session.ts'),
     `import { definePlugin } from '@go-ssr/platform-vue'
 import { formatPrice } from '../price'
+type User = {
+  name: string
+  reports: User[]
+}
 export default definePlugin({
   dependsOn: ['02-summary'],
   setup(ctx) {
     document.title = [ctx.read('label'), ctx.read('session'), ctx.injections.copy].join(' / ')
     const profile = (user: { name: string } | null) => user
     const read = async (name: string) => 'Browser ' + name
-    const services = { answer: 42, user: { name: 'Sam' }, formatPrice, profile, read }
+    const featured: User[] = [{ name: 'Sam', reports: [] }]
+    const users = async (input: User[]): Promise<User[]> => [...input, { name: 'Browser', reports: input }]
+    const services = { answer: 42, user: { name: 'Sam' }, formatPrice, profile, read, featured, users }
     return { provide: services }
   }
 })`,
@@ -607,9 +618,14 @@ useHead({
     join(app, 'src/components/Welcome.go.vue'),
     `<script setup lang="ts">
     import {welcome} from '../composables/label.go'
+    type User = {
+      name: string
+      reports: User[]
+    }
     const title = await $injections.read('Sam')
     const message = await welcome()
-  </script><template><b>{{ title }}</b><i>{{ message }}</i></template>`,
+    const users: User[] = await $injections.users($injections.featured)
+  </script><template><b>{{ title }}</b><i>{{ message }}</i><em v-for="user in users" :key="user.name">{{ user.name }} ({{ user.reports.length }})</em></template>`,
   )
   const original = readFileSync(page, 'utf8')
     .replace(
@@ -640,6 +656,7 @@ definePage(`,
   const html = await response.text()
   assert.match(html, /<b>Hello Sam<\/b>/)
   assert.match(html, /<i>Hello Sam \/ Sam \/ hello<\/i>/)
+  assert.match(html, /<em>Sam \(0\)<\/em><em>Go \(1\)<\/em>/)
   assert.match(html, /<h1>Hello from Go<\/h1>/)
   assert.match(html, /<p>hello 42 hello Sam Sam USD 100<\/p>/)
   assert.match(html, /<img src="data:image\/svg/)
@@ -662,6 +679,7 @@ definePage(`,
 
   assert.equal(await tab.locator('#app b').textContent(), 'Hello Sam')
   assert.equal(await tab.locator('#app i').textContent(), 'Hello Sam / Sam / hello')
+  assert.deepEqual(await tab.locator('#app em').allTextContents(), ['Sam (0)', 'Go (1)'])
   assert.equal(await tab.locator('#app p').textContent(), 'hello 42 hello Sam Sam USD 100')
 
   const details = await (await fetch(origin + '/details')).text()
@@ -680,6 +698,7 @@ definePage(`,
 
   await tab.getByText('Browser Sam', { exact: true }).waitFor({ timeout: 5000 })
   await tab.getByText('Browser Sam / Sam / hello', { exact: true }).waitFor({ timeout: 5000 })
+  assert.deepEqual(await tab.locator('#app em').allTextContents(), ['Sam (0)', 'Browser (1)'])
   await assert.rejects(navigate(tab, '/?denied=1'), /Access denied/)
   await tab.getByRole('heading', { name: '403' }).waitFor()
   const denied = await tab.goto(origin + '/?denied=1')

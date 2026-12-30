@@ -27,8 +27,9 @@ export const serviceBinding = (
   const keys = [...path, key]
   const args = keys.map(part => JSON.stringify(part)).join(', ')
   if (typeof type === 'object') {
-    if ('unsupported' in type) throw failure(node, `Cannot call $injections.${keys.join('.')}: ${type.unsupported}`)
+    if ('unsupported' in type) throw failure(node, `Cannot use $injections.${keys.join('.')}: ${type.unsupported}`)
     if ('fields' in type) return { type: 'pluginServices', services: type.fields, path: keys }
+    if ('value' in type) return { type: type.value, code: `ssr.PluginValue[${type.value}](out, ${args})` }
     const signature = goSignature(type)
     if (type.async)
       return { type: 'async', ...type, injected: true, code: `ssr.PluginLoader[${signature}](ctx, ${args})` }

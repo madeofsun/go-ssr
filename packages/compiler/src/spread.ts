@@ -1,5 +1,17 @@
 import { fieldScope } from './symbols.js'
-import { allows, baseType, expect, field, goType, isArray, isLiteral, isRecord, type TypedValue } from './types.js'
+import {
+  allows,
+  baseType,
+  expect,
+  field,
+  goType,
+  isArray,
+  isLiteral,
+  isNativeRecord,
+  isRecord,
+  type ExpressionResult,
+  type TypedValue,
+} from './types.js'
 
 // A JS array of records holds references. Native slices hold immutable
 // record values, so dereference each individual item when inserting it.
@@ -158,28 +170,108 @@ export const objectValue = (node, evaluate, models, declared) => {
   return { type, code: `func() ${type} {\n${lines.join('\n')}\nreturn &result\n}()` }
 }
 
-// Structural values can cross a package boundary without sharing a named
-// declaration. Copy the expected fields once, preserving nullable pointers.
-export const convertRecord = (value: TypedValue, target: string, models): TypedValue => {
-  const source = baseType(value.type)
-  const type = baseType(target)
+type RecordCopies = Map<
+  string,
+  {
+    name: string
+    declaration: string
+    body: string
+  }
+>
+
+const recordLiteral = (source: string, type: string, access: string, models, copies: RecordCopies) => {
   const fields = recordFields(models, source)
   const parts: string[] = []
-  const optional = value.type !== source
-  if (optional && !allows(target, value.type.slice(source.length + 1))) {
-    throw new Error(`Expected ${target}, got ${value.type}`)
-  }
   for (const [key, expected] of Object.entries(recordFields(models, type))) {
     if (!Object.hasOwn(fields, key)) {
       if (allows(expected, 'undefined')) continue
       throw new Error('Missing record field ' + key)
     }
     const name = field(key)
-    const member = { type: fields[key], code: 'source.' + name }
-    const nested = isRecord(expected) && isRecord(member.type) && baseType(expected) !== baseType(member.type)
-    parts.push(name + ': ' + expect(nested ? convertRecord(member, expected, models) : member, expected))
+    const member = { type: fields[key], code: access + '.' + name }
+    parts.push(name + ': ' + expect(copyFields(member, expected, models, copies), expected))
   }
+  return `${type.slice(1)}{${parts.join(', ')}}`
+}
+
+// Declare each converter before following its fields. A child of the same
+// type can then call it at runtime, regardless of the depth of the input.
+const recursiveCopy = (from: string, to: string, models, copies: RecordCopies) => {
+  const key = from + '->' + to
+  const known = copies.get(key)
+  if (known) return known.name
+
+  const name = 'copyRecord' + copies.size
+  const copy = { name, declaration: `var ${name} func(${from}) ${to}`, body: '' }
+  copies.set(key, copy)
+  const literal = recordLiteral(from, to, 'source', models, copies)
+  copy.body = `${name} = func(source ${from}) ${to} {
+    if source == nil { return nil }
+    return &${literal}
+  }`
+  return name
+}
+
+const copyFields = (
+  value: ExpressionResult,
+  target: string,
+  models,
+  copies: RecordCopies,
+  root = false,
+): ExpressionResult => {
+  const source = baseType(value.type)
+  const type = baseType(target)
+  if (source === type || isArray(source) !== isArray(type)) return value
+  const array = isArray(source)
+  const from = array ? '*' + source.slice(2) : source
+  const to = array ? '*' + type.slice(2) : type
+  if (!models.has(from) || !models.has(to)) return value
+  const anonymous = from.startsWith('*_spread') || from.startsWith('*struct{') || to.startsWith('*struct{')
+  const contract = isNativeRecord(from) || isNativeRecord(to)
+  if (root && !anonymous && !contract) return value
+
+  const optional = value.type !== source
+  if (optional && !allows(target, value.type.slice(source.length + 1))) {
+    throw new Error(`Expected ${target}, got ${value.type}`)
+  }
+  const result = optional ? target : type
+  // Two signatures may enter the same cycle at different records, so
+  // one side of a recursive pair can still be an anonymous struct.
+  const mayRecur = contract || !anonymous
+  const copy = mayRecur && recursiveCopy(from, to, models, copies)
   const guard = optional ? 'if source == nil { return nil }; ' : ''
-  const code = `func(source ${source}) ${type} { ${guard}return &${type.slice(1)}{${parts.join(', ')}} }(${value.code})`
-  return { type: optional ? target : type, code }
+  if (array) {
+    const literal = copy ? `*${copy}(&items[i])` : recordLiteral(from, to, 'items[i]', models, copies)
+    const items = optional ? '*source' : 'source'
+    const code = `func(source ${goType(value.type)}) ${goType(result)} {
+      ${guard}items := ${items}
+      converted := make(${type}, len(items))
+      for i := range items {
+        converted[i] = ${literal}
+      }
+      return ${optional ? '&' : ''}converted
+    }(${value.code})`
+    return { type: result, code }
+  }
+  if (copy) return { type: result, code: `${copy}(${value.code})` }
+  const literal = recordLiteral(from, to, 'source', models, copies)
+  const code = `func(source ${source}) ${type} { ${guard}return &${literal} }(${value.code})`
+  return { type: result, code }
+}
+
+// Check and copy fields in the target's declaration order. Keep local
+// conversion functions scoped to this expression.
+export const convertRecords = (value: ExpressionResult, target: string | undefined, models): ExpressionResult => {
+  if (!target || !value.type || value.type === target) return value
+  const copies: RecordCopies = new Map()
+  const result = copyFields(value, target, models, copies, true)
+  if (!copies.size) return result
+
+  const functions = [...copies.values()]
+  const code = `func() ${goType(result.type)} {
+    ${functions.map(fn => fn.declaration).join('\n')}
+    ${functions.map(fn => fn.body).join('\n')}
+    return ${result.code}
+  }()`
+  return { type: result.type, code }
 }

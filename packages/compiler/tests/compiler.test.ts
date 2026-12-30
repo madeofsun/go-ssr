@@ -33,6 +33,38 @@ test('standalone compilation emits records, queries, helpers and loaders without
   assert.doesNotMatch(code, /Render|packages\/runtime\/go\/ssr/)
 })
 
+test('standalone records resolve themselves and later declarations in the same file', () => {
+  const source = `
+    export interface Category {
+      children: Category[]
+      featured?: Book
+    }
+    export type Book = {
+      title: string
+      category: Category | null
+    }
+    export function title(category: Category) {
+      return category.featured?.title ?? 'None'
+    }
+  `
+  const options = { packageName: 'catalog', modules: { 'src/tree.go.ts': source }, importPath: 'example.org/catalog' }
+
+  for (const code of [compile(options), compileFiles(options).get('tree.ts.go')!]) {
+    assert.match(code, /Children\s+\[\]Category/)
+    assert.match(code, /Featured\s+\*Book/)
+    assert.match(code, /Category\s+\*Category/)
+    assert.match(code, /func Title\(argCategory \*Category\) string/)
+  }
+  assert.throws(
+    () =>
+      compile({
+        packageName: 'catalog',
+        modules: { 'src/tree.go.ts': source.replace('featured?: Book', 'featured?: Missing') },
+      }),
+    /Unsupported TypeScript type/,
+  )
+})
+
 test('a custom runtime module applies to both Go output modes without leaking into later builds', () => {
   const options = { ...input, runtimeModule: 'example.org/team/ssr' }
   const files = compileFiles({ ...options, importPath: 'example.org/catalog/.go-ssr/go' })

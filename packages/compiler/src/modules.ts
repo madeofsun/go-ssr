@@ -148,6 +148,23 @@ export const compileModule = (filename: string, source: string, common: ModuleCo
   const exports = new Map()
   const nodes = diagnose(filename, source, () => script(source))
 
+  // A field may refer to this record or to a later record in the same file.
+  for (const node of nodes) {
+    const decl = node.type === 'ExportNamedDeclaration' ? node.declaration : node
+    if (!decl || !isRecordDeclaration(decl)) continue
+    diagnose(
+      filename,
+      source,
+      () => {
+        const external = node !== decl
+        const name = (external ? '' : 'local') + field(decl.id.name)
+        const symbol = env.symbols.declare(filename, name, decl.id, external)
+        env.types.set(decl.id.name, '*' + symbol)
+      },
+      decl,
+    )
+  }
+
   for (const node of nodes) {
     diagnose(
       filename,
@@ -207,9 +224,7 @@ export const compileModule = (filename: string, source: string, common: ModuleCo
         let name
         if (isRecordDeclaration(decl)) {
           name = decl.id.name
-          const external = node !== decl
-          const symbol = env.symbols.declare(filename, (external ? '' : 'local') + field(name), decl.id, external)
-          value = readRecord(decl, env, '', symbol)
+          value = readRecord(decl, env)
         } else {
           const variable =
             decl.type === 'VariableDeclaration' && decl.kind === 'const' && decl.declarations.length === 1

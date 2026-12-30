@@ -5,6 +5,7 @@ import { goPackages } from './go-imports.js'
 import { callArguments, condition, contextAccess, errorCode, expression, isAsyncRoutineMethod } from './expressions.js'
 import { branch, stableFacts, forgetMutableFacts } from './flow.js'
 import { failure, located } from './diagnostics.js'
+import { convertRecords } from './spread.js'
 import {
   type ExpressionResult,
   allows,
@@ -404,7 +405,11 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
       lines.push(() => `${local}, err := ${invoke}\nif err := routine.Check(ctx, err); err != nil { ${fail(inner)} }`)
     }
 
-    return { type, code: local }
+    const result = convertRecords({ type, code: local }, hint, env.models)
+    if (result.code === local) return result
+    const converted = 'value' + fresh()
+    lines.push(`${converted} := ${result.code}`)
+    return { type: result.type, code: converted }
   }
 
   const finish = (node, bindings, inner) => {

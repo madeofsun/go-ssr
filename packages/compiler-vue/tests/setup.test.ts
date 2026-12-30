@@ -1274,6 +1274,436 @@ test('injections and direct helpers accept the same record and preserve nullable
   assert.equal(render(t, go, calls, 'import "context"'), '<p>News News 1 none More</p>')
 })
 
+test('record arrays pass between paired services, shared helpers, setup and templates', t => {
+  const book = `type Book = {
+    id: string
+    title: string
+    pages?: number
+  }`
+  const services = pluginServices(`
+    ${book}
+    const select = (books: readonly Book[]): Book[] => books.filter(book => book.pages !== undefined)
+    const count = (books?: Book[]) => books?.length ?? -1
+    const featured: Book[] = [{ id: 'd', title: 'Four', pages: 4 }]
+    export default { setup() { return { provide: { select, count, featured } } } }
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    modules: {
+      'books.go.ts': `
+        export ${book}
+        export function direct(books: Book[]): Book[] { return books.filter(book => book.pages !== undefined) }
+        export function injected(books: Book[]): Book[] { return $injections.select(books) }
+      `,
+    },
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+          import { direct, injected, type Book } from './books.go'
+          const books: Book[] = [
+            { id: 'a', title: 'One', pages: 0 },
+            { id: 'b', title: 'Two' },
+            { id: 'c', title: 'Three', pages: 3 },
+          ]
+          const selected: Book[] = $injections.select(books)
+          const inferred = $injections.select($injections.featured)
+          const missing: Book[] | undefined = undefined
+        </script>
+        <template><div>{{ direct(books).length }} {{ injected(books).length }} {{ direct(inferred).length }} {{ $injections.count(selected) }} {{ $injections.count([]) }} {{ $injections.count(missing) }} {{ $injections.count() }}<i v-for="book in selected" :key="book.id">{{ book.title }} {{ book.pages }}</i></div></template>`,
+      },
+    },
+  })
+
+  const calls = `
+    type Book struct { ID string; Title string; Pages *float64 }
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "featured": []Book{{ID:"d", Title:"Four", Pages:ssr.Some(4.0)}},
+      "select": func(books []Book) []Book {
+        return ssr.Filter(books, func(book *Book) bool { return book.Pages != nil })
+      },
+      "count": func(books *[]Book) float64 {
+        if books == nil { return -1 }
+        return float64(len(*books))
+      },
+    }), nil)
+    renderList(&out)
+    if err := out.Err(); err != nil { panic(err) }`
+  assert.equal(
+    render(t, go, calls, 'import "context"'),
+    '<div>2 2 1 2 0 -1 -1<!--[--><i>One 0</i><i>Three 3</i><!--]--></div>',
+  )
+})
+
+test('record arrays inside a record retain field names and values across provider calls', t => {
+  const types = `
+    type Book = { title: string }
+    type Shelf = { books: Book[] }
+  `
+  const services = pluginServices(`
+    ${types}
+    const catalog = (shelf: Shelf): Shelf => shelf
+    export default { setup() { return { provide: { catalog } } } }
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+          ${types}
+          const shelf: Shelf = { books: [{title:'One'}] }
+          const selected: Shelf = $injections.catalog(shelf)
+        </script>
+        <template><div><i v-for="book in selected.books">{{ book.title }}</i></div></template>`,
+      },
+    },
+  })
+
+  const calls = `
+    type Book struct { Title string }
+    type Shelf struct { Books []Book }
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "catalog": func(shelf *Shelf) *Shelf { return shelf },
+    }), nil)
+    renderList(&out)
+    if err := out.Err(); err != nil { panic(err) }`
+  assert.equal(render(t, go, calls, 'import "context"'), '<div><!--[--><i>One</i><!--]--></div>')
+})
+
+test('recursive records cross shared helpers, plugin arrays and named component types', t => {
+  const category = `interface Category {
+    label: string
+    children: Category[]
+  }`
+  const services = pluginServices(`
+    ${category}
+    const roots: Category[] = [{ label: 'Books', children: [{ label: 'Fiction', children: [] }] }]
+    const select = (items: Category[]): Category[] => items
+    export default { setup() { return { provide: { roots, select } } } }
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    modules: {
+      'tree.go.ts': `
+        export ${category}
+        export function direct(items: Category[]): Category[] { return items }
+        export function injected(items: Category[]): Category[] { return $injections.select(items) }
+      `,
+    },
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+          import { direct, injected, type Category } from './tree.go'
+          const roots: Category[] = direct($injections.roots)
+          const items = injected(roots)
+        </script>
+        <template><div><i v-for="item in items">{{ item.label }}<b v-for="child in item.children">{{ child.label }} {{ child.children.length }}</b></i></div></template>`,
+      },
+    },
+  })
+
+  const calls = `
+    type Category struct { Label string; Children []Category }
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "roots": []Category{{Label:"Books", Children:[]Category{{Label:"Fiction"}}}},
+      "select": func(items []Category) []Category { return items },
+    }), nil)
+    renderList(&out)
+    if err := out.Err(); err != nil { panic(err) }`
+  assert.equal(
+    render(t, go, calls, 'import "context"'),
+    '<div><!--[--><i>Books<!--[--><b>Fiction 0</b><!--]--></i><!--]--></div>',
+  )
+})
+
+test('conditionals can choose the same recursive type from separate injections and calls', t => {
+  const services = pluginServices(`
+    interface Category {
+      label: string
+      children: Category[]
+    }
+    const roots: Category[] = []
+    const featured: Category[] = []
+    const select = (items: Category[]): Category[] => items
+    export default { setup() { return { provide: { roots, featured, select } } } }
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+          const props = defineProps<{ all: boolean }>()
+          const items = props.all ? $injections.roots : $injections.featured
+          const selected = props.all ? $injections.select(items) : items
+        </script>
+        <template><p v-for="item in selected">{{ item.label }} {{ item.children.length }}</p></template>`,
+      },
+    },
+  })
+
+  const calls = `
+    type Category struct { Label string; Children []Category }
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "roots": []Category{{Label:"Books", Children:[]Category{{Label:"Dune"}}}},
+      "featured": []Category{{Label:"Dune"}},
+      "select": func(items []Category) []Category { return items },
+    }), nil)
+    renderList(&out, &ListProps{All:true})
+    renderList(&out, &ListProps{})
+    if err := out.Err(); err != nil { panic(err) }`
+  assert.equal(render(t, go, calls, 'import "context"'), '<!--[--><p>Books 1</p><!--]--><!--[--><p>Dune 0</p><!--]-->')
+})
+
+test('nullable and optional recursive fields work in setup and preserve their JSON representation', t => {
+  const types = `
+    type Link = {
+      text: string
+      next: Link | null
+      related?: Group
+    }
+    interface Group { first: Link }
+  `
+  const services = pluginServices(`
+    ${types}
+    const echo = (link: Link): Link => link
+    export default { setup() { return { provide: { echo } } } }
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+          ${types}
+          const first: Link = { text: 'one', next: { text: 'two', next: null }, related: { first: { text: 'three', next: null } } }
+          const result: Link = $injections.echo(first)
+        </script>
+        <template><p>{{ result.text }} {{ result.next?.text }} {{ result.related ? result.related.first.text : '' }}</p></template>`,
+      },
+    },
+  })
+
+  const calls = `
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "echo": func(link *ListLink) *ListLink {
+        data, err := json.Marshal(link)
+        if err != nil || string(data) != \`{"text":"one","next":{"text":"two","next":null},"related":{"first":{"text":"three","next":null}}}\` { panic(string(data)) }
+        var copy ListLink
+        if err := json.Unmarshal(data, &copy); err != nil { panic(err) }
+        return &copy
+      },
+    }), nil)
+    renderList(&out)
+    if err := out.Err(); err != nil { panic(err) }`
+  assert.equal(render(t, go, calls, 'import "context"; import "encoding/json"'), '<p>one two three</p>')
+})
+
+test('a directly injected recursive record retains omitted optional children', t => {
+  const services = pluginServices(`
+    type Entry = {
+      text: string
+      next?: Entry
+    }
+    const root: Entry = { text: 'Start' }
+    const read = (item: Entry) => item.next?.text ?? item.text
+    export default { setup() { return { provide: { root, read } } } }
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source:
+          '<template><p>{{ $injections.read($injections.root) }} {{ $injections.root.next?.text }}</p></template>',
+      },
+    },
+  })
+
+  const calls = `
+    type Entry struct { Text string; Next *Entry }
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "root": &Entry{Text:"Start", Next:&Entry{Text:"End"}},
+      "read": func(entry *Entry) string { return entry.Next.Text },
+    }), nil)
+    renderList(&out, ListBindings{})
+    if err := out.Err(); err != nil { panic(err) }`
+  assert.equal(render(t, go, calls, 'import "context"'), '<p>End End</p>')
+})
+
+test('paired providers can enter the same mutually recursive records from opposite ends', t => {
+  const services = pluginServices(`
+    type Folder = {
+      name: string
+      first?: Entry
+    }
+    type Entry = {
+      label: string
+      folder?: Folder
+    }
+    const root = (): Folder => ({ name: 'Books', first: { label: 'Dune' } })
+    const label = (entry: Entry | null, folder: Folder) => folder.first?.label ?? folder.name
+    export default { setup() { return { provide: { root, label } } } }
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: '<template><p>{{ $injections.label(null, $injections.root()) }}</p></template>',
+      },
+    },
+  })
+
+  const calls = `
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "root": func() *Folder { return &Folder{Name:"Books", First:&Entry{Label:"Dune"}} },
+      "label": func(entry *Entry, folder *Folder) string { return folder.First.Label },
+    }), nil)
+    renderList(&out, ListBindings{})
+    if err := out.Err(); err != nil { panic(err) }`
+  const declarations = `import "context"
+    type Folder struct { Name string; First *Entry }
+    type Entry struct { Label string; Folder *Folder }`
+  assert.equal(render(t, go, calls, declarations), '<p>Dune</p>')
+})
+
+test('overlapping recursive paths share identical contracts from each entry point', () => {
+  const services = pluginServices(`
+    type Folder = {
+      book?: Book
+      shelf?: Shelf
+    }
+    type Shelf = { book?: Book }
+    type Book = { folder?: Folder }
+    const folders: Folder[] = []
+    const shelves: Shelf[] = []
+    export default { setup() { return { provide: { folders, shelves } } } }
+  `)
+
+  const folders = services.get('folders')
+  const shelves = services.get('shelves')
+  assert.equal(folders.records.size, 3)
+  assert.deepEqual(folders.records, shelves.records)
+})
+
+test('incompatible recursive fields fail compilation even when the child array is empty', () => {
+  const services = pluginServices(`
+    type Entry = {
+      children: Entry[]
+      text: string
+    }
+    const read = (item: Entry) => item.text
+    export default { setup() { return { provide: { read } } } }
+  `)
+
+  assert.throws(
+    () =>
+      compile({
+        packageName: 'main',
+        services,
+        components: {
+          List: {
+            filename: 'List.go.vue',
+            source: `<script setup lang="ts">
+          type Entry = {
+            children: Entry[]
+            text: number
+          }
+          const root: Entry = { children: [], text: 10 }
+          const text = $injections.read(root)
+        </script><template><p>{{ text }}</p></template>`,
+          },
+        },
+      }),
+    /Expected string, got float64/,
+  )
+})
+
+test('injections reject incompatible record arrays and unsupported element types at the call', () => {
+  const services = pluginServices(`
+    type Book = { title: string }
+    type Nested = Nested[]
+    const count = (books: Book[]) => books.length
+    const nullable = (books: (Book | null)[]) => books.length
+    const recursive = (items: Nested) => items.length
+    export default { setup() { return { provide: { count, nullable, recursive } } } }
+  `)
+  const check = (call: string) =>
+    compile({
+      packageName: 'main',
+      services,
+      components: {
+        List: {
+          filename: 'List.go.vue',
+          source: `<script setup lang="ts">
+          type Product = { price: number }
+          const products: Product[] = []
+          const total = $injections.${call}
+        </script><template><p>{{ total }}</p></template>`,
+        },
+      },
+    })
+
+  assert.throws(() => check('count(products)'), /Missing record field title/)
+  assert.throws(() => check('nullable([])'), /Cannot use \$injections.nullable: Expected a scalar or record array/)
+  assert.throws(() => check('recursive([])'), /Cannot use \$injections.recursive: Recursive/)
+})
+
+test('async injections return record arrays to annotated setup and shared loaders', t => {
+  const services = pluginServices(`
+    type Book = { title: string }
+    const load = async (books: Book[]): Promise<Book[]> => books
+    export default { setup() { return { provide: { load } } } }
+  `)
+  const go = compile({
+    packageName: 'main',
+    services,
+    modules: {
+      'books.go.ts': `
+        export type Book = { title: string }
+        export async function again(books: Book[]): Promise<Book[]> {
+          return await $injections.load(books)
+        }
+      `,
+    },
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">import Item from './Item.go.vue'</script><template><Suspense><Item/></Suspense></template>`,
+      },
+      Item: {
+        filename: 'Item.go.vue',
+        source: `<script setup lang="ts">
+          import { again, type Book } from './books.go'
+          const first: Book[] = await $injections.load([{title:'A'}])
+          const second = await again(first)
+        </script><template><p><i v-for="book in second">{{ book.title }}</i></p></template>`,
+      },
+    },
+  })
+
+  const calls = `
+    type Book struct { Title string }
+    out.SetRequest(ssr.WithServices(context.Background(), ssr.Services{
+      "load":func(ctx context.Context, books []Book) ([]Book,error) {
+        return append(books, Book{Title:"B"}),ctx.Err()
+      },
+    }), nil)
+    renderList(&out)
+    if err := out.Err(); err != nil { panic(err) }`
+  assert.equal(render(t, go, calls, 'import "context"'), '<p><!--[--><i>A</i><i>B</i><i>B</i><!--]--></p>')
+})
+
 test('omission and explicit undefined preserve defaults and optional arguments for direct and injected calls', t => {
   const helpers = `
     function label(value: string, suffix = value) { return value + suffix }

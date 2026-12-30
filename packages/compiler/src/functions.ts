@@ -4,7 +4,7 @@ import { parse as babelParse } from '@babel/parser'
 import { bindPattern, normalizePatternInitializers } from './patterns.js'
 import { failure } from './diagnostics.js'
 import { expression, resultBody } from './expressions.js'
-import { field, goType, expect, union, isLiteral, isOptional } from './types.js'
+import { goType, expect, union, isLiteral, isOptional } from './types.js'
 import { fieldScope } from './symbols.js'
 import type { RecordFields, SourceFile } from './spread.js'
 import { recordCode, type RecordField } from './records.js'
@@ -103,16 +103,14 @@ export const record = (name: string, members: TypeLiteral['members'], env: Recor
   return '*' + name
 }
 
-export const readRecord = (node, env: RecordEnvironment, prefix: string, symbol?: string) => {
+export const readRecord = (node, env: RecordEnvironment) => {
   check(!node.extends && !node.typeParameters, 'Record inheritance and generics are unsupported', node)
   const alias = node.type === 'TSTypeAliasDeclaration'
   check(!alias || node.typeAnnotation.type === 'TSTypeLiteral', 'Use an object type literal for a shared record', node)
 
-  const name = node.id.name
   const members = alias ? node.typeAnnotation.members : node.body.body
-  const type = record(symbol ?? prefix + field(name), members, env)
-  env.types.set(name, type)
-  return type
+  const type = env.types.get(node.id.name)!
+  return record(type.slice(1), members, env)
 }
 
 const singleReturn = statements => {

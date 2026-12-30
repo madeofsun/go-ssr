@@ -15,7 +15,7 @@ import {
   union,
 } from './types.js'
 import { branch, logical, member, predicate, presence } from './flow.js'
-import { arrayValue, objectValue, convertRecord } from './spread.js'
+import { arrayValue, objectValue, convertRecords } from './spread.js'
 import { failure, located } from './diagnostics.js'
 import { goPackages } from './go-imports.js'
 
@@ -104,16 +104,7 @@ export const expression = (
 ): ExpressionResult => {
   try {
     const value = evaluate(node, scope, models, imports, asCondition, declared)
-    if (
-      declared &&
-      value.type?.startsWith('*') &&
-      baseType(value.type) !== baseType(declared) &&
-      models.has(baseType(declared)) &&
-      (value.type.startsWith('*_spread') || value.type.startsWith('*struct{') || declared.startsWith('*struct{'))
-    ) {
-      return convertRecord(value, declared, models)
-    }
-    return value
+    return convertRecords(value, declared, models)
   } catch (error) {
     throw located(error, node)
   }

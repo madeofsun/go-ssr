@@ -1,7 +1,7 @@
-import { diagnose, failure, type NativeSignature } from '@go-ssr/compiler/core'
+import { diagnose, failure, type NativeValue, type NativeSignature } from '@go-ssr/compiler/core'
 import { walkBlockDeclarations, walkFunctionParams } from '@vue/compiler-dom'
 import { babelParse } from 'vue/compiler-sfc'
-import { inferPluginFunctions } from './plugin-types.js'
+import { inferPluginServices } from './plugin-types.js'
 
 const quote = JSON.stringify
 
@@ -47,6 +47,7 @@ export type ServiceType =
   | Scalar
   | { from: string }
   | { fields: Map<string, ServiceType> }
+  | NativeValue
   | NativeSignature
   | { unsupported: string }
   | undefined
@@ -183,7 +184,7 @@ export const pluginServicesForFiles = (
 ) => {
   const files = new Map<string, Map<string, ServiceType>>()
   for (const [file, source] of sources) files.set(file, declaredServices(source))
-  inferPluginFunctions(files, sources, root, templates)
+  inferPluginServices(files, sources, root, templates)
   return files
 }
 

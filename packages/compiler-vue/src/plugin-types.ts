@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { compilerOptions, nativeSignature } from '@go-ssr/compiler/core'
+import { compilerOptions, isNativeRecord, nativeValue, nativeSignature } from '@go-ssr/compiler/core'
 import ts from 'typescript'
 import type { ServiceType } from './plugins.js'
 
@@ -23,7 +23,7 @@ const projectOptions = (root: string): ts.CompilerOptions => {
 const needsInference = (services: Services): boolean => {
   for (const service of services.values()) {
     if (!service) return true
-    if (typeof service === 'object' && 'fields' in service && needsInference(service.fields)) return true
+    if (typeof service === 'object' && 'fields' in service) return true
   }
   return false
 }
@@ -62,30 +62,53 @@ const providedType = (checker: ts.TypeChecker, file: ts.SourceFile) => {
   if (resolved) return property(checker, resolved, 'provide')
 }
 
-const inferFunctions = (checker: ts.TypeChecker, provided: ts.Type, services: Services) => {
+const inferServices = (
+  checker: ts.TypeChecker,
+  provided: ts.Type,
+  services: Services,
+  declare: (type: ts.Type) => number,
+) => {
   for (const [key, service] of services) {
     const type = property(checker, provided, key)
     if (!type) continue
     if (service && typeof service === 'object' && 'fields' in service) {
-      inferFunctions(checker, type, service.fields)
+      // An object literal may initialize a named tree. Its visible fields
+      // alone would lose the type of omitted children and the root itself.
+      if (type.aliasSymbol || type.symbol?.flags & ts.SymbolFlags.Interface) {
+        try {
+          const contract = nativeValue(checker, type, declare)
+          if (isNativeRecord(contract.value)) {
+            services.set(key, contract)
+            continue
+          }
+        } catch (error) {
+          // A service group can contain methods and browser-only fields.
+          if (!(error instanceof Error)) throw error
+        }
+      }
+      inferServices(checker, type, service.fields, declare)
       continue
     }
     if (service) continue
 
-    const [signature] = type.getCallSignatures()
-    if (!signature || signature.getReturnType().flags & ts.TypeFlags.Any) continue
     try {
-      services.set(key, nativeSignature(checker, type, new Map()))
+      if (checker.isArrayType(type) || (type.flags & ts.TypeFlags.Object && !type.getCallSignatures().length)) {
+        services.set(key, nativeValue(checker, type, declare))
+        continue
+      }
+      const [signature] = type.getCallSignatures()
+      if (!signature || signature.getReturnType().flags & ts.TypeFlags.Any) continue
+      services.set(key, nativeSignature(checker, type, declare))
     } catch (error) {
-      // A paired plugin may also expose functions used only by the browser.
-      // Report incompatible signatures at the shared call site.
+      // A paired plugin may expose services used only by the browser.
+      // Report incompatible types where shared code consumes them.
       if (!(error instanceof Error)) throw error
       services.set(key, { unsupported: error.message })
     }
   }
 }
 
-export const inferPluginFunctions = (
+export const inferPluginServices = (
   files: ReadonlyMap<string, Services>,
   sources: ReadonlyMap<string, string>,
   root?: URL,
@@ -105,9 +128,19 @@ export const inferPluginFunctions = (
     root ? projectOptions(base) : compilerOptions,
   )
   const checker = program.getTypeChecker()
+  // Keep the names local to this TypeScript program. Unrelated declarations
+  // can have the same source name, while imports can alias the same type.
+  const records = new Map<ts.Type, number>()
+  const declare = (type: ts.Type) => {
+    const known = records.get(type)
+    if (known !== undefined) return known
+    const id = records.size
+    records.set(type, id)
+    return id
+  }
   for (const [file, services] of pending) {
     const source = program.getSourceFile(resolve(base, file))!
     const provided = providedType(checker, source)
-    if (provided) inferFunctions(checker, provided, services)
+    if (provided) inferServices(checker, provided, services, declare)
   }
 }

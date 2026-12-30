@@ -113,6 +113,31 @@ Guard an optional array first or use `[...(books ?? [])]`.
   when the record also declares named fields. Project dynamic input onto
   a record with explicit fields before rendering.
 
+## Recursive records
+
+Shared modules and component setup can declare a record that refers to
+itself. Two records in the same file can also refer to each other. Declare
+the records before the helpers that use them.
+
+```ts
+export type Category = {
+  label: string
+  children: Category[]
+}
+
+export function hasChildren(category: Category) {
+  return category.children.length > 0
+}
+```
+
+End each branch with an empty array. For a linked list, use an optional
+field like `next?: Entry` or a nullable one like `next: Entry | null`.
+The generated Go fields are `[]Category` and `*Entry`, respectively.
+The [same types work with paired plugins](../platform/plugin-runtime.md#setup-order-and-services).
+
+Keep values finite and acyclic so they can be serialized for hydration.
+Recursive component rendering remains unsupported.
+
 ## Missing fields and null
 
 Use a required field for a value that always exists in the normalized model.

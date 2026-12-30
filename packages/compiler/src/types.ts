@@ -16,6 +16,11 @@ export const allows = (type: string, variant: string) => type.split('|').include
 export const isArray = (type: string) => type.startsWith('[]') && !isOptional(type)
 export const isRecord = (type: string) => type.startsWith('*')
 
+// User record names cannot contain underscores.
+const nativeRecordPrefix = '*Injection__Record'
+export const nativeRecordType = (index: number) => nativeRecordPrefix + index
+export const isNativeRecord = (type: string) => type.startsWith(nativeRecordPrefix)
+
 export const field = (name: string) => {
   if (typeof name !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]*$/.test(name)) throw new Error(`Invalid binding name: ${name}`)
   return name === 'id' ? 'ID' : name[0].toUpperCase() + name.slice(1)

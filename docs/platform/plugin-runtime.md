@@ -80,6 +80,9 @@ Provide a matching Go function for each service used during SSR.
 | --- | --- |
 | `(value: number) => string` | `func(float64) string` |
 | `(names: string[]) => number[]` | `func([]string) []float64` |
+| `(books: readonly Book[]) => Book[]` | `func([]Book) []Book` |
+| `(books?: Book[]) => number` | `func(*[]Book) float64` |
+| `(ids: string[]) => Promise<Book[]>` | `func(context.Context, []string) ([]Book, error)` |
 | `(name: string) => string \| undefined` | `func(string) *string` |
 
 These calls follow the [package integration rules](../compiler/integrations.md).
@@ -92,7 +95,31 @@ Go struct whose exported fields match the declaration order, names and
 types. For example, `{ id: string, title: string }` maps to
 `*struct { ID string; Title string }`. A named Go struct with that layout
 works too. A nullable record uses the same pointer with nil representing
-`null`. Recursive types, overloads and generic functions are unsupported.
+`null`. Each injected function needs a single non-generic signature.
+
+An injection can provide an array directly, as in `$injections.books`, or
+use one as a function argument or result. For `type Book = { title: string }` in
+TypeScript, declare `type Book struct { Title string }` in Go. A provider can
+accept and return `[]Book`, including inside another record. An optional
+array uses `*[]Book` so an omitted argument stays distinct from an empty
+array. Elements must be present. The runtime checks the element type even
+when the array is empty.
+
+[Recursive records](../compiler/typescript.md#recursive-records) can pass
+through `$injections` as values, arguments and results. For a category tree,
+the paired Go provider can use its own named type.
+
+```go
+type Category struct {
+    Label    string
+    Children []Category
+}
+```
+
+For example, pair `(root: Category) => Category[]` with
+`func(root *Category) []Category`. Two branches may share a leaf. A child
+that points back to an ancestor creates a cycle and cannot be hydrated.
+
 For a service returning `Promise<T>`, provide a Go function taking
 `context.Context` before its arguments and returning `(T, error)`. Await it
 directly in a shared loader or in setup under Suspense. The native provider

@@ -10,6 +10,7 @@ import {
   compileModule,
   condition,
   constant,
+  convertRecords,
   diagnose,
   expect,
   failure,
@@ -25,13 +26,16 @@ import {
   initializer,
   localWrite,
   isLiteral,
+  isNativeRecord,
   isRoutineResult,
   isRecordDeclaration,
   member,
   moduleSymbols,
+  type ModelTable,
   type ModuleSymbols,
   pureFunction,
   readRecord,
+  recordCode,
   record,
   resultBody,
   script,
@@ -70,6 +74,20 @@ export const registerServiceRecords = (models, services: ReadonlyMap<string, Ser
       for (const [type, fields] of service.records) models.set(type, fields)
     }
   }
+}
+
+// Keep recursive contracts in a leaf package. Both shared helpers and
+// components can refer to them without importing one another.
+const serviceContracts = (models: ModelTable, imports: Set<string>) => {
+  const unit = sourceFile(models)
+  for (const [type, fields] of models) {
+    if (!isNativeRecord(type)) continue
+    const schema = Object.fromEntries(
+      Object.entries(fields).map(([key, value]) => [key, { field: field(key), type: value }]),
+    )
+    unit.declarations.push(recordCode(type.slice(1), schema, imports))
+  }
+  return unit
 }
 
 const sharedModule = (filename, source, common, importer = filename) => {
@@ -590,11 +608,9 @@ const awaitSetup = (init, id, code, env) => {
     'Setup loaders must return public JSON data. Use a scalar, a named record, an array or a nullable object',
     init,
   )
-  check(
-    !id.typeAnnotation || typeOf(id.typeAnnotation.typeAnnotation, env.types) === result,
-    'Setup annotation must match the loader result',
-    id,
-  )
+  const declared = id.typeAnnotation ? typeOf(id.typeAnnotation.typeAnnotation, env.types) : result
+  const resolved = convertRecords({ type: result, code: 'value' }, declared, env.models)
+  check(resolved.type === declared, 'Setup annotation must match the loader result', id)
   if (!loader.injected)
     check(params.length === call.arguments.length, `Expected ${params.length} loader arguments`, call)
   const args = callArguments(
@@ -608,19 +624,24 @@ const awaitSetup = (init, id, code, env) => {
   const context = loader.injected ? ['ctx'] : ['ctx', 'client']
 
   const run = `${loader.code}(${[...context, ...args].join(', ')})`
-  const body = result.startsWith('[]')
-    ? `value, err := ${run}
+  let body = 'return ' + run
+  if (declared !== result) {
+    body = `value, err := ${run}
+       if err != nil { return nil, err }
+       return ${resolved.code}, nil`
+  } else if (result.startsWith('[]')) {
+    body = `value, err := ${run}
        if value == nil { value = ${result}{} }
        return value, err`
-    : 'return ' + run
+  }
   env.locals.push({
-    statement: `${code} := ssr.Await(out, ${JSON.stringify(id.name)}, func(ctx context.Context, client *data.Client) (${goType(result)}, error) {
+    statement: `${code} := ssr.Await(out, ${JSON.stringify(id.name)}, func(ctx context.Context, client *data.Client) (${goType(declared)}, error) {
     ${body}
   })
   if out.Err() != nil { return }
   _ = ${code}`,
   })
-  const binding = constant(result, code)
+  const binding = constant(declared, code)
   env.scope.set(id.name, binding)
   env.members.set(id.name, binding)
 }
@@ -890,6 +911,9 @@ export const prepareScripts = (
   const files = new Map()
   const shared = new Map()
   const common = { imports, services, functions: new Set(), modules: shared, symbols, registry }
+  const contracts = serviceContracts(models, imports)
+  if (contracts.declarations.length) files.set('src/go-ssr/injections/records.go.ts', contracts)
+
   let routes = pages?.routes
   if (routes) {
     const unit = sourceFile(models)
@@ -1005,6 +1029,19 @@ export const prepareScripts = (
     env.scope.set('$injections', injections)
     env.members.set('$injections', injections)
     for (const node of statements) {
+      if (isRecordDeclaration(node)) {
+        diagnose(
+          spec.filename,
+          spec.original ?? spec.source,
+          () => {
+            env.types.set(node.id.name, '*' + name + field(node.id.name))
+          },
+          node,
+        )
+      }
+    }
+
+    for (const node of statements) {
       diagnose(
         spec.filename,
         spec.original ?? spec.source,
@@ -1012,7 +1049,7 @@ export const prepareScripts = (
           if (node.type === 'ImportDeclaration') {
             if (!importError(node, env)) readImport(node, env, spec.original)
           } else if (isRecordDeclaration(node)) {
-            readRecord(node, env, name)
+            readRecord(node, env)
           } else {
             setupDeclaration(node, env)
           }

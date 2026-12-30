@@ -22,9 +22,11 @@ export {
   goSignature,
   importIntegration,
   integrationRegistry,
+  nativeValue,
   nativeSignature,
   type IntegratedComponent,
   type IntegrationRegistry,
+  type NativeValue,
   type NativeSignature,
 } from './integrations.js'
 export { compileBody, requireNode, type AsyncBinding } from './loaders.js'
@@ -32,7 +34,14 @@ export { asyncModule, compileModule, dataModule, formatModule } from './modules.
 export { createCompiler, validateSourcePath } from './output.js'
 export { isRecordDeclaration, recordCode } from './records.js'
 export { checkSharedOperation } from './safety.js'
-export { recordFields, sourceFile, type ModelTable, type RecordFields, type SourceFile } from './spread.js'
+export {
+  convertRecords,
+  recordFields,
+  sourceFile,
+  type ModelTable,
+  type RecordFields,
+  type SourceFile,
+} from './spread.js'
 export {
   allows,
   baseType,
@@ -41,6 +50,7 @@ export {
   goType,
   isArray,
   isLiteral,
+  isNativeRecord,
   isOptional,
   isRoutineResult,
   optionalScalar,
