@@ -1,6 +1,6 @@
 # go-ssr roadmap
 
-[Implementation plan](#implementation-plan) · [Deferred and excluded work](#deferred-and-excluded-work) · [Delivered milestones](#where-we-are) · [Support today](#support-today) · [Acceptance checks](#acceptance-checks)
+[Delivered work](#implementation-plan) · [Planned and deferred work](#deferred-and-excluded-work) · [Support today](#support-today) · [Vue compatibility](#how-we-compare-with-vue) · [Acceptance checks](#acceptance-checks)
 
 ## Frontend libraries
 
@@ -11,18 +11,18 @@ and compatibility checks currently cover Vue.
 
 ## Recent milestones
 
-**Iteration 10 · Shared developer workflow** — Both samples use
-[native Go SSR with Vite HMR](docs/samples/running.md#development-servers).
-Run `npm run dev:playground` or `npm run dev:dashboard`. The dashboard starts
-an in-memory portfolio API if the default service is offline.
+**Completed** — The six platform milestones and the dashboard integration
+are implemented. An existing Go service can render Vue pages, run navigation
+loaders and serve Vite assets. The dashboard exercises the full path, from
+the initial server request through hydration, navigation and watchlist edits.
 
-**Iteration 9** — The [Vuetify dashboard](docs/samples/dashboard.md)
-uses a [shared loader](docs/data/queries.md#unified-data-client) to fetch the summary and
-chart in parallel on Go and in the browser. Each query has its own deadline.
-The [Pinia portfolio store](samples/dashboard/src/stores/portfolio.go.ts)
-reuses complete and partial SSR snapshots and refreshes on navigation.
-The [integration trial](#dashboard-integration-trial) now covers async setup,
-dynamic components, slots, Suspense and Teleport. Run it before promoting a route.
+**Planned for later** — Support overloaded and generic functions in shared
+TypeScript and injections. Prefetch assets for linked routes. Other
+[deferred work](#revisit-when-needed) needs a use case or measurements.
+
+The [Iteration 2 plan](docs/itertation-2.plan.md) collects the review
+decisions, acceptance criteria and deferred work. See the [milestone history](#where-we-are)
+for the execution model and development workflow.
 
 ## Direction
 
@@ -31,6 +31,9 @@ dynamic components, slots, Suspense and Teleport. Run it before promoting a rout
   must run without a JavaScript engine. Node remains useful for builds and tests.
 - Keep shared TypeScript focused on presentation. Compile accepted code to native
   Go and give developers a source location when a construct is unsupported.
+- Reuse [upstream utilities](docs/compiler/api.md#what-must-match) for work
+  the compiler can resolve at build time. Evaluate request data in Go.
+  Keep the same TypeScript rules for direct and injected calls.
 - Keep standard Vue in the browser. One initial data payload should produce the
   same DOM on both sides without repeating the initial data request.
 - Preserve sequential semantics inside each routine. The framework may schedule
@@ -40,227 +43,198 @@ dynamic components, slots, Suspense and Teleport. Run it before promoting a rout
 
 ## Implementation plan
 
-The decisions below describe the target architecture. The [support table](#support-today)
-describes the current release. The order groups work by dependencies. Each
-milestone has a concrete check for completion. Track unresolved questions
-[separately](#deferred-and-excluded-work).
-
-| Milestone | What developers should be able to do |
-| --- | --- |
-| [1. Project and server integration](#1-project-and-server-integration) | Add SSR to an existing Go service and generate a typed application from one project configuration. |
-| [2. Plugins and modules](#2-plugins-and-modules) | Install a third-party integration without editing the compiler. |
-| [3. Queries and mutations](#3-queries-and-mutations) | Reuse data across SSR and hydration, then update it through explicit browser actions. |
-| [4. Pages and rendering](#4-pages-and-rendering) | Compose layouts, load independent subtrees concurrently and recover from failures. |
-| [5. Navigation loaders](#5-navigation-loaders) | Resolve dependent reads in Go with one data request per navigation. |
-| [6. Browser delivery](#6-browser-delivery) | Load the current route's assets early and defer unused browser widgets. |
+The following milestones are complete for the [supported subset](#support-today).
+Each section links to the implementation, a working example or a regression test.
 
 ### 1. Project and server integration
 
-- Simplify project creation, development, type checking, builds and preview.
-  Make the integration path work for both a new project and an existing Go
-  server. Preserve the [Vite development workflow](docs/samples/running.md#development-servers).
-- Expose mountable SSR and navigation data handlers. The host chooses where
-  to mount them, applies authentication and authorization on every request,
-  and owns API endpoints, business logic and server middleware. Define narrow
-  logging and tracing interfaces for project or community implementations.
-- Write generated files to disk under `.go-ssr/`. Move native output from
-  `dist-go/` to `.go-ssr/go/`. Update imports, build commands, watches,
-  fixtures and consistency checks together. Explicitly build and test the
-  generated packages because recursive Go package discovery skips dot directories.
-- Keep separate public module APIs. `addTemplate()` emits source including
-  `.ts` and `.go.ts`. Compile generated shared code through the normal Go
-  pipeline. `addTypeTemplate()` emits `.d.ts` declarations and registers them
-  with the project's TypeScript environment. Regenerate on input changes.
-- Generate route, layout, middleware, plugin injection and configuration
-  types from the combined application and module registrations. Include
-  typed custom page metadata. Keep application imports explicit.
+The [project CLI](docs/platform/integration.md#start-a-project) generates
+Go code and types for routes, layouts, metadata, middleware, configuration
+and injections. It also type-checks, builds and previews the app.
+Both samples use [native Go SSR with Vite HMR](docs/samples/running.md#development-servers)
+through `npm run dev:playground` and `npm run dev:dashboard`.
+Builds and tests explicitly include `.go-ssr/go/` because Go skips hidden
+directories during recursive package discovery.
 
-**Check** that a clean consumer project can type-check before its first build,
-mount the generated renderer beside an existing API and regenerate without
-stale output. Reject references to missing layouts and browser-only services
-in shared code.
+[`handlers.Mount(mux)`](docs/platform/integration.md#mount-on-your-go-server)
+registers four kinds of routes on the host's Go server.
+
+| Route | Responsibility |
+| --- | --- |
+| `/__static/` | Serve JavaScript, CSS and application assets built by Vite. |
+| `/__data/` | Run middleware and selected navigation loaders for the destination. |
+| Exact paths from `public/` | Serve each fixed file at its root path, such as `/robots.txt`. |
+| `/` | Render the page when no more specific route matches. |
+
+The host owns API routes, authentication and authorization and can supply
+[logging and tracing](packages/platform-vue/go/render_logs.go).
+The [installed consumer tests](tests/consumer/install.test.mjs) use a
+[standalone fixture](tests/consumer/fixture) in place of a bundled starter.
+They cover access checks on both page handlers, type checking before the
+first build and hydration against a production Go server.
 
 ### 2. Plugins and modules
 
-**Runtime plugins.** Discover plugins automatically. Support paired native
-Go and TypeScript implementations and shared `.go.ts` plugins. Use predictable
-filename ordering with numeric prefixes, async initialization, opt-in parallel
-execution and explicit `dependsOn` dependencies. Wait for providers before
-starting consumers. Infer typed access through `ctx` from `return { provide: { … } }`.
-Scope services to the SSR request or browser application.
+[Build modules](docs/platform/integration.md#install-a-build-module) register
+through `modules`. The project lists shared TypeScript files in `sharedSources`.
+Only module setup exposes `addTemplate()`. Modules can also register type
+declarations, pages, layouts, middleware, plugins, styles and Vite configuration.
+The dashboard installs its
+[Vuetify subset](docs/vue/vuetify.md) through the public
+[compiler integration API](docs/compiler/integrations.md).
 
-**Hydration.** Expose a low-level public API to collect explicitly selected
-state during SSR and restore it before browser consumers run. An external
-package must be able to implement the Pinia integration through that API.
-Never automatically serialize injected services, module options or host
-configuration. Make public runtime values an explicit choice. Support both
-state available during setup and state finalized after rendering.
+[Runtime plugins](docs/platform/plugin-runtime.md) run once per SSR request or
+browser app. Ready plugins start in alphabetical filename order. `dependsOn`
+guarantees provider availability, and `parallel` lets independent setup overlap.
+On failure, the runtime cancels running siblings and waits for them to finish.
+Plugins explicitly [select public hydration state](docs/platform/plugin-runtime.md#select-public-hydration-state).
 
-**Build modules.** Register modules explicitly in project configuration with
-typed options and defaults. Leave package installation to the JS and Go
-package managers. Order modules by required and enabled optional
-dependencies. Fail on missing requirements, cycles and duplicate registrations.
-Keep this ordering independent of runtime plugin scheduling. Let modules
-register either plugin format, Vite plugins and configuration, CSS, templates,
-pages, layouts and route middleware. Use the same discovery and type generation
-pipeline for these resources as for application files. Fail on conflicting
-resources such as two pages for `/login` and report both sources.
+Plugins read completed providers through `ctx.injections`. Components and
+shared composables use the same keys through `$injections`. Paired Go
+providers must match the signatures inferred by TypeScript. Direct and
+injected calls support optional and default arguments, nullable records,
+arrays of records and [recursive types](docs/compiler/typescript.md#recursive-records).
+The same recursive type keeps its identity across providers. Async setup and
+loaders can await injected services.
 
-**Compiler integrations.** Keep library-specific imports, validation and
-rendering rules out of core. Support two levels of integration.
-
-1. Map a JS package entry point or subpath to a Go import path. Resolve the
-   original export even when locally aliased. Map it deterministically to an
-   exported Go identifier for functions, values and component renderers.
-2. Allow optional `include` or `exclude` lists and explicit name overrides.
-   Infer the public contract from TypeScript and check compatible Go signatures.
-   Go-authored integrations supply a compiler-readable `.d.ts`. Use standard
-   renderer contracts for props, attributes and slots. Diagnose collisions,
-   missing implementations and excluded exports used during SSR.
-
-Support is per export. An integration must cover the full SSR behavior of
-each advertised export for the library versions it supports. The integration
-maintainer owns version support and hydration parity. The current
-[Vuetify subset](docs/vue/vuetify.md) demonstrates partial coverage only.
-
-**Check** that a community module can reproduce the dashboard integration,
-including browser installation, CSS, theme and native rendering, using only
-public extension points. Remove Vuetify branches from the core compiler.
-Verify aliased imports, application and module conflicts, concurrent request
-isolation and hydration against the actual Vue library.
+[Shared TypeScript](docs/compiler/typescript.md#supported-typescript) supports
+object and array patterns, forwarding statically known rest properties and
+reassigning initialized task-local variables. Keys and defaults are evaluated
+at binding time. Writes through aliases and concurrent writes to captured
+variables remain prohibited.
 
 ### 3. Queries and mutations
 
-- Make Pinia Colada the standard required query and mutation integration for
-  Vue applications. Keep Pinia for shared application state. Expand shared
-  query support beyond today's restricted [adapter](docs/data/queries.md#shared-pinia-colada-queries).
-  Keep reactive `useQuery()` and add awaitable `useSuspenseQuery()` for
-  top-level setup with Suspense.
-- Redesign typed transport around intent. `defineQuery` declares a read and
-  may use POST with a JSON body. A GET method alone cannot establish that an
-  endpoint is safe to run during rendering. `defineMutation` declares a write
-  and integrates with Colada mutations. Permit execution only through explicit
-  browser actions. Block execution during SSR, hydration initialization,
-  navigation loaders and automatic prefetch.
-- Keep credential forwarding manual in an application helper. Audit header
-  handling separately from HTTP method support. Preserve the [Go client's](packages/runtime/go/data/client.go)
-  fresh outbound requests and test that incoming cookies, authorization and
-  `Sec-Fetch-*` headers are never copied implicitly.
-- **Investigate CSRF separately** before shipping authenticated writes.
-  Document host and transport responsibilities and test the selected policy.
-  The protection mechanism remains open.
-- Update the dashboard to exercise a real write against a sample Go handler.
-  Revisit [disabled queries and copied snapshots](samples/dashboard/src/composables/usePortfolio.client.ts)
-  so invalidating an active query updates the UI. Demonstrate pending, failure
-  and recovery without losing unrelated local edits.
+[Pinia Colada](docs/data/queries.md#shared-pinia-colada-queries) shares one
+cache across middleware, loaders and components for each request. `useQuery()`
+returns refs immediately. Independent reads can overlap, and Go waits for
+enabled reads before rendering the component. Use the platform's
+`useSuspenseQuery()` to await a result in setup.
 
-**Check** that SSR, middleware and components share one request-scoped query
-cache. Concurrent reads of a key join pending work. Successful and failed
-public query results survive hydration without a duplicate initial fetch,
-even with `staleTime: 0`. Verify ordinary freshness rules on later refreshes
-and zero mutation requests from prohibited execution paths.
+Hydration reuses successful and failed results without an initial refetch.
+For a cold query, a setup snapshot such as `const initial = status.value`
+still sees `pending` on both sides. The template sees the settled refs.
+A warm query retains its cached setup value.
+
+`defineQuery` declares a read over GET or JSON POST. A
+[`defineMutation` write](docs/data/queries.md#browser-mutations) takes a payload
+and runs only in the browser. Autosave and delayed confirmation work without a DOM
+event. Applications opt into credentials through a
+[request strategy](docs/data/queries.md#host-and-credential-handling).
+The host controls access and cross-origin checks. Go creates fresh outbound
+requests and only sends credentials selected by the application.
 
 ### 4. Pages and rendering
 
-- Support named layouts and pathless route groups. Extend `definePage` with
-  arbitrary typed, serializable route metadata, page keys and KeepAlive.
-  Test preserved layout state, deliberate remounts and Back/Forward navigation.
-- Change a middleware `false` result from HTTP 403 to 404 on SSR. Support
-  explicit HTTP errors for other outcomes, including 403. Keep routing
-  consistent on browser navigation and direct requests.
-- Use `useHead()` for document titles, metadata and links. Render the resolved
-  head into the initial HTML, deduplicate entries and remove stale contributions
-  on navigation. Keep this separate from route metadata.
-- Provide automatic page-level Suspense. Schedule independent sibling setup
-  concurrently without requiring a parent loader. Keep output order stable,
-  isolate child buffers and wait for cancelled work to finish. Preserve
-  per-instance setup data and Teleport ordering across completion orders.
-- Keep failed queries local by default. Allow an explicit throw to propagate
-  through a shared `createError()` contract. Make `<ErrorBoundary>` with
-  fallback slots and retry the single public local recovery API for shared
-  components. Use `Error.go.vue` for unhandled failures. Preserve HTTP status
-  and expose only public error fields to the browser.
+[`<Layout><Page /></Layout>`](docs/vue/routing.md#named-layouts-and-page-state)
+selects the default layout when present. Pages can name a different layout
+or opt out with `layout: false`. Pathless groups, page keys, KeepAlive and
+Suspense support nested views. Independent sibling setup runs concurrently
+while HTML, setup data and Teleports retain document order.
 
-**Check** sibling completion in both orders, a handled failure beside a
-successful sibling, an unhandled failure, nested fallbacks, cancellation and
-retry. Discard failed subtree output and state. Hydrate the same fallback
-without refetching or leaking another request's data.
+[Unhead](docs/vue/routing.md#document-head) supplies `useHead()`,
+`useSeoMeta()` and `useHeadSafe()`. Its build-time utilities normalize tags,
+expand structured metadata and filter safe entries. Go resolves inline query
+reads after prefetch, merges entries in render order and applies string or
+function templates to the page title or the shell default.
+[Parity tests](packages/platform-vue/tests/head.test.mjs) compare native
+output with Vue SSR.
+
+Query errors stay in query state unless the component throws.
+[Error boundaries](docs/vue/async-setup.md#component-error-capture) recover
+a subtree through `#error` and `clearBoundaryError()`. `retry-on-client`
+enables one automatic retry after mount. The browser emits `@error` for new
+failures and retains the cause. Go can report the original error to the host.
+It joins public messages in `message` and includes `status` and optional
+`statusText`. Unhandled failures reach [`Error.go.vue`](docs/vue/routing.md#application-error-page).
+Middleware returning `false` produces a 404 on SSR. Explicit errors can
+select another status.
 
 ### 5. Navigation loaders
 
-Add optional, explicit `defineLoader()` declarations to route records. A
-navigation loader coordinates Colada reads. Components still consume the same
-keys through `useQuery()` or `useSuspenseQuery()`. Keep component-level reads
-available when a route does not need aggregation.
+Pages register one or more [Vue Router Colada loaders](docs/vue/routing.md#navigation-loaders)
+in `meta.loaders`. Lazy pages can also re-export them. On the initial request,
+Go runs the matched server loaders directly. They share query definitions
+and cache entries with components. Independent reads run concurrently.
+A loader can await another loader or use `reroute` to redirect or cancel navigation.
 
-1. On initial SSR, run matched loaders directly in Go. Share the request's
-   Colada cache and deduplicate work across parent and child loaders.
-2. On client navigation, start route code loading and data loading together.
-   Select newly entered loaders and retained loaders whose recorded inputs
-   changed. Reuse unaffected parent data. Skip the data request when none
-   need to run.
-3. Send the selection in **one data request** to the host-mounted Go handler.
-   Match the route and validate the selection and inputs on the server.
-   Only registered read-only loaders are callable. Enforce access checks
-   independently of which parent records the browser reuses.
-4. Execute independent loaders concurrently and dependent reads close to the
-   backend. Return individual public Colada snapshots, including recoverable
-   errors, and per-loader dependencies. Cancel superseded work and prevent
-   late results from overwriting a newer navigation.
-5. Merge the accepted results into Colada before page setup consumes them.
-   Preserve individual query keys and avoid an immediate second fetch.
-   Use ordinary Colada invalidation after mutations. Allow explicit
-   `refreshLoader()` for one loader and `refreshRoute()` for active route
-   loaders. A query invalidation alone must not rerun an entire loader.
+Go tracks the route fields each loader reads, including absent query keys.
+Changing an unused input skips the request. Otherwise the browser sends
+one request to `/__data/` with a JSON array of affected route names in the
+`x-route-loaders` header. The host checks the selection against the matched
+route and runs the middleware chain. Navigation waits for the selected reads.
 
-**Track dependencies at runtime in Go.** Compile route reads into accessors
-that record parameter and query keys, including absent keys, and reads of
-route name or path. Track whole collections when a read cannot be narrowed.
-Collect reads safely across parallel tasks. Return the dependency set on SSR
-and subsequent navigation. Replace it after each successful run so conditional
-branches can change dependencies. No mandatory `loaderDeps` declaration.
-
-**Check** a product loader that reads `id` and `currency` but ignores `tab`.
-Changing only the tab sends no loader request. Adding a previously absent
-currency or changing the product reruns the affected loader. Changing a
-parent and child together still sends one request. Test branch changes,
-redirects, timeouts, rapid navigation and explicit refresh. Measure browser
-round trips and latency on a chain of dependent reads as well as independent
-queries.
+A `server: false` loader leaves its data ref empty through initial hydration
+and publishes the browser result after mount. Later navigations wait for it.
+[Cancellation tests](packages/platform-vue/tests/navigation-cancellation.test.mjs)
+cover duplicate destinations, delayed leave guards and browser history.
+Use Colada's `invalidateQueries()` after a write and `refetch()` for a manual read.
 
 ### 6. Browser delivery
 
-- Support project-wide route `importMode` values `async` (default) and
-  `sync`. Generate an asset manifest so SSR can emit `modulepreload` links
-  for the matched route and its required shared chunks, plus its stylesheets.
-  The browser should discover these from the response without first executing
-  the router.
-- Support Vue's `defineAsyncComponent()` for shared and browser-only
-  components. Resolve shared components to native Go renderers during SSR.
-  For `ClientOnly`, allow the browser to request a chunk when the component
-  first renders conditionally or when its placeholder enters the viewport.
-  Keep the fallback until the widget is ready. This is a fresh browser mount.
-- Keep normal hydration for SSR content. Exclude delayed hydration. In a
-  browser reproduction, a Pinia update before hydration changed the text but
-  left an obsolete CSS class. A component must never hydrate against divergent
-  state without explicit reconciliation.
+[Route delivery](docs/vue/routing.md#route-delivery) defaults to async page
+imports. The initial HTML preloads matched modules and links their styles
+before Vue Router starts. A project can select synchronous imports instead.
+[Dashboard measurements](docs/performance/route-assets.md) compare both modes.
 
-**Check** the initial document and browser network trace for each route.
-Verify the current page's CSS is available at first paint, the closed
-dashboard dialog downloads no dedicated chunk and opening it loads the
-widget once. Test a visible fallback, keyboard interaction and chunk failure.
-Compare total initial route bytes and hydration time in both import modes.
+Import application assets through Vite. Append `?preload` to an import to
+request an explicit hint for an emitted asset such as a hero image. Inlined
+assets need no additional request. The build rejects `public/assets/`.
+
+In shared components, `defineAsyncComponent()` is supported only in the
+default slot of [`<ClientOnly>`](docs/vue/client-only.md#load-a-component-on-demand).
+Widgets can load on interaction or viewport entry. Server-rendered content
+hydrates with its route.
+
+### 7. Dashboard integration
+
+All four pages share a [portfolio loader](samples/dashboard/src/loaders/portfolio.go.ts)
+and a [persistent layout](samples/dashboard/src/layouts/dashboard.go.vue).
+Page or range changes request a new portfolio. Filters and balance visibility
+reuse the current entry. Fast responses skip the refresh indicator, and
+failed charts or comparison widgets can recover independently.
+
+The [watchlist example](docs/samples/dashboard.md#private-watchlists-on-the-local-dashboard)
+persists membership per account in local private mode. Acknowledged edits
+survive overlapping navigation. The [dashboard suite](#dashboard-integration-trial)
+covers rendering, hydration, history, retries and account isolation.
+Production authentication and authorization remain host responsibilities.
 
 ## Deferred and excluded work
 
-| Status | Scope |
+### Planned for later
+
+- **Function overloads and generic functions.** Resolve each call with the
+  TypeScript checker and verify the corresponding Go signature for both
+  direct calls and `$injections`.
+- **Linked-route asset prefetch.** Support standard and custom links on
+  visibility or interaction. The default trigger is undecided. Data prefetch
+  remains an explicit Colada choice.
+
+### Revisit when needed
+
+The [Iteration 2 plan](docs/itertation-2.plan.md#deferred-work) records the
+conditions for revisiting these items.
+
+| Area | Deferred scope |
 | --- | --- |
-| Required later | Resource prefetch on visibility or interaction for standard `RouterLink` and custom links. Defer implementation and choice of default. Keep data prefetch an explicit application decision through Colada. |
-| Deferred | Page caching, route rules, deployment choices, runtime configuration and environment variable management. Keep the public/private boundary above in force. |
-| Deferred | Layers, explicit resource overrides, module compatibility checks, automatic module registration, dependency option overrides, custom compiler transformations and direct native Go source generation by modules. |
-| Deferred | Lifecycle hooks and centralized plugin error reporting, including `app:error`. Revisit `useState`, a higher-level hydration helper and single-flight mutations only with a concrete need. |
-| Open | Decide where to package `useHead()`. Revisit `useSeoMeta()` if the standard API proves insufficient. Assess additional developer tools and public testing utilities separately from the required regression tests. |
-| Excluded | Component and composable auto-imports, automatic resource overrides, framework-managed backend endpoints, static site generation, server components, islands and delayed hydration. |
+| Shared values | Runtime-selected keys combined with object rest. Recursive types work with acyclic data. If hydration needs cycles or shared object identity, evaluate a Go encoder compatible with a pinned [devalue](https://github.com/sveltejs/devalue) release and test round trips with `devalue.parse`. |
+| Browser delivery | Leave lazy hydration unsupported for now. Measure the benefit of omitting unused Vue Router, Pinia or Pinia Colada code before adding build options. |
+| Rendering | Keep imperative Unhead updates and disposal in browser code. Revisit shared `onErrorCaptured()` and server prefetch hooks when the existing boundaries and loaders fall short. |
+| Hosting | Page caching, route rules, deployment options, runtime configuration and environment variables. |
+| Build modules | Layers, explicit resource overrides, compatibility checks, automatic registration, dependency option overrides, custom compiler transforms and direct Go source generation. |
+| Plugins | Lifecycle hooks, central error reporting such as `app:error`, `useState`, higher-level hydration helpers and single-flight mutations. |
+| Routing | Inline middleware with route-specific types. Named and global middleware use generic parameter maps. |
+
+**Upstream follow-up** — Keep the Vue Router cancellation wrappers. On a
+router upgrade, rerun the [reproduction and regression tests](docs/itertation-2.plan.md#upstream-follow-up)
+before considering removal. The current wrappers cover navigation that can
+supersede a loader before `beforeEach` runs.
+
+**Outside the plan** — Vue Router, Pinia and Pinia Colada remain the platform
+stack. Swappable adapters, component and composable auto-imports, automatic
+resource overrides, framework-managed backend endpoints, static site generation,
+server components and islands are excluded.
 
 ## Where we are
 
@@ -269,7 +243,7 @@ Compare total initial route bytes and hydration time in both import modes.
 | 1 · Reference | Vite browser and SSR builds, recorded HTML and browser interaction tests | [Vue playground](samples/playground/src), [fixtures](tests/fixtures), [expected HTML](tests/expected) |
 | 2 · Native baseline | Go output buffer, escaping, optional values and an HTTP executable with embedded assets | [Go runtime](packages/runtime/go/ssr), [server](samples/playground/platform/main.go) |
 | 3 · Templates | Vue SSR transforms translated into Go, compiler rejection tests and HTTP benchmarks | [Template compiler](packages/compiler-vue/src/index.ts), [RPS runner](tests/rps/bench.mjs) |
-| 4 · Setup and parity | Go structs from record types, typed setup locals, pure helpers and a broader comparison against Vue | [Setup compiler](packages/compiler-vue/src/setup.ts), [generated Go](samples/playground/dist-go), [parity tests](packages/compiler-vue/tests/ssr-parity.test.ts) |
+| 4 · Setup and parity | Go structs from record types, typed setup locals, pure helpers and a broader comparison against Vue | [Setup compiler](packages/compiler-vue/src/setup.ts), [generated Go](samples/playground/.go-ssr/go), [parity tests](packages/compiler-vue/tests/ssr-parity.test.ts) |
 | 5 · Component composition | Default and named slots, fallbacks, attribute inheritance and class and style merging | [Reading card](samples/playground/src/components/ReadingCard.go.vue), [slots](packages/runtime/go/ssr/slots.go), [attributes](packages/runtime/go/ssr/attrs.go), [hydration checks](tests/hydration.test.mjs) |
 | 6 · Forms and styling | Native form models, `v-show`, scoped style IDs and additional loop aliases | [Display settings](samples/playground/src/pages/%5Bshelf%5D/index.go.vue), [form models](packages/runtime/go/ssr/forms.go), [scope propagation](packages/runtime/go/ssr/scope.go), [hydration checks](tests/hydration.test.mjs) |
 | 7 · Shared language and boundaries | Pointer-backed optional fields and nullable objects, deterministic number and UTC formatting, client-only fallbacks and module checks | [Value rules](docs/compiler/typescript.md#missing-fields-and-null), [paired formatters](packages/runtime/src/format.ts), [boundaries](packages/compiler-vue/src/boundaries.ts), [Vite tests](samples/playground/platform/boundaries.test.mjs) |
@@ -290,6 +264,9 @@ Compare total initial route bytes and hydration time in both import modes.
 | Sample storage | Seed a local bbolt database on startup and read consistent snapshots over HTTP | [Storage](samples/portfolio-service/platform/api/store.go), [restart tests](samples/portfolio-service/platform/api/store_test.go) |
 | Pinia integration | Setup Stores for the counter and portfolio, typed async initialization, request isolation and hydration | [Compiler](packages/compiler-vue/src/pinia.ts), [Go runtime](go-forks/pinia/pinia.go), [counter](samples/playground/src/stores/counter.go.ts), [portfolio](samples/dashboard/src/stores/portfolio.go.ts) |
 | 10 · Developer workflow | Native Go SSR in both samples, Vue HMR, server rebuilds and compiler diagnostics | [Vite plugin](packages/compiler-vue/src/dev.ts), [playground test](samples/playground/tests/dev.test.mjs), [dashboard test](samples/dashboard/tests/dev.test.mjs) |
+| Platform integration | Typed projects, build modules, request-scoped plugins and mountable Go handlers | [Host integration](docs/platform/integration.md), [plugin tests](packages/platform-vue/tests/plugins.test.mjs), [installed consumer](tests/consumer/install.test.mjs) |
+| Rendering and navigation | Colada hydration, page and layout composition, Unhead, local recovery, batched loaders and matched route assets | [Query tests](packages/platform-vue/tests/queries.test.mjs), [head comparisons](packages/platform-vue/tests/head.test.mjs), [navigation tests](packages/platform-vue/tests/navigation.test.mjs), [delivery measurements](docs/performance/route-assets.md) |
+| Dashboard and compiler follow-up | Private watchlists, persistent layout, local rebinding, recursive records and typed injected calls | [Dashboard guide](docs/samples/dashboard.md), [setup tests](packages/compiler-vue/tests/setup.test.ts), [provider tests](packages/platform-vue/go/plugins_test.go) |
 
 ## Support today
 
@@ -309,17 +286,21 @@ Others still need explicit diagnostics.
 | Form models | Text inputs, textareas, radio buttons, checkboxes, single and multiple selects, dynamic input types and scalar choices | Component models, file inputs, object-valued choices, sets and arbitrary object spreads |
 | UI and CSS | Browser events, hydrated controls, `v-show`, `v-once`, simple `v-memo`, initial Transition, KeepAlive and static TransitionGroup markup, scoped styles, child root IDs forwarded `:slotted()` selectors and Teleport with separate target output | SFC CSS `v-bind()` is forbidden. Custom scope ID generation, dynamic group tags and automatic shell target discovery |
 | [Interactive shared components](docs/vue/client-only.md#browser-handlers-in-shared-components) | `const handler = $clientOnly(() => { ... })` for browser functions, variables inferred from use, typed `const emit = defineEmits<T>()`, event handlers, browser lifecycle hooks, browser-only imports and [hydrated counter](samples/playground/src/components/Counter.go.vue) | All project Vue components forbid `$emit`. Shared setup and render paths must still be safe for Go. A shared use keeps the entire variable declaration in SSR. General function-valued SSR props remain unsupported |
-| [Vue Router 5.7.6](docs/vue/routing.md#playground-routing) | Both samples use Vue Router to discover `src/pages/**/*.go.vue` for Vite and Go. Nested layouts, folder indexes, ranked static, required, optional, repeatable and catch-all segments, generated route types, `props: true`, `RouterView`, named links, active classes and browser history | Named views, lazy pages, custom path regexes, direct template access to route queries and custom link slots remain unsupported |
+| [Vue Router 5.7.6](docs/vue/routing.md#playground-routing) | Both samples use Vue Router to discover `src/pages/**/*.go.vue` for Vite and Go. `Page`, default and named layouts, pathless groups, page keys, KeepAlive, folder indexes, ranked static, required, optional, repeatable and catch-all segments, generated route types, `props: true`, `RouterView`, named links, active classes and browser history | Named views, custom path regexes, direct template access to route queries and custom link slots remain unsupported |
+| [Browser delivery](docs/performance/route-assets.md) | Async or sync routes, matched module preloads and styles, imported assets with `?preload` and on-demand `ClientOnly` widgets | No linked-route prefetch or lazy hydration. Shared `defineAsyncComponent()` calls are restricted to the default slot of `ClientOnly` |
+| [Navigation loaders](docs/vue/routing.md#navigation-loaders) | `defineColadaLoader`, multiple loaders, nested reads, redirects, cancellation, route dependency tracking and batched requests | Selected reads block navigation. Browser-only loader data becomes available after initial mount. Use Colada for refresh and invalidation |
+| [Head management](docs/vue/routing.md#document-head) | Declarative Unhead entries, query-backed metadata, structured SEO, safe filtering, tag ordering and title templates | Entry updates and disposal require browser code |
+| [Runtime plugins](docs/platform/plugin-runtime.md) | Shared, paired and client-only providers, explicit dependencies, parallel setup, `$injections` and selected public state | Shared code requires compatible Go providers. Each callable needs one non-generic signature |
 | [Navigation middleware](docs/vue/routing.md#navigation-middleware) | Async global, layout and page rules through `definePage`, Go and Vue Router `beforeEach`, optional `from`, repeat execution on hydration, `import.meta.env.SSR`, request-scoped Pinia reads and initialization, Routine cancellation, blocks, redirects and browser leave/update hooks | Inline middleware with route-specific types is deferred. Named and global rules use generic parameter maps. No dynamic registration, `next`, arbitrary shared store writes, `beforeResolve` or `afterEach` compilation |
 | [Pinia stores](docs/vue/pinia.md) | Setup Stores in `src/stores/*.go.ts`, `ref`, chained `computed` getters, `storeToRefs`, pre-render `initialize`, actions wrapped in `$clientOnly` and SSR hydration | One store per file. One shared loader per initializer. No Option Stores, render-time writes or subscriptions |
-| Props and setup | Type-only `defineProps`, inline records, named record types, `const`, typed empty refs, lazy `computed` and single-assignment immediate watchers | Runtime prop declarations, defaults, general prop coercion, destructuring, arbitrary watchers and general mutation during SSR |
-| Shared TypeScript | Typed functions, arrow functions, a return or early return, ternaries, arithmetic, templates, record filtering, string array `includes`, object and array spread | General control flow, arbitrary iterables, argument spread, mutable collections, arbitrary npm code, transitive imports and unrestricted JS coercion |
-| Data | Strings, booleans, binary64 numbers, records, optional scalars, objects and arrays, nullable objects, required arrays defaulted to `[]`, simple optional chaining, lazy coalescing, guarded reads, UTF-16 length, paired number and UTC formatting | Arbitrary unions, user-defined type guards and locale-aware formatting. Arrays are always non-nullable. Use strings for large IDs |
-| Boundaries | Shared `*.go.vue` components, plain `*.vue` subtrees under [ClientOnly](docs/vue/client-only.md#client-only-components), opt-in `*.go.ts` for TypeScript, shared, client and server import checks and paired library functions | Arbitrary library adapters, automatic lazy loading and a general plugin registry |
-| Requests | [Shared typed queries](docs/data/queries.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | GET only, fixed local API paths, required string parameters and named record responses. No typed mutation transport |
-| [Pinia Colada](docs/data/queries.md#shared-pinia-colada-queries) | Optional adapter, request-scoped query reuse, successful snapshots hydrated before the first guard and browser refresh | Restricted shared query options and bindings. No failed-query hydration or aggregated navigation requests |
-| Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, `Routine.sleep`, `Routine.withTimeout`, recovery, synchronous cleanup and typed top-level `await` under Suspense with [component error capture](docs/vue/async-setup.md#component-error-capture) | Loader-to-loader calls stay in one module. Parallel tasks require static names. Use zero-argument async arrows for tasks and timeouts, or `() => Routine.result(load())` for a recoverable task. No arbitrary throws, async cleanup, raw timers, server prefetch hooks, automatic sibling concurrency, arbitrary Vue error handlers or streaming |
-| Tooling | Production builds, type checks, generated-source consistency checks, local preview, benchmarks and HMR in both samples | Automatic discovery beyond pages and middleware and full source mapping |
+| Props and setup | Type-only `defineProps`, inline and named records, destructured props, forwarding rest with `v-bind`, typed empty refs, lazy `computed` and single-assignment immediate watchers | Runtime prop declarations, general prop coercion, arbitrary watchers and shared state mutation during SSR |
+| [Shared TypeScript](docs/compiler/typescript.md) | Typed helpers, optional and default parameters, object and array patterns, task-local `let` reassignment, early returns, ternaries, arithmetic, templates, record filtering, string array `includes` and spread | Overloads, generic functions, runtime keys combined with object rest, property writes, general control flow, arbitrary iterables, argument spread, arbitrary npm code, transitive imports and unrestricted JS coercion |
+| Data | Strings, booleans, binary64 numbers, recursive records, arrays of records, optional scalars, objects and arrays, nullable objects, required arrays defaulted to `[]`, simple optional chaining, lazy coalescing, guarded reads, UTF-16 length, paired number and UTC formatting | Cyclic values, arbitrary unions, user-defined type guards and locale-aware formatting. Arrays are always non-nullable. Use strings for large IDs |
+| Boundaries | Shared `*.go.vue` components, plain `*.vue` subtrees under [ClientOnly](docs/vue/client-only.md#client-only-components), opt-in `*.go.ts` for TypeScript, shared, client and server import checks and registered package integrations | Partial native coverage per export |
+| Requests | [Shared typed queries](docs/data/queries.md#unified-data-client), Go request context, JS abort signals, hydration reuse and browser refresh | Local GET and JSON POST queries, browser-only POST mutations, named record responses. Host-defined access and CSRF policy |
+| [Pinia Colada](docs/data/queries.md#shared-pinia-colada-queries) | Shared request cache, cold setup snapshots, success and error hydration, `useQuery()` and `useSuspenseQuery()` | Restricted shared query options and bindings |
+| Async | Sequential loaders in `*.go.ts`, implicit context, cancellation, `Routine.run`, `Routine.createContext`, `Routine.CTX().cancelled`, `Routine.parallel`, `Routine.sleep`, `Routine.withTimeout`, recovery, synchronous cleanup and concurrent sibling setup and typed top-level `await` under Suspense with [ErrorBoundary recovery](docs/vue/async-setup.md#component-error-capture) | Loader-to-loader calls stay in one module. Parallel tasks require static names. Use zero-argument async arrows for tasks and timeouts, or `() => Routine.result(load())` for a recoverable task. No arbitrary throws, async cleanup, raw timers, server prefetch hooks, arbitrary Vue error handlers or streaming |
+| Tooling | CLI generation, production builds, type checks, registered templates, plugin discovery, generated-source checks, preview, benchmarks and HMR | Full source mapping |
 
 ## How we compare with Vue
 
@@ -373,29 +354,33 @@ keyboard and touch controls, simulated trades and history navigation.
 [Comparison](samples/dashboard/src/components/Comparison.go.vue) selects an imported note
 component with `computed`, projects changes through slots named for each symbol
 and sends a live announcement to `#comparison-status` outside the app.
-[WeeklyContext](samples/dashboard/src/components/WeeklyContext.go.vue) awaits a deadline-bound
-loader for Holdings. [WeeklyNote](samples/dashboard/src/components/WeeklyNote.go.vue)
-captures failures with `onErrorCaptured`. The browser checks include an initial
-503 or deadline, fallback hydration without a refetch, recovery, removal
-during a request, reuse of initial data and a fresh request after remount.
+[WeeklyContext](samples/dashboard/src/components/WeeklyContext.go.vue) and
+[MonthlyContext](samples/dashboard/src/components/MonthlyContext.go.vue) load
+independent performance figures on Holdings. Each has a separate deadline
+and retry button in [PerformanceNote](samples/dashboard/src/components/PerformanceNote.go.vue).
+Browser checks cover an initial 503 or deadline, fallback hydration without a refetch,
+retry, removal during a request, reuse of initial data and a fresh request
+after remount.
 
 #### Shared dashboard root
 
 [App.go.vue](samples/dashboard/src/App.go.vue) is the dashboard root for Go,
 [Node SSR](samples/dashboard/platform/entry-server.ts) and the [browser](samples/dashboard/platform/entry-client.ts).
-It owns the outer container, portfolio, refresh status and dialog state.
+The [dashboard layout](samples/dashboard/src/layouts/dashboard.go.vue)
+owns the outer container, portfolio, refresh status and dialog state.
 The Go compiler generates `RenderApp`, including the conditional comments
 Vue needs for hydration.
 
 [DashboardDialog.vue](samples/dashboard/src/components/DashboardDialog.vue) runs
 inside `ClientOnly` and hosts separate search, asset details and trade components.
 [Vue Router](packages/platform-vue/src/index.ts) switches between four file-based pages.
-[Portfolio middleware](samples/dashboard/src/middleware/portfolio.global.go.ts) warms
-the Colada cache before SSR or standalone mounting and reuses the snapshot on hydration.
+The [portfolio loader](samples/dashboard/src/loaders/portfolio.go.ts) fills
+the Colada cache before SSR or standalone mounting. The browser reuses the
+snapshot on hydration and sends one request to Go per page or range change.
 [Navigation](samples/dashboard/src/composables/useNavigation.client.ts) synchronizes
 Pinia with the committed route, including Back and Forward.
-[Portfolio loading](samples/dashboard/src/composables/usePortfolio.client.ts) cancels
-superseded requests and applies [local edits](samples/dashboard/src/core/portfolio.client.ts)
+The router cancels superseded loads.
+[Portfolio loading](samples/dashboard/src/composables/usePortfolio.client.ts) applies [local edits](samples/dashboard/src/core/portfolio.client.ts)
 to each fresh snapshot. Both server builds omit these browser dependencies.
 Browser tests check that hydration preserves the root children, including
 comment nodes, and that refresh states and dialogs work after hydration.
@@ -417,7 +402,7 @@ A route only needs the rows it exercises.
 
 | Remaining behavior | Cases | Decision and implementation work |
 | --- | ---: | --- |
-| Parallel component setup and error propagation | 8 | The native boundary handles rejected setup under nested Suspense. Automatic sibling scheduling and invoking both parent and app error handlers while retaining the failed child template remain open. |
+| Parallel component setup and error propagation | 8 | The native boundary handles rejected setup under nested Suspense. Invoking both parent and app error handlers while retaining the failed child template remains open. |
 | Server prefetch hooks and reactive mutation | 12 | Prefer typed loaders and immutable snapshots. Porting these hooks would require invalidation and a model for writes during render. |
 | Recursive scopes, VNodes, async wrapper slots and Teleports | 12 | Only needed for those rendering APIs. They need a VNode renderer, lazy component resolution or streaming target buffers. Imported SFCs and buffered Teleports cover this dashboard. |
 | Custom directives | 19 | Add paired Go directive hooks for a concrete use case. |
@@ -426,16 +411,17 @@ A route only needs the rows it exercises.
 | Sets, nullable scalar models and array-valued `true-value` | 25 | Use array models with scalar choices. Shared data currently excludes Set and nullable scalars. |
 | Listeners, element bindings, other forms, slots, display, lists and custom elements | 34 | Audit actual templates. Add typed key checks, object equality, serializers, iteration rules or case-preserving attributes as required. Use explicit fields, scalar choices and arrays for now. |
 
-**P1** covers the compiled template paths above. Before a pilot, compare a real
-read-only route against Vue with empty, populated and failed responses, verify
-hydration and cancellation, and keep a rollback path. Authentication and request
-identity propagation are outside the sample's scope. Masking leaves public data
-in the hydration payload and export.
+The pilot now exercises both reads and writes. The [watchlist tests](samples/dashboard/platform/dashboard.test.mjs)
+cover pending saves, failure recovery and edits that overlap navigation.
+[Private watchlists](docs/samples/dashboard.md#private-watchlists-on-the-local-dashboard)
+are a loopback demo. Hiding balances changes the view. The underlying data
+remains available to the browser.
 
-**P2** includes the seeded sample database. Write endpoints, validation, conflict
-handling, browser reconciliation and persistent edits remain separate work.
-**P3** covers broader third-party components. Prioritize a specific component
-when a route needs it and test it against its real Vue implementation.
+For a production pilot, verify access checks on document, navigation and API
+requests. Compare empty, populated and failed responses against Vue, verify
+hydration and cancellation, and keep a rollback path. Expand the Vuetify
+subset when a route needs another component and test it against the actual
+Vue implementation.
 
 ### Maintaining the matrix
 
@@ -459,12 +445,12 @@ when a route needs it and test it against its real Vue implementation.
 
 ## Existing execution model
 
-The following notes describe the implemented loader primitives that the
-[navigation plan](#5-navigation-loaders) builds on.
+The [navigation loaders](#5-navigation-loaders) use the following execution
+and cancellation rules for shared code.
 
 ### Iteration 9 design
 
-Shared `*.go.ts` loaders support sequential and parallel execution. Go buffers rendering and waits for async setup at each component. The
+Shared `*.go.ts` loaders support sequential and parallel execution. Go buffers rendering and waits for scheduled sibling setup before publishing each output region. The
 [library comparison](tests/routine-comparison.md) covers Effect, Async.js,
 Go errgroup and singleflight. Use errgroup in Go and a small JS implementation
 that waits for every started callback, including on failure.
@@ -576,8 +562,9 @@ that waits for every started callback, including on failure.
 
 ## Backlog
 
-Native Go streaming, advanced transitions and custom directives remain
-unprioritized. Arbitrary JavaScript execution in production and general-purpose
+The [planned follow-ups](#planned-for-later) are separate from this backlog.
+Native Go streaming, advanced transitions, custom directives, additional
+developer tools and public testing utilities remain unprioritized. Arbitrary JavaScript execution in production and general-purpose
 TypeScript compilation are outside the project goal.
 
 - **Server prefetch hooks (revisit later).** Keep `serverPrefetch` and
@@ -591,9 +578,9 @@ TypeScript compilation are outside the project goal.
 - **Race and first success (probably unnecessary).** Scoped deadlines cover
   timeout races. Leave replica selection to the future service client unless
   a presentation use case requires it.
-- **Task-local mutation.** Consider local accumulators and
-  private mutable collections once the compiler can prove exclusive ownership.
-  Test aliases, captured values and calls that could leak references.
+- **Private mutable collections.** Local `let` rebinding is supported.
+  Revisit in-place collection updates only when the compiler can prove
+  exclusive ownership. Test aliases, captures and calls that could leak references.
 - **Host service client integration (later).** Document how a project supplies
   upstream connection limits, overload handling and retries in the Go host.
 - **Upstream request deduplication (later).** Evaluate Go `singleflight` in a
@@ -615,7 +602,12 @@ For each new construct, add a positive example and a failing example for the clo
 unsupported case. Compare against pinned Vue output before changing any expected HTML.
 Include browser hydration for changes that affect DOM structure or interactions.
 
-- `npm test` runs the compiler, Go, HTML and browser checks.
+- `npm run test:local` runs formatting and lint checks, `npm test`, the installed
+  consumer suite, Go vet and race checks.
+- `npm test` runs the compiler, playground, Go, development server, dashboard
+  and distribution notice checks.
+- `npm run test:consumer` checks a packaged app against a Go host, including
+  cold and warm query setup, browser-only loaders and title templates.
 - `npm run test:go:race` checks generated loader fixtures and the tagged Go suite.
 - `npm run bench:playground` measures rendering time and Go allocations.
 - `npm run bench:loaders` compares generated Go loaders and measures the
