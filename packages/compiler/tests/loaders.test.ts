@@ -259,3 +259,41 @@ for (const [body, failure] of [
     )
   })
 }
+
+test('sequential callbacks can rebind locals before parallel readers and after their join', t => {
+  const code = generate(`
+    import { Routine } from '@go-ssr/runtime/async'
+    export async function snapshot(): Promise<string> {
+      let value = 'A'
+      const initial = await Routine.withTimeout(1000, async () => {
+        value = value + 'B'
+        return value
+      })
+      const group = await Routine.parallel({
+        first: async () => value,
+        second: async () => {
+          let copy = value
+          copy = copy + 'C'
+          return copy
+        },
+      })
+      value = group.first + group.second
+      return initial + value
+    }
+  `)
+  const dir = mkdtempSync(join(tmpdir(), 'local-rebinding-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'load.go')
+  const tests = join(dir, 'load_test.go')
+  writeFileSync(file, code)
+  writeFileSync(
+    tests,
+    `package example
+    import ("context"; "testing")
+    func TestSnapshot(t *testing.T) {
+      got, err := Snapshot(context.Background(), nil)
+      if err != nil || got != "ABABABC" { t.Fatal(got, err) }
+    }`,
+  )
+  execFileSync('go', ['test', file, tests], { stdio: 'inherit' })
+})

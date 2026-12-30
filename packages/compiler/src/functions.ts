@@ -1,3 +1,5 @@
+import { stableFacts } from './flow.js'
+import { localWrite } from './locals.js'
 import { parse as babelParse } from '@babel/parser'
 import { bindPattern, normalizePatternInitializers } from './patterns.js'
 import { failure } from './diagnostics.js'
@@ -133,7 +135,7 @@ const singleReturn = statements => {
 
 // Only an inferred const can carry a condition to another use.
 export const constant = (type, code, inferred?) => {
-  return { type, code, yes: inferred?.yes, no: inferred?.no }
+  return { type, code, yes: stableFacts(inferred?.yes), no: stableFacts(inferred?.no) }
 }
 
 export const initializer = (node, declared, env, scope) => {
@@ -144,15 +146,18 @@ export const functionResult = (fn, env, scope, declared?: string) => {
   check(!fn.async && !fn.generator && !fn.typeParameters, 'Only synchronous non-generic functions are supported')
   if (fn.body.type !== 'BlockStatement') return initializer(fn.body, declared, env, scope)
   const statements = fn.body.body
-  const locals: {
-    binding: {
-      code: string
-      used?: boolean
-    }
-    rhs: string
-  }[] = []
-
+  const locals: (() => string)[] = []
+  let next = 0
   for (const statement of statements) {
+    const write = localWrite(statement, env, {
+      scope,
+      fresh: () => 'mutable' + next++,
+      resolve: node => typeOf(node, env.types),
+    })
+    if (write !== undefined) {
+      locals.push(() => write)
+      continue
+    }
     if (statement.type !== 'VariableDeclaration') break
     const [decl] = statement.declarations
     check(
@@ -171,12 +176,13 @@ export const functionResult = (fn, env, scope, declared?: string) => {
       Object.assign(binding, { used: true })
       bindPattern(decl.id, binding, env, scope, (target, value) => scope.set(target.name, value))
     }
-    locals.push({ binding, rhs: expect(value, type) })
+    const rhs = expect(value, type)
+    locals.push(() => ('used' in binding && binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`))
   }
 
   const result = initializer(singleReturn(statements.slice(locals.length)), declared, env, scope)
   if (!locals.length) return result
-  const lines = locals.map(({ binding, rhs }) => (binding.used ? `${binding.code} := ${rhs}` : `_ = ${rhs}`))
+  const lines = locals.map(emit => emit())
   const branches = [...lines, resultBody(result)].join('\n')
   return { type: result.type, branches, code: `func() ${goType(result.type)} {\n${branches}\n}()` }
 }

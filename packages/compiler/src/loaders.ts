@@ -1,7 +1,8 @@
+import { localWrite } from './locals.js'
 import { applicationError } from './app-error.js'
 import { goPackages } from './go-imports.js'
 import { condition, contextAccess, errorCode, expression, isAsyncRoutineMethod } from './expressions.js'
-import { branch } from './flow.js'
+import { branch, stableFacts, forgetMutableFacts } from './flow.js'
 import { failure, located } from './diagnostics.js'
 import {
   type ExpressionResult,
@@ -500,6 +501,28 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
         )
       }
 
+      if (
+        stmt.type === 'TryStatement' ||
+        stmt.type === 'IfStatement' ||
+        stmt.type === 'VariableDeclaration' ||
+        stmt.type === 'ExpressionStatement'
+      ) {
+        forgetMutableFacts(scope)
+      }
+      const write = localWrite(stmt, env, {
+        scope,
+        fresh: () => 'mutable' + fresh(),
+        resolve: resolveLocal,
+        evaluate: (node, hint) => {
+          requireNode(!cleanup || node.type !== 'AwaitExpression', node, 'Cannot await in finally.')
+          return evaluate(node, hint, scope, inner)
+        },
+      })
+      if (write !== undefined) {
+        lines.push(write)
+        continue
+      }
+
       if (stmt.type === 'VariableDeclaration') {
         const [item] = stmt.declarations
         requireNode(
@@ -550,7 +573,13 @@ export const compileBody = (fn, scope, env, resolve, fresh: () => number, slot?,
         requireNode(!isLiteral(type) && type !== 'function' && type !== 'void', item, 'Expected a typed local value')
         const rhs = expect(value, type)
         const awaited = item.init.type === 'AwaitExpression' && type === value.type
-        const local = { used: false, type, code: awaited ? rhs : 'local' + fresh(), yes: value.yes, no: value.no }
+        const local = {
+          used: false,
+          type,
+          code: awaited ? rhs : 'local' + fresh(),
+          yes: stableFacts(value.yes),
+          no: stableFacts(value.no),
+        }
         scope.set(id, local)
         // An awaited result already has a Go binding. Decide whether to discard it after scanning all uses.
         lines.push(() => {

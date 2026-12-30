@@ -1,3 +1,4 @@
+import { localOperations } from './patterns.js'
 import { failure } from './diagnostics.js'
 
 // Inspect the write itself, even in an unused helper. A mutable parameter
@@ -38,6 +39,15 @@ export const checkSharedOperation = (node, location, initializers?) => {
     )
   }
 
+  const conflict = localOperations.get(node)
+  if (conflict === '') return
+  if (conflict) {
+    throw failure(
+      location,
+      'Cannot reassign captured binding ' + conflict + ' from a callback that may run in another task.',
+      'Return the new value and rebind it after the task joins.',
+    )
+  }
   const { type, operator, callee } = node
   if (type === 'VariableDeclaration' && node.kind !== 'const') {
     throw failure(

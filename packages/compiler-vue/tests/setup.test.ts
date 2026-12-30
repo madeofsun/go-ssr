@@ -782,7 +782,7 @@ for (const [source, error] of [
   ['const a: number | null = undefined', /Only objects can be nullable/],
   ['const b = Math.random()', /Unsupported expression/],
   ['const label = (n: number) => n.toLocaleString()', /Unsupported expression/],
-  ['let count = 1', /Shared bindings must be immutable/],
+  ['const count = 1; count = 2', /read-only/],
   ['const n = Date.now()', /Unsupported expression/],
   ['const mine = defineProps({ title: String })', /type-only defineProps/],
   ['defineOptions({ inheritAttrs: 1 })', /Only defineOptions/],
@@ -1091,4 +1091,69 @@ test('dynamic record keys can miss and nullable values skip destructuring defaul
     ),
     '<p>Alice null</p><p>missing present</p>',
   )
+})
+
+test('object rest forwards exactly the remaining props to a child and a typed helper', t => {
+  const go = compile({
+    packageName: 'main',
+    components: {
+      List: {
+        filename: 'List.go.vue',
+        source: `<script setup lang="ts">
+          import Button from './Button.go.vue'
+          type Attrs = {
+            title: string
+            id: string
+          }
+          function describe(value: Attrs) { return value.id + value.title }
+          const { label, ...attrs } = defineProps<{
+            label: string
+            id: string
+            title: string
+          }>()
+        </script>
+        <template><div>{{ label }} {{ describe(attrs) }}<Button v-bind="attrs" /></div></template>`,
+      },
+      Button: {
+        filename: 'Button.go.vue',
+        source: `<script setup lang="ts">
+          const props = defineProps<{
+            id: string
+            title: string
+          }>()
+        </script><template><button v-bind="props">Go</button></template>`,
+      },
+    },
+  })
+
+  const html = render(t, go, 'renderList(&out,&ListProps{Label:"Hi", ID:"x", Title:"y"})')
+  assert.equal(html, '<div>Hi xy<button id="x" title="y">Go</button></div>')
+  assert.throws(() => generate("const { id, ...attrs } = { id: 'x' }", '<p>{{ attrs.id }}</p>'), /Unknown field/)
+})
+
+test('local swaps capture both inputs and defaults see earlier assignments', t => {
+  const script = `
+    type Pair = {
+      first: string
+      second?: string
+    }
+    function join(input: Pair) {
+      let left = 'old', right = 'before'
+      ;({ first: left, second: right = left } = input)
+      return left + right
+    }
+    let first = 'A', second = 'B'
+    const read = () => first
+    const before = read()
+    ;[first, second] = [second, first]
+    let n = 1
+    n = n + 2
+    const pair: Pair = { first }
+    const label = join(pair)
+    let target = pair
+    target = { first: second }
+  `
+  const go = generate(script, '<p>{{before}} {{read()}} {{second}} {{n}} {{label}} {{pair.first}} {{target.first}}</p>')
+  assert.equal(render(t, go, 'renderList(&out)'), '<p>A B A 3 BB B A</p>')
+  assert.throws(() => generate("let user = {name:'A'}; ({ name: user.name } = user)"), /read-only/)
 })

@@ -53,7 +53,7 @@ Regular TypeScript files and browser handlers can use JavaScript APIs and Vite t
   `.value` in setup. Template bindings unwrap automatically. Computed values
   are lazy and local to each component render.
 - Local and shared functions take typed parameters. Use an expression body or a
-  block with optional leading `const` bindings, an optional early return and
+  block with leading local declarations or assignments, an optional early return and
   a final return. Examples include
   string formatting, arithmetic, ternaries and the record filter in
   [visibleBooks](../../samples/playground/src/core/reading.go.ts). Filter predicates must be
@@ -65,6 +65,11 @@ Regular TypeScript files and browser handlers can use JavaScript APIs and Vite t
   string and array `.length` and record-array `.filter()`. Calls such as
   `.toUpperCase()`, `.toFixed()` and `Date.now()` fail native compilation.
   Use the paired helpers below for formatting.
+- Rebind initialized local `let` variables with `=`, including object and array
+  patterns. A swap such as `[a, b] = [b, a]` evaluates both inputs before
+  writing either variable. Parallel tasks may read an outer variable but
+  only rebind their own locals. Return updates and apply them after the join.
+  Object and array properties remain read-only.
 - General mutation and arbitrary library calls fail compilation. For top-level
   `await`, follow the [async setup rules](../vue/async-setup.md#async-component-setup).
   An [immediate watcher](../vue/components.md#lazy-computed-values-and-immediate-watchers) may initialize an empty ref.

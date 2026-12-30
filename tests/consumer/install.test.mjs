@@ -137,7 +137,7 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   const response = await fetch(origin, { headers: auth })
   assert.equal(response.status, 200)
   const html = await response.text()
-  assert.ok(html.includes('<button>Hello 0</button>'))
+  assert.ok(html.includes('<button id="greet" title="Greeting">Hello 0</button>'))
   assert.match(html, /Loading editor/)
   assert.doesNotMatch(html, /<textarea/)
   await checkAssets(origin, html)
@@ -170,7 +170,7 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   })
 
   const blocked = await page.goto(origin + '/#blocked')
-  assert.ok((await blocked.text()).includes('<button>Hello 0</button>'))
+  assert.ok((await blocked.text()).includes('<button id="greet" title="Greeting">Hello 0</button>'))
   await page.getByText('Navigation blocked.').waitFor()
 
   const initial = '/?item=a%2Fb&item=2#details'
@@ -178,6 +178,8 @@ test('an external Go host mounts authenticated Vue handlers beside its API', asy
   await page.getByRole('textbox', { name: 'Message' }).waitFor({ timeout: 5000 })
   await page.getByRole('button', { name: 'Hello 0' }).click()
   await page.getByRole('button', { name: 'Hello 1' }).waitFor()
+  assert.equal(await page.locator('#greet').getAttribute('title'), 'Greeting')
+  assert.equal(await page.locator('#greet').getAttribute('label'), null)
 
   assert.deepEqual(await navigate(page, '/?preview=1'), [false, '/?preview=1'])
   assert.deepEqual(await navigate(page, initial), [true, '/?preview=1'])

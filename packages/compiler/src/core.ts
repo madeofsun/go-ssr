@@ -43,3 +43,4 @@ export {
   union,
 } from './types.js'
 export { fieldScope, moduleSymbols, type ModuleSymbols } from './symbols.js'
+export { localWrite } from './locals.js'

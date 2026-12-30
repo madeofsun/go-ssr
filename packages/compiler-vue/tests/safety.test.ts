@@ -43,7 +43,7 @@ for (const [write, message = /Shared data is read-only/, expected = write] of [
   ['Array.prototype.push.call(alias.scores, 1)', /indirect method/],
   ['queueMicrotask(() => 1)', /detached callbacks/],
   ['Task.sleep(1).then(() => 1)', /Raw Promise helpers/],
-  ['let count = 0', /immutable/],
+  ['let count', /immutable/],
 ]) {
   test('check nested task effects before lowering ' + write, () => {
     const source = `import { Routine as Task } from '@go-ssr/runtime/async'
@@ -117,4 +117,19 @@ capture(() => { failed.value = true; return false })
 </script><template><strong v-if="failed">Unavailable</strong><slot v-else/></template>`
 
   checkBoth('Page.go.vue', source, error => assert.match(error.reason, /ErrorBoundary/))
+})
+
+test('parallel callbacks cannot write a captured local even inside a deadline', () => {
+  const source = `import { Routine } from '@go-ssr/runtime/async'
+    export async function conflict() {
+      let value = 'before'
+      return await Routine.parallel({
+        write: async () => await Routine.withTimeout(100, async () => {
+          value = 'after'
+          return value
+        }),
+        read: async () => value,
+      })
+    }`
+  checkBoth('conflict.go.ts', source, error => assert.match(error.reason, /captured binding value/))
 })

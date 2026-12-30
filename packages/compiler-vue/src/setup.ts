@@ -21,6 +21,7 @@ import {
   type IntegratedComponent,
   type IntegrationRegistry,
   initializer,
+  localWrite,
   isLiteral,
   isRoutineResult,
   isRecordDeclaration,
@@ -639,6 +640,18 @@ const setupDeclaration = (node, env) => {
       ? `if ${condition(node.test, env.scope, env.models, env.imports).code} {\n${stop}\n}`
       : stop
     env.locals.push({ statement })
+    return
+  }
+
+  let next = 0
+  const write = localWrite(node, env, {
+    scope: env.scope,
+    fresh: () => 'mutable' + env.locals.length + '_' + next++,
+    resolve: node => typeOf(node, env.types),
+    publish: (name, value) => env.members.set(name, value),
+  })
+  if (write !== undefined) {
+    env.locals.push({ statement: write })
     return
   }
 

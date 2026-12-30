@@ -89,7 +89,15 @@ export const bindPattern = (pattern, source: Binding, env, scope, declare: Decla
     const services = new Map(value.services)
     for (const prop of node.properties) {
       if (prop.type === 'RestElement') {
-        visit(prop.argument, value.services ? { ...value, services } : { type: 'pattern', members: remaining })
+        if (fields) {
+          const shape = Object.fromEntries(Array.from(remaining, ([key, item]) => [key, item.type]))
+          const type = env.models.infer(shape)
+          const values = Array.from(remaining, ([key, item]) => field(key) + ': ' + item.code)
+          visit(prop.argument, { type, code: '(&' + type.slice(1) + '{' + values.join(', ') + '})' })
+        } else {
+          // A rest of refs must retain their identities for later .value reads.
+          visit(prop.argument, value.services ? { ...value, services } : { type: 'pattern', members: remaining })
+        }
         continue
       }
       let key = prop.key.value
@@ -133,12 +141,28 @@ const collectNames = (target, names: Set<string>): boolean => {
   }
 }
 
+// Only assignment statements with local identifier targets may bypass the
+// general write prohibition. Validate lexical ownership before code generation.
+export const localOperations = new WeakMap<object, string>()
+
 // A declaration immediately followed by its only initialization is equivalent
 // to one const pattern. Leave writes through aliases for the safety checker.
 export const normalizePatternInitializers = program => {
-  const visit = node => {
+  const sequential = new WeakSet()
+  const visit = (node, locals = new Map(), owner = program) => {
     if (!node || typeof node !== 'object' || !node.type) return
+    const fn = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node.type)
+    if (fn) {
+      locals = new Map(locals)
+      for (const param of node.params) {
+        const names = new Set<string>()
+        collectNames(param, names)
+        for (const name of names) locals.delete(name)
+      }
+      if (!sequential.has(node)) owner = node
+    }
     if (node.type === 'BlockStatement' || node.type === 'Program') {
+      locals = new Map(locals)
       const { body } = node
       for (let i = 0; i < body.length - 1; i++) {
         const decl = body[i]
@@ -158,9 +182,36 @@ export const normalizePatternInitializers = program => {
         body.splice(i, 2, { ...decl, kind: 'const', declarations: [item], end: body[i + 1].end })
       }
     }
+    if (node.type === 'AwaitExpression') {
+      const call = node.argument
+      if (call.type === 'CallExpression' && ['withTimeout', 'result'].includes(call.callee.property?.name)) {
+        const callback = call.arguments.at(-1)
+        if (callback?.type === 'ArrowFunctionExpression') sequential.add(callback)
+      }
+    }
+    if (node.type === 'VariableDeclaration') {
+      for (const decl of node.declarations) {
+        const names = new Set<string>()
+        collectNames(decl.id, names)
+        for (const name of names) {
+          if (node.kind === 'let' && decl.init) locals.set(name, owner)
+          else locals.delete(name)
+        }
+      }
+      if (node.kind === 'let' && node.declarations.every(d => d.init)) localOperations.set(node, '')
+    }
+    if (node.type === 'ExpressionStatement') {
+      const write = node.expression
+      const names = new Set<string>()
+      if (write.type === 'AssignmentExpression' && write.operator === '=' && collectNames(write.left, names)) {
+        const conflict = [...names].find(name => locals.get(name) !== owner)
+        if (!conflict) localOperations.set(write, '')
+        else if (locals.has(conflict)) localOperations.set(write, conflict)
+      }
+    }
     for (const child of Object.values(node)) {
-      if (Array.isArray(child)) child.forEach(visit)
-      else if (child && typeof child === 'object' && 'type' in child) visit(child)
+      if (Array.isArray(child)) child.forEach(item => visit(item, locals, owner))
+      else if (child && typeof child === 'object' && 'type' in child) visit(child, locals, owner)
     }
   }
   visit(program)

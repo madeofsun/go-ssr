@@ -6,7 +6,7 @@ import { baseType, expect, isArray, isOptional, isRecord } from './types.js'
 export const member = (owner, key, type, code) => {
   const root = owner.original ?? owner
   root.fields ??= new Map()
-  if (!root.fields.has(key)) root.fields.set(key, { type, code })
+  if (!root.fields.has(key)) root.fields.set(key, { type, code, writable: root.writable })
   return root.fields.get(key)
 }
 
@@ -57,4 +57,15 @@ export const logical = (left, op, right) => {
   const all = [...new Set([...(left[both] ?? []), ...(right[both] ?? [])])]
   const common = left[either]?.filter(binding => right[either]?.includes(binding))
   return { type: 'bool', code: `(${left.code} ${op} ${right.code})`, [both]: all, [either]: common }
+}
+
+// A saved boolean describes the value before the next write. Only retain
+// its narrowing proof for bindings whose identity is stable.
+export const stableFacts = facts => facts?.filter(binding => !binding.writable)
+
+// A joined callback or conditional branch can rebind a captured local.
+export const forgetMutableFacts = scope => {
+  for (const binding of scope.keys()) {
+    if (binding.writable) scope.delete(binding)
+  }
 }

@@ -88,7 +88,17 @@ export const expression = (
   declared?: string,
 ): ExpressionResult => {
   try {
-    return evaluate(node, scope, models, imports, asCondition, declared)
+    const value = evaluate(node, scope, models, imports, asCondition, declared)
+    if (
+      declared &&
+      value.type?.startsWith('*_spread') &&
+      models.has(baseType(declared)) &&
+      value.type !== baseType(declared)
+    ) {
+      // Reuse object spread's field checks when passing an inferred shape to a named parameter.
+      return objectValue({ properties: [{ type: 'SpreadElement' }] }, () => value, models, declared)
+    }
+    return value
   } catch (error) {
     throw located(error, node)
   }

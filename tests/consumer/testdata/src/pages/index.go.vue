@@ -7,7 +7,7 @@ const Editor = defineAsyncComponent(() => import('../components/Editor.vue'))
 </script>
 
 <template>
-  <Wrap label="Hello" />
+  <Wrap label="Hello" id="greet" title="Greeting" />
   <ClientOnly when="visible">
     <Editor />
     <template #fallback><p>Loading editor</p></template>
